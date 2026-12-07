@@ -51,46 +51,140 @@ function Util.distance(ax, ay, bx, by)
   return math.sqrt(dx * dx + dy * dy)
 end
 
--- Compass heading to a map-percent point. Map y grows south (down), x east.
--- GetPlayerFacing is 0 = north, increasing counterclockwise, so this heading
--- uses the same convention: atan2(east, north) = atan2(dx, -dy).
+-- Fold an angle onto (-pi, pi].
+function Util.normalizeAngle(a)
+  if a == nil then
+    return nil
+  end
+  local two = math.pi * 2
+  a = a % two
+  if a > math.pi then
+    a = a - two
+  end
+  return a
+end
+
+-- Textures/Arrow.tga: gold chevron, tip at the top of the image, stem at the
+-- bottom. SetRotation(0) already points up = forward. No extra art offset.
+Util.ARROW_ART_OFFSET = 0
+
+-- Continent yards from C_Map.GetWorldPosFromMapPos:
+--   world X points north, world Y points west.
+-- GetPlayerFacing: 0 = north, increasing counterclockwise (pi/2 = west).
+-- Bearing counterclockwise from north: atan2(dWest, dNorth).
+-- Texture:SetRotation is CCW-positive on an up-pointing chevron:
+--   rotation = bearing - facing.
+-- Facing north + target west  → +pi/2 (arrow points left).
+-- Facing north + target east  → -pi/2 (arrow points right).
+-- Facing east (3pi/2) + north → +pi/2 after wrapping (arrow points left).
+function Util.worldBearing(wx1, wy1, wx2, wy2)
+  if wx1 == nil or wy1 == nil or wx2 == nil or wy2 == nil then
+    return nil
+  end
+  local dNorth = wx2 - wx1
+  local dWest = wy2 - wy1
+  return math.atan2(dWest, dNorth)
+end
+
+-- Alias kept for older call sites; world X is north, Y is west.
+function Util.worldHeading(wx1, wy1, wx2, wy2)
+  return Util.worldBearing(wx1, wy1, wx2, wy2)
+end
+
+function Util.arrowRotationWorld(wx1, wy1, wx2, wy2, facing)
+  local bearing = Util.worldBearing(wx1, wy1, wx2, wy2)
+  if bearing == nil or facing == nil then
+    return nil
+  end
+  return bearing - facing + (Util.ARROW_ART_OFFSET or 0)
+end
+
+-- Last-resort heading when GetWorldPosFromMapPos is missing. Uses that map's
+-- yard width/height so the two map-% axes are not treated as square.
+function Util.bearingFromMapPercents(mapID, ax, ay, bx, by)
+  ax, ay = Util.toPercent(ax, ay)
+  bx, by = Util.toPercent(bx, by)
+  if not ax or not bx then
+    return nil
+  end
+  local w, h
+  if ns.Compat and ns.Compat.mapWorldSize then
+    w, h = ns.Compat.mapWorldSize(mapID)
+  end
+  w = w or 1
+  h = h or 1
+  local dEast = (bx - ax) / 100 * w
+  local dSouth = (by - ay) / 100 * h
+  local dNorth = -dSouth
+  local dWest = -dEast
+  return math.atan2(dWest, dNorth), dNorth, dWest
+end
+
+-- Map-% heading is not used for the arrow (axes are not square in yards, and
+-- atan2(east, north) does not match GetPlayerFacing's west-positive sense).
 function Util.mapHeading(px, py, tx, ty)
   px, py = Util.toPercent(px, py)
   tx, ty = Util.toPercent(tx, ty)
   if not px or not tx then
     return nil
   end
-  local dx = tx - px
-  local dy = ty - py
-  return math.atan2(dx, -dy)
+  local dWest = -(tx - px)
+  local dNorth = -(ty - py)
+  return math.atan2(dWest, dNorth)
 end
 
--- Rotation for Texture:SetRotation (CCW-positive) on a chevron that points
--- up = forward. Facing north at a target to the east must rotate clockwise
--- (negative) so the arrow points right, not left.
 function Util.arrowRotation(px, py, tx, ty, facing)
-  local goal = Util.mapHeading(px, py, tx, ty)
-  if not goal or facing == nil then
+  local bearing = Util.mapHeading(px, py, tx, ty)
+  if bearing == nil or facing == nil then
     return nil
   end
-  return facing - goal
+  return bearing - facing + (Util.ARROW_ART_OFFSET or 0)
 end
 
--- Same rotation from world yards (x east, y north) when the two points are
--- on different uiMapIDs.
-function Util.worldHeading(x1, y1, x2, y2)
-  if not x1 or not x2 then
-    return nil
+-- Convert both points through GetWorldPosFromMapPos on their uiMapIDs, then
+-- aim. Prefer this over map-% or UnitPosition (some builds swap UnitPosition's
+-- x/y). Returns a table for the arrow and /tl arrowdebug.
+function Util.arrowAim(mapA, ax, ay, mapB, bx, by, facing)
+  mapB = mapB or mapA
+  local continent1, wx1, wy1, continent2, wx2, wy2
+  if ns.Compat and ns.Compat.worldPosFromMap then
+    continent1, wx1, wy1 = ns.Compat.worldPosFromMap(mapA, ax, ay)
+    continent2, wx2, wy2 = ns.Compat.worldPosFromMap(mapB, bx, by)
   end
-  return math.atan2(x2 - x1, y2 - y1)
-end
-
-function Util.arrowRotationWorld(x1, y1, x2, y2, facing)
-  local goal = Util.worldHeading(x1, y1, x2, y2)
-  if not goal or facing == nil then
-    return nil
+  local bearing, dNorth, dWest, used
+  if wx1 and wy1 and wx2 and wy2 then
+    dNorth = wx2 - wx1
+    dWest = wy2 - wy1
+    bearing = math.atan2(dWest, dNorth)
+    used = "world"
+  else
+    bearing, dNorth, dWest = Util.bearingFromMapPercents(mapA or mapB, ax, ay, bx, by)
+    used = "mapsize"
   end
-  return facing - goal
+  local rotation
+  if bearing ~= nil and facing ~= nil then
+    rotation = bearing - facing + (Util.ARROW_ART_OFFSET or 0)
+  end
+  return {
+    used = used,
+    continent1 = continent1,
+    continent2 = continent2,
+    wx1 = wx1,
+    wy1 = wy1,
+    wx2 = wx2,
+    wy2 = wy2,
+    dNorth = dNorth,
+    dWest = dWest,
+    bearing = bearing,
+    facing = facing,
+    rotation = rotation,
+    mapA = mapA,
+    mapB = mapB,
+    ax = ax,
+    ay = ay,
+    bx = bx,
+    by = by,
+  }
 end
 
 function Util.kindVerb(kind)

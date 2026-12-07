@@ -1,19 +1,19 @@
 local H = arg.harness
 local ns = TrueLevel
 
-H.describe("arrow heading and world yards", function()
-  H.it("map heading is 0 due north and +pi/2 due east", function()
-    local north = ns.Util.mapHeading(50, 50, 50, 40)
-    local east = ns.Util.mapHeading(50, 50, 60, 50)
-    H.isTrue(math.abs(north) < 0.01, "north heading " .. tostring(north))
-    H.isTrue(math.abs(east - math.pi / 2) < 0.01, "east heading " .. tostring(east))
-  end)
+local function close(a, b, eps, msg)
+  eps = eps or 0.01
+  H.isTrue(a ~= nil, (msg or "value") .. " was nil")
+  local d = ns.Util.normalizeAngle(a - b)
+  H.isTrue(math.abs(d) < eps, (msg or "angle") .. " got " .. tostring(a) .. " want " .. tostring(b))
+end
 
-  H.it("world heading matches GetPlayerFacing (0 north, CCW) for y-north coords", function()
-    local north = ns.Util.worldHeading(0, 0, 0, 10)
-    local east = ns.Util.worldHeading(0, 0, 10, 0)
-    H.isTrue(math.abs(north) < 0.01, "world north " .. tostring(north))
-    H.isTrue(math.abs(east - math.pi / 2) < 0.01, "world east " .. tostring(east))
+H.describe("arrow heading and world yards", function()
+  H.it("world bearing is atan2(dWest, dNorth): 0 north, +pi/2 west, -pi/2 east", function()
+    close(ns.Util.worldBearing(0, 0, 10, 0), 0, 0.01, "north")
+    close(ns.Util.worldBearing(0, 0, 0, 10), math.pi / 2, 0.01, "west")
+    close(ns.Util.worldBearing(0, 0, 0, -10), -math.pi / 2, 0.01, "east")
+    close(ns.Util.worldBearing(0, 0, -10, 0), math.pi, 0.02, "south")
   end)
 
   H.it("uses GetWorldPosFromMapPos so 1.5 map-% in Dustwallow is not 9 yards", function()
@@ -57,21 +57,104 @@ H.describe("arrow heading and world yards", function()
   H.it("world-pos still aims when the player is on the child map and the step is 1445", function()
     local px, py = 0.5, 0.5
     local tx, ty = 68.2, 48.6
-    local _, wx1, wy1 = ns.Compat.worldPosFromMap(5000, px, py)
-    local _, wx2, wy2 = ns.Compat.worldPosFromMap(1445, tx, ty)
-    H.notNil(wx1)
-    H.notNil(wx2)
+    local aim = ns.Util.arrowAim(5000, px, py, 1445, tx, ty, 0)
+    H.eq(aim.used, "world")
+    H.notNil(aim.wx1)
+    H.notNil(aim.wx2)
     local yards = ns.Compat.worldDistance(5000, px, py, 1445, tx, ty)
     H.notNil(yards)
     H.isTrue(yards > 20, "sub-map to Vimes should not collapse to ~9 yd, got " .. tostring(yards))
-    local rot = ns.Util.arrowRotationWorld(wx1, wy1, wx2, wy2, 0)
-    H.notNil(rot)
-    H.isTrue(rot < 0, "SE of a north-facing player on the sub-map still turns right, got " .. tostring(rot))
+    H.notNil(aim.rotation)
+    H.isTrue(aim.rotation < 0, "SE of a north-facing player on the sub-map still turns right, got " .. tostring(aim.rotation))
   end)
 
   H.it("same-point world distance is zero", function()
     local d = ns.Compat.worldDistance(1445, 66.4, 45.2, 1445, 66.4, 45.2)
     H.notNil(d)
     H.isTrue(d < 0.5, "got " .. tostring(d))
+  end)
+end)
+
+H.describe("arrow compass: bearing - facing, world X north Y west", function()
+  -- Player at origin. +X = north, +Y = west. Facing 0 = north.
+  local function rot(dN, dW, facing)
+    return ns.Util.arrowRotationWorld(0, 0, dN, dW, facing)
+  end
+
+  H.it("eight compass targets while facing north", function()
+    close(rot(10, 0, 0), 0, 0.01, "N")
+    close(rot(10, 10, 0), math.pi / 4, 0.01, "NW")
+    close(rot(0, 10, 0), math.pi / 2, 0.01, "W")
+    close(rot(-10, 10, 0), 3 * math.pi / 4, 0.01, "SW")
+    close(rot(-10, 0, 0), math.pi, 0.02, "S")
+    close(rot(-10, -10, 0), -3 * math.pi / 4, 0.01, "SE")
+    close(rot(0, -10, 0), -math.pi / 2, 0.01, "E")
+    close(rot(10, -10, 0), -math.pi / 4, 0.01, "NE")
+  end)
+
+  H.it("facing north, target west: +pi/2 (arrow points left)", function()
+    close(rot(0, 10, 0), math.pi / 2, 0.01, "west")
+  end)
+
+  H.it("facing north, target east: -pi/2 (arrow points right)", function()
+    close(rot(0, -10, 0), -math.pi / 2, 0.01, "east")
+  end)
+
+  H.it("facing east (3pi/2), target north: arrow points left", function()
+    local r = rot(10, 0, 3 * math.pi / 2)
+    close(r, math.pi / 2, 0.01, "east-facing looking north")
+  end)
+
+  H.it("GetPlayerFacing nil does not invent a rotation", function()
+    H.isNil(ns.Util.arrowRotationWorld(0, 0, 10, 0, nil))
+    local aim = ns.Util.arrowAim(1445, 66.39, 46.03, 1445, 66.3, 45.5, nil)
+    H.isNil(aim.rotation)
+    H.notNil(aim.bearing)
+  end)
+
+  H.it("TGA art offset is 0 (chevron already points up)", function()
+    H.eq(ns.Util.ARROW_ART_OFFSET, 0)
+  end)
+end)
+
+H.describe("arrow screenshot: Theramore 66.39, 46.03 to Morgan Stern 66.3, 45.5", function()
+  H.it("is almost due north, slightly west, not a 90-degree left", function()
+    local aim = ns.Util.arrowAim(1445, 66.39, 46.03, 1445, 66.3, 45.5, 0)
+    H.eq(aim.used, "world")
+    H.notNil(aim.dNorth)
+    H.notNil(aim.dWest)
+    H.isTrue(aim.dNorth > 0, "Stern is north of the player, dNorth=" .. tostring(aim.dNorth))
+    H.isTrue(aim.dWest > 0, "Stern is slightly west, dWest=" .. tostring(aim.dWest))
+    H.isTrue(aim.dNorth > aim.dWest * 2, "north component should dominate, dN=" .. tostring(aim.dNorth) .. " dW=" .. tostring(aim.dWest))
+    -- Facing north: rotation equals bearing, a small CCW (left) angle, nowhere near pi/2.
+    H.notNil(aim.rotation)
+    close(aim.rotation, aim.bearing, 0.001, "facing 0")
+    H.isTrue(aim.rotation > 0, "slight left of north, got " .. tostring(aim.rotation))
+    H.isTrue(math.abs(aim.rotation) < math.pi / 8, "must not be a 90-degree left, got " .. tostring(aim.rotation))
+    H.isTrue(math.abs(math.abs(aim.rotation) - math.pi / 2) > 0.5, "must not sit on ±pi/2, got " .. tostring(aim.rotation))
+  end)
+
+  H.it("does not use square map-% when the zone's yard axes differ", function()
+    local saved = C_Map.GetWorldPosFromMapPos
+    local savedSize = C_Map.GetMapWorldSize
+    -- 1% east-west is 100 yd, 1% north-south is 10 yd. A 1% west / 10% north
+    -- map-% step is 45 degrees in yards, but almost due north in percents.
+    C_Map.GetMapWorldSize = function()
+      return 10000, 1000
+    end
+    C_Map.GetWorldPosFromMapPos = function(_, pos)
+      local fx, fy = pos.x, pos.y
+      if pos.GetXY then
+        fx, fy = pos:GetXY()
+      end
+      return 1, { x = (1 - fy) * 1000, y = (1 - fx) * 10000 }
+    end
+    local aim = ns.Util.arrowAim(1445, 50, 50, 1445, 49, 40, 0)
+    C_Map.GetWorldPosFromMapPos = saved
+    C_Map.GetMapWorldSize = savedSize
+    close(aim.rotation, math.pi / 4, 0.05, "anisotropic world heading")
+    local isotropic = ns.Util.mapHeading(50, 50, 49, 40)
+    H.isTrue(math.abs(isotropic) < 0.2, "square map-% would look almost north, got " .. tostring(isotropic))
+    H.isTrue(math.abs(aim.rotation - isotropic) > 0.4, "world heading must disagree with square map-%")
   end)
 end)

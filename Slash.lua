@@ -22,6 +22,7 @@ local function printHelp()
   ns.print("  /tl guide auto   pick by faction + level again")
   ns.print("  /tl reset        clear skip/done overrides for this character")
   ns.print("  /tl debug        toggle debug prints")
+  ns.print("  /tl arrowdebug   print arrow facing/bearing/world positions")
   ns.print("  /tl recorder     recorder status (on/off to toggle)")
   ns.print("  /tl export       copyable recorder string (nothing is sent anywhere)")
 end
@@ -113,6 +114,18 @@ SlashCmdList["TRUELEVEL"] = function(msg)
   elseif cmd == "debug" then
     ns.debug = not ns.debug
     ns.print("Debug " .. (ns.debug and "on" or "off"))
+  elseif cmd == "arrowdebug" then
+    local lines
+    if ns.Arrow and ns.Arrow.debugLines then
+      lines = ns.Arrow:debugLines()
+    end
+    if not lines then
+      ns.print("Arrow is not loaded.")
+      return
+    end
+    for i = 1, #lines do
+      ns.print(lines[i])
+    end
   elseif cmd == "recorder" then
     rest = ns.Util.trim(rest or "")
     if rest == "on" or rest == "off" then

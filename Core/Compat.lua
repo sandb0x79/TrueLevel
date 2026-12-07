@@ -173,8 +173,10 @@ local function vecXY(pos)
   return nil, nil
 end
 
--- C_Map.GetWorldPosFromMapPos → continent, world (x east, y north, yards).
--- Forever 16001 is a modern client; this is the real yard conversion.
+-- C_Map.GetWorldPosFromMapPos → continent, world position in yards.
+-- WoW continent axes: world X = north, world Y = west. Do not treat the
+-- vector as (east, north). UnitPosition("player") is not used for aiming:
+-- some builds return (y, x). Convert both ends through this helper instead.
 function Compat.worldPosFromMap(mapID, x, y)
   if not mapID or not x or not y or not (C_Map and C_Map.GetWorldPosFromMapPos) then
     return nil, nil, nil
@@ -264,9 +266,23 @@ end
 
 function Compat.playerFacing()
   if GetPlayerFacing then
-    return GetPlayerFacing()
+    local f = GetPlayerFacing()
+    if f == nil then
+      return nil
+    end
+    return f
   end
   return nil
+end
+
+-- Raw UnitPosition("player") → a, b, posZ, instanceID. Order of a,b is
+-- build-dependent; /tl arrowdebug prints it next to GetWorldPosFromMapPos
+-- so it can be compared in-game. Not used for aiming.
+function Compat.unitPositionRaw()
+  if not UnitPosition then
+    return nil
+  end
+  return UnitPosition("player")
 end
 
 -- Hearthstone (spell 8690) ready? Unknown APIs return nil, not false.

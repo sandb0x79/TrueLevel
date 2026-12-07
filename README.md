@@ -57,6 +57,7 @@ CurseForge flavor: **Forever**. Game version: **1.60.1**. TOC interface: **16001
 | `/tl guide auto` | Unlock and pick again by faction + level |
 | `/tl reset` | Clear skip/done overrides for this character on the current guide |
 | `/tl debug` | Extra chat about resync |
+| `/tl arrowdebug` | Print player/target map and world positions, facing, bearing, and rotation |
 | `/tl recorder` | Recorder status. `/tl recorder on` / `off` to toggle (on by default) |
 | `/tl export` | Copyable recorder string. Nothing is sent anywhere. |
 
@@ -284,7 +285,7 @@ The step engine, planner, quest DB, and display helpers run offline against a mo
 lua tests/run.lua
 ```
 
-No busted install is required. The runner covers accept/complete/turn-in, abandon, out-of-order quests, skips, previous, reload-style persistence, login resync, Human 1–10 placement, mid-route join at 34, leftover optional deferral (Theramore vs Bartolo), the v0.4.0 Theramore + Stromgarde Badges screenshot (Dustwallow action + pickups, Arathi flagged away), the v0.6.1 Deserters turn-in vs pickup and arrow heading/yards cases, the v0.6.2 Theramore hub-first vs Lost Point route, clustering, hold-turn-in, skip grey/elite, grey-quest skip, class gates, multi-zone bracket selection, display helpers, DB integrity (dangling refs, coord ranges, chains), Thousand Needles, low-level Horde Durotar, Alliance 10–30 Westfall, recorder event/dedup/cap/export, ingest clustering, and provenance precedence.
+No busted install is required. The runner covers accept/complete/turn-in, abandon, out-of-order quests, skips, previous, reload-style persistence, login resync, Human 1–10 placement, mid-route join at 34, leftover optional deferral (Theramore vs Bartolo), the v0.4.0 Theramore + Stromgarde Badges screenshot (Dustwallow action + pickups, Arathi flagged away), the v0.6.1 Deserters turn-in vs pickup and arrow heading/yards cases, the v0.6.2 Theramore hub-first vs Lost Point route, the v0.6.3 eight-compass plus Morgan Stern screenshot arrow cases, clustering, hold-turn-in, skip grey/elite, grey-quest skip, class gates, multi-zone bracket selection, display helpers, DB integrity (dangling refs, coord ranges, chains), Thousand Needles, low-level Horde Durotar, Alliance 10–30 Westfall, recorder event/dedup/cap/export, ingest clustering, and provenance precedence.
 
 ## Verified vs assumed
 
@@ -305,7 +306,7 @@ No busted install is required. The runner covers accept/complete/turn-in, abando
 - Dustwallow, Swamp of Sorrows, Badlands, Tanaris, and the entire 45–60 file: Classic-era quest IDs, marked unverified for Forever
 - Class letter quest IDs 3100–3105 and `Report to Gryan Stoutmantle` (109)
 - Hearth spell ID `8690`
-- Arrow yards use `C_Map.GetWorldPosFromMapPos` (fallback `GetMapWorldSize`) on the step’s `uiMapID`, not a guessed map-percent constant. v0.6.0’s `distance * 4.5` reported ~9 yd for the 1.5 map-% Vimes gap. The chevron is an “up = forward” TGA; `SetRotation` is CCW-positive, so heading is `facing - atan2(dx, -dy)` (map y grows south). v0.2.0 used `Interface\Minimap\MinimapArrow` at 48px with **0.35 alpha on another map** and tiny `GameFontNormalSmall` distance, which is why the arrow was effectively invisible in Theramore while the step was still in Hillsbrad. v0.3.0 used `Rotating-MinimapArrow` plus a `WHITE8X8` glow; on Forever that rendered as an opaque black square labeled with the destination zone. v0.4.0 ships `Textures/Arrow.tga` (64×64 gold chevron, 32-bit alpha, `BLEND`) with no backdrop square. Off-map still prints the destination zone under the chevron. The TGA path has been verified as a real file in the addon; it has **not** been screenshot-confirmed inside a live Forever client in this repo.
+- Arrow yards and heading both use `C_Map.GetWorldPosFromMapPos` (fallback `GetMapWorldSize`) on the step’s `uiMapID`. Map-% axes are not square in yards; v0.6.2 still aimed with map percents and `facing - atan2(east, north)`, which pointed the chevron **left** at Morgan Stern (57 yd, almost due north). Continent axes are world **X north, Y west**. `GetPlayerFacing` is 0 = north, CCW (`pi/2` = west). Bearing is `atan2(dWest, dNorth)`; `SetRotation` is `bearing - facing` on an up-pointing TGA. `/tl arrowdebug` prints both map and world numbers. v0.6.0’s `distance * 4.5` reported ~9 yd for the 1.5 map-% Vimes gap. v0.2.0 used `Interface\Minimap\MinimapArrow` at 48px with **0.35 alpha on another map**. v0.3.0 used `Rotating-MinimapArrow` plus a `WHITE8X8` glow (opaque black square on Forever). v0.4.0 ships `Textures/Arrow.tga` (64×64 gold chevron, 32-bit alpha, `BLEND`).
 - `C_Map.SetUserWaypoint` / `C_SuperTrack` work; the custom arrow does not depend on them
 - Fonts `GameFontNormal`, `GameFontHighlight`, `GameFontHighlightSmall` exist (retail-style UI)
 - Forever secret-value restrictions should not affect this addon (no combat-log parsing, no unit health math)

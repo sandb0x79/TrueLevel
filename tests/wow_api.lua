@@ -159,9 +159,9 @@ C_Map = {
     end
     return MAP_WORLD, MAP_WORLD
   end,
-  -- Continent yards: x east, y north. Child map 5000 (Theramore) shares
-  -- Dustwallow 1445 space. Other zones are offset so cross-map distances
-  -- are not accidentally ~0.
+  -- Continent yards: world X north, world Y west. Child map 5000 (Theramore)
+  -- shares Dustwallow 1445 space. Other zones are offset so cross-map
+  -- distances are not accidentally ~0.
   GetWorldPosFromMapPos = function(mapID, pos)
     local fx, fy
     if pos.GetXY then
@@ -180,7 +180,8 @@ C_Map = {
     elseif mapID == 1429 then
       oy = 20000
     end
-    return 1, { x = ox + fx * MAP_WORLD, y = oy + (1 - fy) * MAP_WORLD }
+    -- Map %: x east, y south. World: X north = (1-fy)*size, Y west = (1-fx)*size.
+    return 1, { x = ox + (1 - fy) * MAP_WORLD, y = oy + (1 - fx) * MAP_WORLD }
   end,
 }
 

@@ -173,45 +173,87 @@ function Arrow:tick()
   end
   x, y = ns.Util.toPercent(x, y)
   local tx, ty = ns.Util.toPercent(step.where.x, step.where.y)
-  local sameMap = not targetMap or not usedMap or targetMap == usedMap
-  if not sameMap then
-    -- Different uiMapIDs: still aim and measure in world yards when we can.
-    local _, wx1, wy1 = ns.Compat.worldPosFromMap(usedMap, x, y)
-    local _, wx2, wy2 = ns.Compat.worldPosFromMap(targetMap, tx, ty)
-    if wx1 and wx2 then
-      local facing = ns.Compat.playerFacing()
-      local rot = ns.Util.arrowRotationWorld(wx1, wy1, wx2, wy2, facing)
-      if rot then
-        self.tex:SetRotation(rot)
-        self.tex:SetAlpha(1)
-      else
-        self.tex:SetAlpha(0.7)
-      end
-      local yards = ns.Compat.worldDistance(usedMap, x, y, targetMap, tx, ty)
-      self.dist:SetText(yards and ns.Display.formatYards(yards) or (step.where.map or ""))
-      self:setCaption(caption)
-      return
-    end
-    -- Off-map with no world conversion: name the destination, no fake yards.
-    self.tex:SetAlpha(1)
-    self.tex:SetRotation(0)
-    self.dist:SetText(step.where.map or ns.L["OTHER_ZONE"] or "other zone")
-    self:setCaption(caption)
-    return
-  end
   local facing = ns.Compat.playerFacing()
-  local rot = ns.Util.arrowRotation(x, y, tx, ty, facing)
-  if rot then
-    self.tex:SetRotation(rot)
+  local aim = ns.Util.arrowAim(usedMap, x, y, targetMap or usedMap, tx, ty, facing)
+  self.lastAim = aim
+  if aim.rotation ~= nil then
+    self.tex:SetRotation(aim.rotation)
     self.tex:SetAlpha(1)
   else
+    -- Indoors / loading: GetPlayerFacing can be nil. Do not guess a sign.
     self.tex:SetAlpha(0.7)
   end
   local yards = ns.Compat.worldDistance(usedMap or targetMap, x, y, targetMap or usedMap, tx, ty)
+  local sameMap = not targetMap or not usedMap or targetMap == usedMap
   if yards then
     self.dist:SetText(ns.Display.formatYards(yards))
+  elseif not sameMap then
+    self.dist:SetText(step.where.map or ns.L["OTHER_ZONE"] or "other zone")
   else
     self.dist:SetText("")
   end
   self:setCaption(caption)
+end
+
+function Arrow:debugLines()
+  local lines = {}
+  local function add(s)
+    lines[#lines + 1] = s
+  end
+  local step = self.step
+  local world = self.world
+  add("TrueLevel arrowdebug v" .. tostring(ns.version or "?"))
+  local pMap = world and world.mapID or (ns.Compat.bestMapForPlayer and ns.Compat.bestMapForPlayer())
+  local px, py = world and world.x, world and world.y
+  if (not px or not py) and pMap then
+    px, py = ns.Compat.playerMapXY(pMap)
+  end
+  px, py = ns.Util.toPercent(px, py)
+  add(string.format("  player map %s  %.2f, %.2f", tostring(pMap), px or 0, py or 0))
+  local tMap = step and step.where and step.where.mapID
+  local tx = step and step.where and step.where.x
+  local ty = step and step.where and step.where.y
+  local npc = step and step.where and step.where.npc
+  add(string.format("  target map %s  %s, %s  %s",
+    tostring(tMap),
+    tx and string.format("%.2f", tx) or "?",
+    ty and string.format("%.2f", ty) or "?",
+    npc or (step and step.title) or "(no step)"))
+  local facing = ns.Compat.playerFacing and ns.Compat.playerFacing() or nil
+  add(string.format("  facing %s  (0=N CCW, pi/2=W)%s",
+    facing ~= nil and string.format("%.4f", facing) or "nil",
+    facing == nil and "  GetPlayerFacing missing/indoors" or ""))
+  local ua, ub, uz, ui
+  if ns.Compat.unitPositionRaw then
+    ua, ub, uz, ui = ns.Compat.unitPositionRaw()
+  end
+  if ua ~= nil then
+    add(string.format("  UnitPosition raw  a=%.2f b=%.2f z=%s instance=%s  (order is build-dependent, not used for aiming)",
+      ua, ub, tostring(uz), tostring(ui)))
+  else
+    add("  UnitPosition raw  nil")
+  end
+  if not px or not tx then
+    add("  aim  skipped (need player and target map percents)")
+    return lines
+  end
+  local aim = ns.Util.arrowAim(pMap, px, py, tMap or pMap, tx, ty, facing)
+  add(string.format("  uiMapIDs player=%s target=%s  via %s",
+    tostring(aim.mapA), tostring(aim.mapB), tostring(aim.used)))
+  add(string.format("  player world  X(north)=%s  Y(west)=%s  continent=%s",
+    aim.wx1 and string.format("%.2f", aim.wx1) or "nil",
+    aim.wy1 and string.format("%.2f", aim.wy1) or "nil",
+    tostring(aim.continent1)))
+  add(string.format("  target world  X(north)=%s  Y(west)=%s  continent=%s",
+    aim.wx2 and string.format("%.2f", aim.wx2) or "nil",
+    aim.wy2 and string.format("%.2f", aim.wy2) or "nil",
+    tostring(aim.continent2)))
+  add(string.format("  dNorth=%s  dWest=%s",
+    aim.dNorth and string.format("%.2f", aim.dNorth) or "nil",
+    aim.dWest and string.format("%.2f", aim.dWest) or "nil"))
+  add(string.format("  bearing %s  rotation %s  (bearing - facing, art offset %s)",
+    aim.bearing and string.format("%.4f", aim.bearing) or "nil",
+    aim.rotation and string.format("%.4f", aim.rotation) or "nil",
+    tostring(ns.Util.ARROW_ART_OFFSET or 0)))
+  return lines
 end
