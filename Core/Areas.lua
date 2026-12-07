@@ -386,12 +386,67 @@ function Areas.levelCap(world)
   return level + over
 end
 
+-- A spawn's level: the learned (seen in game) level when higher than the
+-- baked DB level. Nil when neither is known.
+local function pointLevel(p)
+  local lv = p.lv
+  local learned = p.id and ns.QuestDB and ns.QuestDB.learnedMobLevel and ns.QuestDB.learnedMobLevel(p.id)
+  if learned and (not lv or learned > lv) then
+    lv = learned
+  end
+  return lv
+end
+
+-- Circles do not record creature ids, so learned levels are applied by
+-- re-reading the objective's spawn points: a circle's minL becomes the
+-- lowest effective level of the points inside it when that is higher than
+-- the baked minL. A point with no known level keeps the baked value.
+-- Returns copies; the stored rows are never touched.
+function Areas.applyLearnedLevels(clusters, questId)
+  if not questId or not (ns.QuestDB and ns.QuestDB.learnedMobLevel) then
+    return clusters
+  end
+  local byMap = Areas.pointsByMapForQuest(questId)
+  local out = {}
+  for i = 1, #clusters do
+    local c = clusters[i]
+    local ui, cx, cy, r = clusterFields(c)
+    local pts = byMap[ui]
+    local newMin
+    if pts and c.minL and cx then
+      r = r or Areas.PAD
+      for j = 1, #pts do
+        local p = pts[j]
+        if hypot(p.x - cx, p.y - cy) <= r + 0.01 then
+          local lv = pointLevel(p) or 0
+          if not newMin or lv < newMin then
+            newMin = lv
+          end
+        end
+      end
+    end
+    if newMin and newMin > c.minL then
+      local n = {}
+      for k, v in pairs(c) do
+        n[k] = v
+      end
+      n.minL = newMin
+      if n.maxL and n.maxL < newMin then
+        n.maxL = newMin
+      end
+      c = n
+    end
+    out[#out + 1] = c
+  end
+  return out
+end
+
 -- The one place that decides which of an objective's circles count.
 -- Keeps circles whose lowest mob fits (minL <= cap; a circle with no level
 -- always fits), lowest level first so a tie or an off-map pick lands on
 -- the easiest camp. When none fit: only the lowest-level circle, plus a
 -- note "(mobs level N+)". Returns clusters, note.
-function Areas.fitClusters(clusters, world)
+function Areas.fitClusters(clusters, world, questId)
   if type(clusters) ~= "table" or #clusters == 0 then
     return clusters, nil
   end
@@ -399,6 +454,7 @@ function Areas.fitClusters(clusters, world)
   if not cap then
     return clusters, nil
   end
+  clusters = Areas.applyLearnedLevels(clusters, questId)
   local fit = {}
   for i = 1, #clusters do
     local m = clusters[i].minL
@@ -521,7 +577,7 @@ function Areas.chooseCluster(clusters, px, py, mapID, heading)
   return clusters[1]
 end
 
-local function addPacked(packed, byMap, lv)
+local function addPacked(packed, byMap, lv, npcId)
   if type(packed) ~= "table" then
     return
   end
@@ -537,7 +593,7 @@ local function addPacked(packed, byMap, lv)
       for j = 1, #pts do
         local x, y = pts[j][1], pts[j][2]
         if x and y then
-          bucket[#bucket + 1] = { x = x, y = y, lv = lv }
+          bucket[#bucket + 1] = { x = x, y = y, lv = lv, id = npcId }
         end
       end
     end
@@ -552,7 +608,8 @@ local function addEntities(ids, lookup, byMap, levels)
   for i = 1, #ids do
     local row = lookup[ids[i]]
     if row and row[2] then
-      addPacked(row[2], byMap, levels and tonumber(levels[ids[i]]) or nil)
+      local lv = levels and tonumber(levels[ids[i]]) or nil
+      addPacked(row[2], byMap, lv, levels and ids[i] or nil)
     end
   end
 end
@@ -684,13 +741,13 @@ function Areas.spawnPointsForQuest(id, world)
   if prefer and byMap[prefer] then
     for i = 1, #byMap[prefer] do
       local p = byMap[prefer][i]
-      list[#list + 1] = { mapID = prefer, x = p.x, y = p.y }
+      list[#list + 1] = { mapID = prefer, x = p.x, y = p.y, lv = p.lv, id = p.id }
     end
     return list
   end
   for ui, pts in pairs(byMap) do
     for i = 1, #pts do
-      list[#list + 1] = { mapID = ui, x = pts[i].x, y = pts[i].y }
+      list[#list + 1] = { mapID = ui, x = pts[i].x, y = pts[i].y, lv = pts[i].lv, id = pts[i].id }
     end
   end
   return list
@@ -710,7 +767,9 @@ function Areas.allClustersForQuest(id, world)
   if A and A[id] then
     clusters = Areas.decodeRow(A[id])
   else
-    local byMap = Areas.pointsByMapForQuest(id)
+    -- No baked row: build circles now, with creature levels so they carry minL.
+    local QD = ns._QD
+    local byMap = Areas.pointsByMapForQuest(id, QD and QD.Q, QD and QD.N, QD and QD.O, QD and QD.I, QD and QD.Lv)
     clusters = {}
     for ui, pts in pairs(byMap) do
       local cs = mapClusters(pts, ui) or Areas.clusterPoints(pts, Areas.MAX_CLUSTERS, ui)
@@ -736,7 +795,7 @@ end
 -- The circles every surface uses (arrow, "In area", map highlight, crowd
 -- check, map click): the level-fit subset. Returns clusters, note.
 function Areas.clustersForQuest(id, world)
-  return Areas.fitClusters(Areas.allClustersForQuest(id, world), world)
+  return Areas.fitClusters(Areas.allClustersForQuest(id, world), world, id)
 end
 
 function Areas.isAreaObjective(step, world)
@@ -788,6 +847,35 @@ local function leakedMap(step, world, targetMap)
     and curatedMap and curatedMap == playerMap
 end
 
+-- The same level rule as fitClusters, for raw spawn points (the single-spawn
+-- and tight-centroid arrows). Points with no known level always fit. None
+-- fit: the lowest-level points plus the "(mobs level N+)" note.
+function Areas.fitPoints(pts, world)
+  local cap = Areas.levelCap(world)
+  if not cap or #pts == 0 then
+    return pts, nil
+  end
+  local fit, low, lowPts = {}, nil, {}
+  for i = 1, #pts do
+    local lv = pointLevel(pts[i])
+    if not lv or lv <= cap then
+      fit[#fit + 1] = pts[i]
+    end
+    local l = lv or 0
+    if not low or l < low then
+      low, lowPts = l, {}
+    end
+    if l == low then
+      lowPts[#lowPts + 1] = pts[i]
+    end
+  end
+  if #fit > 0 then
+    return fit, nil
+  end
+  local fmt = (ns.L and ns.L["MOBS_LEVEL_UP"]) or "(mobs level %d+)"
+  return lowPts, string.format(fmt, low)
+end
+
 -- Attach area circles and aim `where` at the nearest spawn / cluster edge.
 -- Hand-entered complete pins are replaced with cMaNGOS creature/object
 -- spawns when those exist. No-spawn completes are marked unverified so
@@ -831,6 +919,8 @@ function Areas.applyToStep(step, world, headingWhere)
   end
 
   local pts = Areas.spawnPointsForQuest(step.quest, world)
+  local pointNote
+  pts, pointNote = Areas.fitPoints(pts, world)
   local allClusters = Areas.allClustersForQuest(step.quest, world)
   local clusters, levelNote = Areas.clustersForQuest(step.quest, world)
 
@@ -874,6 +964,7 @@ function Areas.applyToStep(step, world, headingWhere)
     end
     copy.where = where
     copy.singleSpawn = true
+    copy.areaNote = pointNote
     copy.locationUnverified = false
     copy.preciseArrow = true
     copy.area = nil
@@ -907,6 +998,7 @@ function Areas.applyToStep(step, world, headingWhere)
       where.map = ns.QuestDB.mapName(where.mapID)
     end
     copy.where = where
+    copy.areaNote = pointNote
     copy.locationUnverified = false
     copy.preciseArrow = true
     return copy

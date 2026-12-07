@@ -331,3 +331,106 @@ H.describe("0.14.1 area circles fit the mob level cap", function()
     H.isFalse(ns.Areas.isHollow(small))
   end)
 end)
+
+-- 0.14.1 fix round: raw spawn arrows, learned levels and the runtime fallback
+-- follow the same level rule as the circles. Fake quest 999001 kills creature
+-- 900001 and 900002 on map 1434.
+local function withFakeQuest(lv1, lv2, spawns1, spawns2, fn)
+  local QD = ns._QD
+  ns.QuestDB.ensureAreas()
+  local function camp(pts)
+    local list = {}
+    for i = 1, #pts do
+      list[i] = { pts[i][1], pts[i][2] }
+    end
+    return { 0, { { 1434, list } } }
+  end
+  local saved = { Q = QD.Q[999001], N1 = QD.N[900001], N2 = QD.N[900002], L1 = QD.Lv[900001], L2 = QD.Lv[900002] }
+  QD.Q[999001] = { [17] = { 900001, 900002 } }
+  QD.N[900001] = camp(spawns1)
+  QD.N[900002] = camp(spawns2)
+  QD.Lv[900001] = lv1
+  QD.Lv[900002] = lv2
+  QD.A[999001] = nil -- no baked row: the runtime fallback builds the circles
+  local ok, err = pcall(fn)
+  QD.Q[999001], QD.N[900001], QD.N[900002] = saved.Q, saved.N1, saved.N2
+  QD.Lv[900001], QD.Lv[900002] = saved.L1, saved.L2
+  QD.A[999001] = nil
+  ns.QuestDB.clearMobLevelCache()
+  if not ok then
+    error(err, 0)
+  end
+end
+
+local function fakeStep()
+  return { id = "q999001c", kind = "complete", quest = 999001, kill = true, title = "Fake",
+    where = { mapID = 1434, map = "Stranglethorn Vale" } }
+end
+
+local function stv34()
+  return world({ level = 34, mapID = 1434, zone = "Stranglethorn Vale", x = 50, y = 50 })
+end
+
+local camp20 = { { 20, 20 }, { 21, 21 }, { 20, 22 } }
+local camp70 = { { 70, 70 }, { 71, 71 }, { 70, 72 } }
+
+H.describe("0.14.1 fix round: level fit on every arrow path", function()
+  H.it("a lone unfit spawn and a fit camp elsewhere: the arrow targets the fit camp", function()
+    withMobCap(nil, function()
+      withFakeQuest(40, 30, { { 20, 20 } }, { { 70, 70 } }, function()
+        local st = ns.Areas.applyToStep(fakeStep(), stv34())
+        H.isTrue(st.preciseArrow, "single spawn arrow")
+        H.eq(st.where.x, 70)
+        H.eq(st.where.y, 70)
+        H.isNil(st.areaNote)
+      end)
+    end)
+  end)
+
+  H.it("tight unfit camp plus a lone fit spawn: the centroid is not used", function()
+    withMobCap(nil, function()
+      withFakeQuest(40, 30, { { 20, 20 }, { 20.5, 20 }, { 20, 20.5 } }, { { 70, 70 } }, function()
+        local st = ns.Areas.applyToStep(fakeStep(), stv34())
+        H.eq(st.where.x, 70)
+      end)
+    end)
+  end)
+
+  H.it("no spawn fits: the lowest-level spawn plus the note", function()
+    withMobCap(nil, function()
+      withFakeQuest(40, 44, { { 20, 20 } }, { { 70, 70 } }, function()
+        local st = ns.Areas.applyToStep(fakeStep(), stv34())
+        H.eq(st.where.x, 20)
+        H.eq(st.areaNote, "(mobs level 40+)")
+      end)
+    end)
+  end)
+
+  H.it("runtime fallback circles carry minL and the level fit applies", function()
+    withMobCap(nil, function()
+      withFakeQuest(40, 30, camp20, camp70, function()
+        local all = ns.Areas.allClustersForQuest(999001, stv34())
+        H.eq(#all, 2)
+        for i = 1, #all do
+          H.isTrue(all[i].minL ~= nil, "circle " .. i .. " has no minL")
+        end
+        local fit = ns.Areas.clustersForQuest(999001, stv34())
+        H.eq(#fit, 1)
+        H.eq(fit[1].minL, 30)
+      end)
+    end)
+  end)
+
+  H.it("a learned level above the baked one drops that circle only", function()
+    withMobCap(nil, function()
+      withFakeQuest(30, 30, camp20, camp70, function()
+        H.eq(#ns.Areas.clustersForQuest(999001, stv34()), 2, "both fit before learning")
+        H.isTrue(ns.QuestDB.learnMobLevel(900001, 40))
+        local fit = ns.Areas.clustersForQuest(999001, stv34())
+        H.eq(#fit, 1)
+        H.eq(fit[1].minL, 30)
+        H.isTrue(fit[1].x > 60, "only the 70,70 camp remains")
+      end)
+    end)
+  end)
+end)
