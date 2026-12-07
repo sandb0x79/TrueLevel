@@ -148,6 +148,7 @@ end
 -- WHILE_HERE: optional steps only join the town tour when they are
 -- basically free (standing next to the giver) or Complete-everything.
 Planner.NEAR_YARDS = 180
+Planner.HOLD_YARDS = 200
 Planner.WHILE_HERE_YARDS = 30
 Planner.CLUSTER_YARDS = 220
 Planner.RUN_SPEED = 7
@@ -569,22 +570,133 @@ function Planner.followUpInHub(step, world)
   return Planner.stepYards({ where = where }, world) <= Planner.NEAR_YARDS
 end
 
--- Hold a far ready turn-in while hub work is still sitting next to the player,
--- unless turning it in unlocks a follow-up in this hub or it is tagged upgrade.
-function Planner.holdFarTurnin(step, world, hubBusy)
-  if not step or step.kind ~= "turnin" then
+-- Ready deliveries: turn-ins and complete-on-accept / empty-objective talk-tos
+-- (The Orc Report is IsComplete the moment the Spy's Report is used).
+function Planner.isDelivery(step, world)
+  if not step then
     return false
   end
-  if Planner.settingsMode() == "complete" then
+  if step.kind == "turnin" then
+    return true
+  end
+  if step.kind == "complete" and step.quest and ns.Engine and ns.Engine.questReady then
+    return ns.Engine.questReady(world, step.quest) and true or false
+  end
+  return false
+end
+
+-- Group nearby hand-ins (Theramore isle vs Swamplight Manor vs Shady Rest).
+function Planner.hubLabel(step)
+  if not step or not step.where then
+    return "town"
+  end
+  local w = step.where
+  local x, y = w.x, w.y
+  if w.mapID == 1445 and x then
+    if x >= 62 then
+      return "Theramore"
+    end
+    if x >= 50 and (y or 50) <= 35 then
+      return "Swamplight Manor"
+    end
+    if x <= 40 then
+      return "Shady Rest"
+    end
+  end
+  if w.npc and w.npc ~= "" then
+    return w.npc
+  end
+  return w.map or "town"
+end
+
+-- Unfinished objectives / nearby pickups on this outing. Far ready
+-- deliveries do not count: they are what we are holding.
+function Planner.legHasWork(cands, world, from)
+  if not cands then
     return false
   end
-  if Planner.stepYards(step, world) <= Planner.NEAR_YARDS then
+  from = from or world
+  local here = from and from.mapID
+  for i = 1, #cands do
+    local step = cands[i].step or cands[i]
+    if questWorkKind(step.kind)
+      and not Planner.shouldDeprioritize(step, world)
+      and not Planner.isGrey(step, world)
+      and not Planner.isDeferred(step, world) then
+      if Planner.isDelivery(step, world) then
+        if Planner.stepYards(step, world, from) <= Planner.HOLD_YARDS then
+          return true
+        end
+      elseif step.kind == "complete" or step.kind == "use" then
+        local ready = ns.Engine and ns.Engine.questReady and ns.Engine.questReady(world, step.quest)
+        if not ready then
+          local sm = stepMap(step)
+          if not sm or not here or sm == here then
+            return true
+          end
+        end
+      elseif step.kind == "accept" then
+        if Planner.stepYards(step, world, from) <= Planner.CLUSTER_YARDS then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
+-- Hold a far ready delivery (turn-in, talk-to, complete-on-accept) while
+-- this leg still has level-fit objectives or pickups. ~200 yd or another
+-- hub. Nearby hand-ins still go. Follow-ups that unlock here, and steps
+-- tagged upgrade, are not held.
+function Planner.holdFarTurnin(step, world, busy)
+  if not Planner.isDelivery(step, world) then
+    return false
+  end
+  if Planner.stepYards(step, world) <= Planner.HOLD_YARDS then
     return false
   end
   if step.upgrade or Planner.followUpInHub(step, world) then
     return false
   end
-  return hubBusy and true or false
+  return busy and true or false
+end
+
+function Planner.formatHeld(ranked, world)
+  if not ranked then
+    return ""
+  end
+  local byHub, order = {}, {}
+  for i = 1, #ranked do
+    local e = ranked[i]
+    if e.held then
+      local hub = Planner.hubLabel(e.step)
+      if not byHub[hub] then
+        byHub[hub] = { n = 0, titles = {} }
+        order[#order + 1] = hub
+      end
+      byHub[hub].n = byHub[hub].n + 1
+      byHub[hub].titles[#byHub[hub].titles + 1] = e.step.title or e.step.id
+    end
+  end
+  if #order == 0 then
+    return ""
+  end
+  local hub = order[1]
+  local info = byHub[hub]
+  local total = 0
+  for i = 1, #ranked do
+    local st = ranked[i].step
+    if Planner.isDelivery(st, world) and Planner.hubLabel(st) == hub then
+      total = total + 1
+    end
+  end
+  local others = math.max(total - 1, 0)
+  if others > 0 then
+    return "Held: deliver when you return to " .. hub .. " with " .. others
+      .. " other turn-in" .. (others == 1 and "" or "s")
+  end
+  return "Held: deliver when you return to " .. hub
 end
 
 function Planner.hearthHelps(world, destStep)
@@ -779,35 +891,49 @@ function Planner.compareRanked(a, b)
   return (a.index or 0) < (b.index or 0)
 end
 
+local function whyEntry(e, world)
+  local st = e.step
+  return {
+    id = st.id,
+    title = st.title,
+    quest = st.quest,
+    kind = st.kind,
+    npc = st.where and st.where.npc or nil,
+    yards = e.yards,
+    score = e.score,
+    weight = e.weight,
+    optional = st.optional and true or false,
+    held = e.held and true or false,
+    live = e.live and true or false,
+    grey = Planner.isGrey(st, world) and true or false,
+    reason = e.why,
+    chain = Planner.chainLabel(st, world),
+    lowConfidence = Planner.isLowConfidence(st, world) and true or false,
+    later = Planner.isDeferred(st, world) and true or false,
+    readyAt = Planner.isDeferred(st, world) and Planner.readyAtLevel(st, world) or nil,
+    band = Planner.levelBand(st, world),
+  }
+end
+
 function Planner.buildWhyList(ranked, world, n)
   n = n or Planner.WHY_LIMIT
   local out = {}
   if not ranked then
     return out
   end
+  local seen = {}
   for i = 1, math.min(n, #ranked) do
     local e = ranked[i]
-    local st = e.step
-    out[#out + 1] = {
-      id = st.id,
-      title = st.title,
-      quest = st.quest,
-      kind = st.kind,
-      npc = st.where and st.where.npc or nil,
-      yards = e.yards,
-      score = e.score,
-      weight = e.weight,
-      optional = st.optional and true or false,
-      held = e.held and true or false,
-      live = e.live and true or false,
-      grey = Planner.isGrey(st, world) and true or false,
-      reason = e.why,
-      chain = Planner.chainLabel(st, world),
-      lowConfidence = Planner.isLowConfidence(st, world) and true or false,
-      later = Planner.isDeferred(st, world) and true or false,
-      readyAt = Planner.isDeferred(st, world) and Planner.readyAtLevel(st, world) or nil,
-      band = Planner.levelBand(st, world),
-    }
+    out[#out + 1] = whyEntry(e, world)
+    seen[e.step.id] = true
+  end
+  -- Held far deliveries often score below the top 5; still show them in /tl why.
+  for i = 1, #ranked do
+    local e = ranked[i]
+    if e.held and e.step and not seen[e.step.id] then
+      out[#out + 1] = whyEntry(e, world)
+      seen[e.step.id] = true
+    end
   end
   return out
 end
@@ -1263,7 +1389,19 @@ local function isProductGuide(guide)
   return id:find("^alliance%-") or id:find("^horde%-") or id:find("^db%-")
 end
 
-function Planner.mergeDB(cands, world, guide)
+local function guideHasQuest(guide, quest)
+  if not guide or not guide.steps or not quest then
+    return false
+  end
+  for i = 1, #guide.steps do
+    if guide.steps[i].quest == quest then
+      return true
+    end
+  end
+  return false
+end
+
+function Planner.mergeDB(cands, world, guide, progress)
   if not ns.QuestDB or not ns.QuestDB.ready() or not world then
     return
   end
@@ -1278,15 +1416,55 @@ function Planner.mergeDB(cands, world, guide)
         -- DB on synthetic guides, uncovered maps (TN / 10-30), and in-log work
         -- the file never mentioned.
         local allow = true
-        if step.kind == "accept" and not (guide and guide.synthetic) then
-          local m = step.where and step.where.mapID
-          if m and guideCoversMap(guide, m) then
-            allow = false
+        if progress and progress.skippedQuests and step.quest and progress.skippedQuests[step.quest] then
+          allow = false
+        elseif step.kind == "accept" and not (guide and guide.synthetic) then
+          local itemStart = ns.QuestDB.isItemStart and ns.QuestDB.isItemStart(step.quest)
+          if itemStart then
+            -- Optional loot hints, even on maps the file already covers.
+            allow = true
+          else
+            local m = step.where and step.where.mapID
+            local qrow = ns.QuestDB.row and ns.QuestDB.row(step.quest)
+            local qmap = qrow and qrow[6]
+            -- Dump coords can land on the wrong uiMap (Jarl on Barrens). Use
+            -- the quest's own zone and the curated file so those leaks stay out.
+            if (m and guideCoversMap(guide, m))
+              or (qmap and guideCoversMap(guide, qmap))
+              or guideHasQuest(guide, step.quest) then
+              allow = false
+            end
           end
         end
         if allow and Planner.isActionable(step, world, "need-" .. step.kind) then
           index = index + 1
           cands[#cands + 1] = { step = step, index = index, why = "db" }
+        end
+      end
+    end
+  end
+  -- If the dump put a giver on the wrong uiMap (Jarl/Loose Dirt on Barrens),
+  -- reuse the curated step's Dustwallow coords for the same quest.
+  if guide and guide.steps and world and world.mapID then
+    for i = 1, #cands do
+      local st = cands[i].step
+      if st.quest and st.where and st.where.mapID ~= world.mapID then
+        -- NPC pickups that leaked via a wrong dump map must not teleport onto
+        -- this zone. Item/object starts and in-log complete/turn-in may.
+        if not (st.kind == "accept" and not st.itemStart) then
+          for j = 1, #guide.steps do
+            local g = guide.steps[j]
+            if g.quest == st.quest and g.where and g.where.mapID == world.mapID and g.where.x then
+              local copy = shallow(st)
+              local where = {}
+              for k, v in pairs(g.where) do
+                where[k] = v
+              end
+              copy.where = where
+              cands[i].step = copy
+              break
+            end
+          end
         end
       end
     end
@@ -1455,7 +1633,7 @@ end
 function Planner.plan(guide, world, progress, reasons)
   progress = progress or ns.Progress.newEmpty()
   local cands = Planner.candidates(guide, world, progress, reasons)
-  Planner.mergeDB(cands, world, guide)
+  Planner.mergeDB(cands, world, guide, progress)
   local backbone = Planner.backbone(guide)
   if #backbone == 0 or (guide and guide.synthetic) then
     if ns.QuestDB and ns.QuestDB.ready() then
@@ -1474,6 +1652,7 @@ function Planner.plan(guide, world, progress, reasons)
   end
   clusterCandidates(ranked, from)
   local hubBusy = Planner.hubHasWork(ranked, from)
+  local legBusy = hubBusy or Planner.legHasWork(ranked, from)
   local headingWhere
   local function decorate(fromPos)
     for i = 1, #ranked do
@@ -1481,7 +1660,7 @@ function Planner.plan(guide, world, progress, reasons)
       local live = Planner.matchesLiveNpc(e.step, world)
       local ctx = {
         from = fromPos,
-        hubBusy = hubBusy,
+        hubBusy = legBusy,
         clusterSize = e.clusterSize,
         headingWhere = headingWhere,
         live = live,
@@ -1492,7 +1671,7 @@ function Planner.plan(guide, world, progress, reasons)
       e.yards = Planner.stepYards(e.step, from, fromPos)
       e.score = Planner.score(e.step, from, focus, e.index, ctx)
       e.live = live
-      e.held = Planner.holdFarTurnin(e.step, from, hubBusy)
+      e.held = Planner.holdFarTurnin(e.step, from, legBusy)
       e.weight = Planner.nearbyWeight(e.step, e.yards, from)
     end
   end
@@ -1522,6 +1701,8 @@ function Planner.plan(guide, world, progress, reasons)
       local st = e.step
       if Planner.isDeferred(st, from) then
         -- keep in-log, never current
+      elseif e.held and not e.live then
+        -- far delivery; finish this leg first
       elseif Planner.isLowConfidence(st, from) and not e.live then
         -- skip
       elseif ideal and not questWorkKind(st.kind) then
@@ -1550,6 +1731,9 @@ function Planner.plan(guide, world, progress, reasons)
     if sticky and win and win.step.id ~= stickyId then
       local keep = true
       if Planner.isDeferred(sticky.step, from) then
+        keep = false
+      elseif sticky.held or Planner.holdFarTurnin(sticky.step, from, legBusy) then
+        -- A newly accepted far delivery must not stick over local objectives.
         keep = false
       elseif Planner.isLowConfidence(sticky.step, from) and not sticky.live then
         keep = false
@@ -1600,6 +1784,14 @@ function Planner.plan(guide, world, progress, reasons)
   local whyList = Planner.buildWhyList(ranked, from, Planner.WHY_LIMIT)
   local currentIndex = currentMeta and currentMeta.index or nil
   local whyPick = appendChain(describePick(current, currentMeta, ranked, from), current, from)
+  local heldBit = Planner.formatHeld(ranked, from)
+  if heldBit ~= "" then
+    if whyPick and whyPick ~= "" then
+      whyPick = whyPick .. "  ·  " .. heldBit
+    else
+      whyPick = heldBit
+    end
+  end
   local nextStep
   if current and current.where and current.where.x and #ranked > 1 then
     -- Nearest-neighbor from the current stop, still required-before-optional
@@ -1609,6 +1801,7 @@ function Planner.plan(guide, world, progress, reasons)
     for i = 1, #ranked do
       local e = ranked[i]
       if e.step.id ~= curId
+        and not e.held
         and not Planner.isDeferred(e.step, from)
         and (e.live or not Planner.isLowConfidence(e.step, from)) then
         nextStep = e.step
@@ -1619,6 +1812,7 @@ function Planner.plan(guide, world, progress, reasons)
     for i = 1, #ranked do
       local e = ranked[i]
       if (not current or e.step.id ~= current.id)
+        and not e.held
         and not Planner.isDeferred(e.step, from)
         and (e.live or not Planner.isLowConfidence(e.step, from)) then
         nextStep = e.step

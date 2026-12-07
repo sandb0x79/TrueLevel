@@ -284,22 +284,6 @@ local function entityWhere(ids, lookup, world)
   return firstPoint(packedAll, world)
 end
 
-function QuestDB.starterWhere(id, world)
-  local q = QuestDB.row(id)
-  if not q or not ns._QD then
-    return nil
-  end
-  return entityWhere(q[9], ns._QD.N, world) or entityWhere(q[10], ns._QD.O, world)
-end
-
-function QuestDB.enderWhere(id, world)
-  local q = QuestDB.row(id)
-  if not q or not ns._QD then
-    return nil
-  end
-  return entityWhere(q[12], ns._QD.N, world) or entityWhere(q[13], ns._QD.O, world)
-end
-
 local function itemDropWhere(itemIds, world)
   if type(itemIds) ~= "table" or not ns._QD or not ns._QD.I then
     return nil
@@ -324,6 +308,24 @@ local function itemDropWhere(itemIds, world)
   return entityWhere(npcIds, ns._QD.N, world) or entityWhere(objIds, ns._QD.O, world)
 end
 
+function QuestDB.starterWhere(id, world)
+  local q = QuestDB.row(id)
+  if not q or not ns._QD then
+    return nil
+  end
+  return entityWhere(q[9], ns._QD.N, world)
+    or entityWhere(q[10], ns._QD.O, world)
+    or itemDropWhere(q[11], world)
+end
+
+function QuestDB.enderWhere(id, world)
+  local q = QuestDB.row(id)
+  if not q or not ns._QD then
+    return nil
+  end
+  return entityWhere(q[12], ns._QD.N, world) or entityWhere(q[13], ns._QD.O, world)
+end
+
 local function nonemptyIds(t)
   return type(t) == "table" and t[1] ~= nil
 end
@@ -334,6 +336,77 @@ function QuestDB.hasListedObjectives(id)
     return false
   end
   return nonemptyIds(q[17]) or nonemptyIds(q[18]) or nonemptyIds(q[19])
+end
+
+function QuestDB.isItemStart(id)
+  local q = QuestDB.row(id)
+  if not q then
+    return false
+  end
+  if nonemptyIds(q[11]) then
+    return true
+  end
+  return nonemptyIds(q[10]) and not nonemptyIds(q[9])
+end
+
+function QuestDB.startObjectName(id)
+  local q = QuestDB.row(id)
+  local oid = q and nonemptyIds(q[10]) and q[10][1]
+  if oid and ns._QD and ns._QD.O and ns._QD.O[oid] then
+    return ns._QD.O[oid][1]
+  end
+  return nil
+end
+
+-- Level-appropriate drop mob on the player's map for an item-started quest.
+function QuestDB.startDropMobName(id, world)
+  local q = QuestDB.row(id)
+  if not q or not nonemptyIds(q[11]) or not ns._QD or not ns._QD.I or not ns._QD.N then
+    return nil
+  end
+  local mapID = world and world.mapID
+  local level = world and world.level
+  local best, bestFit
+  for i = 1, #q[11] do
+    local drop = ns._QD.I[q[11][i]]
+    local npcs = drop and drop[1]
+    if type(npcs) == "table" then
+      for j = 1, #npcs do
+        local row = ns._QD.N[npcs[j]]
+        if row and row[1] then
+          local onMap = not mapID
+          if mapID and type(row[2]) == "table" then
+            for k = 1, #row[2] do
+              if row[2][k][1] == mapID then
+                onMap = true
+                break
+              end
+            end
+          end
+          if onMap then
+            local lv = QuestDB.npcMaxLevel(npcs[j])
+            local fit = not level or not lv or lv <= level + 2
+            if fit and not bestFit then
+              best = row[1]
+              bestFit = true
+            elseif not best then
+              best = row[1]
+            end
+          end
+        end
+      end
+    end
+  end
+  return bestFit and best or nil
+end
+
+function QuestDB.enderNpcName(id)
+  local q = QuestDB.row(id)
+  local nid = q and nonemptyIds(q[12]) and q[12][1]
+  if nid and ns._QD and ns._QD.N and ns._QD.N[nid] then
+    return ns._QD.N[nid][1]
+  end
+  return nil
 end
 
 -- Max creature level among kill/loot targets. Sparse Lv from DB/MobLevels.lua.
@@ -540,6 +613,25 @@ function QuestDB.makeStep(kind, id, world)
     optional = grey,
     grey = grey,
   }
+  if kind == "accept" and QuestDB.isItemStart(id) then
+    step.itemStart = true
+    step.optional = true
+    local obj = QuestDB.startObjectName(id)
+    local mob = QuestDB.startDropMobName(id, world)
+    if obj then
+      step.text = "Loot " .. obj .. " (starts " .. q[1] .. ")."
+      if where and (not where.npc or where.npc == "") then
+        where.npc = obj
+      end
+    elseif mob then
+      step.text = "Loot the starting item from " .. mob .. " (starts " .. q[1] .. ")."
+      if where and (not where.npc or where.npc == "") then
+        where.npc = mob
+      end
+    else
+      step.text = "Loot the item that starts " .. q[1] .. "."
+    end
+  end
   if ns.Areas and ns.Areas.applyToStep then
     return ns.Areas.applyToStep(step, world)
   end

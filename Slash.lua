@@ -126,7 +126,13 @@ SlashCmdList["TRUELEVEL"] = function(msg)
       if guide then
         local planned = ns.Planner.plan(guide, ns.lastWorld, ns.Progress.forGuide(guide.id))
         whyList = planned and planned.whyList
+        if planned and planned.whyPick and (not result or not result.whyPick) then
+          result = planned
+        end
       end
+    end
+    if result and result.whyPick and result.whyPick ~= "" then
+      ns.print(result.whyPick)
     end
     local lines = ns.Planner and ns.Planner.formatWhy(whyList) or { "Planner is not loaded." }
     ns.print("why (top " .. tostring(#lines) .. "):")

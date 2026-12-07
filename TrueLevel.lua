@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.7.2"
+ns.version = "0.7.3"
 ns.debug = false
 
 local function printMsg(msg)
