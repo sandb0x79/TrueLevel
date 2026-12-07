@@ -2491,6 +2491,133 @@ function Planner.isGreyInLog(step, world)
     and ns.Engine.questOn(world, step.quest) and Planner.isGrey(step, world) or false
 end
 
+-- 0.14.0 class quests (Settings "Include class quests", default on).
+Planner.CLASS_LINE_LIMIT = 2
+
+function Planner.includeClassQuests()
+  return not (ns.Settings and ns.Settings.get and ns.Settings.get("includeClassQuests") == false)
+end
+
+function Planner.isClassStep(step)
+  if not step then
+    return false
+  end
+  if step.classQuest then
+    return true
+  end
+  return step.quest and ns.QuestDB and ns.QuestDB.isClassQuest
+    and ns.QuestDB.isClassQuest(step.quest) or false
+end
+
+-- One filter over every candidate source, after mergeDB and injectBuys
+-- (those bypass Engine.stepSatisfied). Another class's or race's quest
+-- never stays unless it is already in the log (then the DB mask is the
+-- thing that is wrong). With Include class quests off, own-class pickups
+-- that are not in the log go too. Filters `cands` in place.
+function Planner.dropOtherClass(cands, world)
+  if not cands or not ns.QuestDB or not ns.QuestDB.classRaceOk then
+    return
+  end
+  local include = Planner.includeClassQuests()
+  local keep = {}
+  for i = 1, #cands do
+    local st = cands[i].step
+    local q = st.quest
+    local drop = false
+    if q and not ns.Engine.questOn(world, q) then
+      if not ns.QuestDB.classRaceOk(q, world) then
+        drop = true
+      elseif not include and st.kind == "accept" and Planner.isClassStep(st) then
+        drop = true
+      end
+    end
+    if not drop then
+      keep[#keep + 1] = cands[i]
+    end
+  end
+  for i = #cands, 1, -1 do
+    cands[i] = keep[i]
+  end
+end
+
+-- Own-class pickups anywhere (QuestDB.classOffers) that the candidate list
+-- does not already hold and that are not skipped. Product guides only,
+-- like mergeDB: tiny unit-test guides stay on their own steps.
+function Planner.classOffers(world, progress, cands, guide)
+  if not world or not isProductGuide(guide) or not Planner.includeClassQuests()
+    or not ns.QuestDB or not ns.QuestDB.classOffers then
+    return {}
+  end
+  local skipped = progress and progress.skipped or {}
+  local all = ns.QuestDB.classOffers(world, progress and progress.skippedQuests)
+  local out = {}
+  for i = 1, #all do
+    local st = all[i]
+    if not skipped[st.id] and not hasQuestKind(cands, st.quest, "accept")
+      and Planner.isActionable(st, world, "need-accept") then
+      out[#out + 1] = st
+    end
+  end
+  return out
+end
+
+local function offerZone(step)
+  local m = stepMap(step)
+  return m and (Planner.zoneMapID(m) or m)
+end
+
+-- Offers in `zone` (the player's zone, or the focus zone: on the route)
+-- join `cands` (and `byMap` when given) as ordinary candidates that obey
+-- the same distance and zone rules. Returns the offers left over, which
+-- stay window lines.
+function Planner.joinClassOffers(offers, cands, zone, byMap)
+  local rest = {}
+  for i = 1, #offers do
+    local st = offers[i]
+    if zone and offerZone(st) == zone then
+      local e = { step = st, index = 500000 + #cands, why = "class" }
+      cands[#cands + 1] = e
+      if byMap then
+        local m = stepMap(st)
+        byMap[m] = byMap[m] or {}
+        byMap[m][#byMap[m] + 1] = e
+      end
+    else
+      rest[#rest + 1] = st
+    end
+  end
+  return rest
+end
+
+-- "Class quest available: <title> in <zone>", one per distinct title and
+-- zone, at most CLASS_LINE_LIMIT. Highest quest level first.
+function Planner.classLines(offers)
+  local sorted = {}
+  for i = 1, #offers do
+    sorted[i] = offers[i]
+  end
+  table.sort(sorted, function(a, b)
+    if (a.qlevel or 0) ~= (b.qlevel or 0) then
+      return (a.qlevel or 0) > (b.qlevel or 0)
+    end
+    return (a.quest or 0) < (b.quest or 0)
+  end)
+  local lines, seen, steps = {}, {}, {}
+  for i = 1, #sorted do
+    local st = sorted[i]
+    local zone = (st.where and st.where.map) or "another zone"
+    local key = (st.title or "?") .. "|" .. zone
+    if not seen[key] then
+      seen[key] = true
+      steps[#steps + 1] = st
+      if #lines < Planner.CLASS_LINE_LIMIT then
+        lines[#lines + 1] = "Class quest available: " .. (st.title or "?") .. " in " .. zone
+      end
+    end
+  end
+  return lines, steps
+end
+
 function Planner.plan(guide, world, progress, reasons)
   progress = progress or ns.Progress.newEmpty()
   local cands = Planner.candidates(guide, world, progress, reasons)
@@ -2498,6 +2625,9 @@ function Planner.plan(guide, world, progress, reasons)
   Planner.injectBuys(cands, world)
   Planner.injectVendorStops(cands, world)
   Planner.dropSkipped(cands, world, progress)
+  Planner.dropOtherClass(cands, world)
+  local hereZone = world and (Planner.zoneMapID(world.mapID) or world.mapID)
+  local classOffers = Planner.joinClassOffers(Planner.classOffers(world, progress, cands, guide), cands, hereZone)
   local backbone = Planner.backbone(guide)
   if #backbone == 0 or (guide and guide.synthetic) then
     if ns.QuestDB and ns.QuestDB.ready() then
@@ -2506,6 +2636,9 @@ function Planner.plan(guide, world, progress, reasons)
   end
   local byMap = groupByMap(cands)
   local focus, whyFocus = Planner.pickFocus(world, byMap, backbone)
+  if focus and focus ~= hereZone and #classOffers > 0 then
+    classOffers = Planner.joinClassOffers(classOffers, cands, focus, byMap)
+  end
   local from = Planner.playerAnchor(world, focus)
 
   local ranked = {}
@@ -2943,6 +3076,36 @@ function Planner.plan(guide, world, progress, reasons)
     end
   end
 
+  -- 0.14.0 class quests. Far own-class pickups are window lines; they
+  -- become the step only when this zone is done (the zone-done or travel
+  -- advice step is the pick), never across the world while work is here.
+  local classLines, classSteps = Planner.classLines(classOffers)
+  local classInfo
+  if #classSteps > 0 then
+    classInfo = { lines = classLines, steps = classSteps, isCurrent = false }
+    if not escort and current and (current.zoneDone or current.zoneAdvice) then
+      local pick = classSteps[1]
+      local zone = (pick.where and pick.where.map) or "another zone"
+      whyPick = "Class quest: " .. (pick.title or "?") .. " in " .. zone .. ". " .. (current.title or "")
+      current = pick
+      currentIndex = 970000
+      nextStep = nil
+      classInfo.isCurrent = true
+      local rest = {}
+      for i = 2, #classSteps do
+        rest[#rest + 1] = classSteps[i]
+      end
+      classInfo.lines = Planner.classLines(rest)
+    end
+  end
+  if current and not (classInfo and classInfo.isCurrent) and Planner.isClassStep(current) then
+    if whyPick and whyPick ~= "" then
+      whyPick = whyPick .. "  ·  Class quest"
+    else
+      whyPick = "Class quest"
+    end
+  end
+
   -- Trainer reminder (Core/Trainer.lua). Low priority by construction: it
   -- never enters the ranking. It becomes the step only in the recorded
   -- trainer's own zone while that zone has no on-level quest work (turn-ins
@@ -2993,6 +3156,7 @@ function Planner.plan(guide, world, progress, reasons)
     train = train,
     bindHint = bindHint,
     vendor = vendor,
+    classQuests = classInfo,
     current = current,
     next = nextStep,
     index = currentIndex,

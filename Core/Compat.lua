@@ -168,20 +168,29 @@ function Compat.playerLevel()
   return 1
 end
 
+-- 0.14.0: class and race files feed the class-quest filter
+-- (QuestDB.classRaceOk). A secret, missing or erroring answer returns nil,
+-- and nil means "no filtering", never an error.
 function Compat.playerClass()
-  if UnitClass then
-    local _, classFile = UnitClass("player")
-    return classFile
+  if type(UnitClass) ~= "function" then
+    return nil
   end
-  return nil
+  local ok, _, classFile = pcall(UnitClass, "player")
+  if not ok then
+    return nil
+  end
+  return Compat.safeString(classFile)
 end
 
 function Compat.playerRace()
-  if UnitRace then
-    local _, raceFile = UnitRace("player")
-    return raceFile
+  if type(UnitRace) ~= "function" then
+    return nil
   end
-  return nil
+  local ok, _, raceFile = pcall(UnitRace, "player")
+  if not ok then
+    return nil
+  end
+  return Compat.safeString(raceFile)
 end
 
 function Compat.playerFaction()
@@ -1386,6 +1395,9 @@ Compat.API_CHECK = {
   { "C_NamePlate.GetNamePlates", function() return C_NamePlate and C_NamePlate.GetNamePlates end },
   { "UnitExists", function() return UnitExists end },
   { "UnitLevel", function() return UnitLevel end },
+  -- 0.14.0 class quests (player class and race files)
+  { "UnitClass", function() return UnitClass end },
+  { "UnitRace", function() return UnitRace end },
   -- 0.12.0 leveling timer level cap
   { "GetMaxLevelForPlayerExpansion", function() return GetMaxLevelForPlayerExpansion end },
   { "GetMaxPlayerLevel", function() return GetMaxPlayerLevel end },

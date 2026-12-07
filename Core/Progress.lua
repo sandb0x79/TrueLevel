@@ -68,6 +68,8 @@ function Progress.defaultsAccount()
       restockReminders = true,
       ammoThreshold = 200,
       foodThreshold = 10,
+      -- 0.14.0 class quests (Planner.includeClassQuests)
+      includeClassQuests = true,
     },
     -- 0.10.1: lowest UnitLevel seen per objective npc id (bounded).
     mobLevels = {},

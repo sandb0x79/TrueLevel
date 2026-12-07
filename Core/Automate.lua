@@ -60,7 +60,7 @@ function Automate.isRouteQuest(questID, result)
 end
 
 -- Pure decision. ctx fields: shift, combat, sharePrompt, gold, skipped,
--- elite, unavailable, route, mode, numChoices, autoPick.
+-- elite, unavailable, route, mode, numChoices, autoPick, class, race.
 function Automate.shouldAccept(questID, ctx)
   ctx = ctx or {}
   if not questID then
@@ -83,6 +83,12 @@ function Automate.shouldAccept(questID, ctx)
   end
   if ctx.unavailable then
     return false, "unavailable"
+  end
+  -- 0.14.0: never another class's or race's quest, in any mode. Unknown
+  -- class or race (secret, missing) means no filter.
+  if ns.QuestDB and ns.QuestDB.classRaceOk
+    and not ns.QuestDB.classRaceOk(questID, { class = ctx.class, race = ctx.race }) then
+    return false, "class"
   end
   local mode = ctx.mode or Automate.acceptMode()
   if mode == "off" then
@@ -174,6 +180,8 @@ local function routeCtx(questID, extra)
   local result = ns.lastResult
   extra.route = extra.route or Automate.isRouteQuest(questID, result)
   extra.level = extra.level or world.level
+  extra.class = extra.class or world.class
+  extra.race = extra.race or world.race
   extra.elite = extra.elite
   if extra.elite == nil and ns.QuestDB and ns.QuestDB.isDungeon then
     extra.elite = ns.QuestDB.isDungeon(questID)

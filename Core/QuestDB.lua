@@ -136,6 +136,111 @@ function QuestDB.classOk(classes, classFile)
   return bitset(classes, bit)
 end
 
+-- 0.14.0 class quests. A quest with a RequiredClasses mask (cMaNGOS
+-- quest_template, Questie gap-fill) is a class quest.
+function QuestDB.isClassQuest(id)
+  local q = QuestDB.row(id)
+  return q and (tonumber(q[5]) or 0) ~= 0 or false
+end
+
+-- True unless the DB row names other classes or races than the player's.
+-- Unknown quest, unknown class or race (secret or missing): true, no filter.
+function QuestDB.classRaceOk(id, world)
+  local q = QuestDB.row(id)
+  if not q then
+    return true
+  end
+  world = world or {}
+  return QuestDB.raceOk(q[4], world.race) and QuestDB.classOk(q[5], world.class)
+end
+
+local classIds -- [classFile] = { questId, ... }, built once per class
+local classPred -- [questId] = { class quests whose next is questId }
+
+local function classQuestIds(classFile)
+  classIds = classIds or {}
+  if classIds[classFile] then
+    return classIds[classFile]
+  end
+  local bit = CLASS_BIT[classFile]
+  local list = {}
+  if bit then
+    for id, q in pairs(ns._QD.Q) do
+      local mask = tonumber(q[5]) or 0
+      if mask ~= 0 and bitset(mask, bit) then
+        list[#list + 1] = id
+      end
+    end
+    table.sort(list)
+  end
+  classIds[classFile] = list
+  return list
+end
+
+-- A class chain is offered from its head: a class quest whose predecessor
+-- (a class quest naming it as next) is not done waits for that one, so
+-- Speak with Ruga is the line, not Ruga's Trial as well.
+local function waitsOnClassPred(id, world)
+  if not classPred then
+    classPred = {}
+    for pid, q in pairs(ns._QD.Q) do
+      local nxt = tonumber(q[8]) or 0
+      if nxt ~= 0 and (tonumber(q[5]) or 0) ~= 0 then
+        classPred[nxt] = classPred[nxt] or {}
+        classPred[nxt][#classPred[nxt] + 1] = pid
+      end
+    end
+  end
+  local preds = classPred[id]
+  if not preds then
+    return false
+  end
+  for i = 1, #preds do
+    local p = preds[i]
+    if QuestDB.classRaceOk(p, world) and not (world.completed and world.completed[p]) then
+      return true
+    end
+  end
+  return false
+end
+
+-- Takeable quests for the player's own class, anywhere in the world, as
+-- accept steps with a giver position. Empty when the class is unknown.
+-- Same gates as QuestDB.candidates (faction, race, level, prereqs,
+-- exclusive, breadcrumb, dungeon, repeatable) plus skipped, Later, grey,
+-- and chain head first (waitsOnClassPred).
+function QuestDB.classOffers(world, skippedQuests)
+  local out = {}
+  if not QuestDB.ready() or not world or not CLASS_BIT[world.class or ""] then
+    return out
+  end
+  local P = ns.Planner
+  local ids = classQuestIds(world.class)
+  for i = 1, #ids do
+    local id = ids[i]
+    local take = not (world.completed and world.completed[id])
+      and not (world.onQuest and world.onQuest[id])
+      and not (skippedQuests and skippedQuests[id])
+      and QuestDB.eligible(id, world)
+      and not QuestDB.isDungeon(id)
+      and not QuestDB.isRepeatable(id)
+      and not QuestDB.exclusiveBlocked(id, world)
+      and not QuestDB.breadcrumbGone(id, world)
+      and QuestDB.prereqsMet(id, world)
+      and not waitsOnClassPred(id, world)
+    if take then
+      local step = QuestDB.makeStep("accept", id, world)
+      if step and step.where and step.where.mapID
+        and not (P and P.isDeferred and P.isDeferred(step, world))
+        and not (P and P.isGrey and P.isGrey(step, world)) then
+        step.classQuest = true
+        out[#out + 1] = step
+      end
+    end
+  end
+  return out
+end
+
 function QuestDB.eligible(id, world)
   local q = QuestDB.row(id)
   if not q then

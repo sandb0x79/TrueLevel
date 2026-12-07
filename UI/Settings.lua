@@ -102,7 +102,7 @@ function Settings.set(key, value)
   end
   db.settings[key] = value
   apply(key, value)
-  if (key == "efficiencyMode" or key == "overLevel" or key == "overMobLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" or key == "trainerReminders" or key == "crowdAutoSwitch" or key == "autoSkipGrey" or VENDOR_PLAN_KEYS[key]) and ns.App then
+  if (key == "efficiencyMode" or key == "overLevel" or key == "overMobLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" or key == "trainerReminders" or key == "crowdAutoSwitch" or key == "autoSkipGrey" or key == "includeClassQuests" or VENDOR_PLAN_KEYS[key]) and ns.App then
     ns.App:resolve("settings")
   end
 end
@@ -299,6 +299,9 @@ function SettingsUI:create()
   widgets[#widgets + 1] = slider(panel, "Ammo below", "ammoThreshold", -1150, 0, 1000, 50, "%.0f", ns.Vendor.clampAmmoThreshold)
   widgets[#widgets + 1] = slider(panel, "Food / water below", "foodThreshold", -1200, 0, 40, 1, "%.0f", ns.Vendor.clampFoodThreshold)
 
+  -- 0.14.0 class quests (Planner.includeClassQuests)
+  widgets[#widgets + 1] = checkbox(panel, "Include class quests (far ones show as a line)", "includeClassQuests", -1246)
+
   widgets[#widgets + 1] = cycle(panel, "Efficiency", "efficiencyMode", -440, EFFICIENCY_MODES, ns.Display.efficiencyModeLabel)
   widgets[#widgets + 1] = slider(panel, "Max quest level above you", "overLevel", -468, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)
   widgets[#widgets + 1] = slider(panel, "Max mob level above you", "overMobLevel", -518, 0, 10, 1, "%.0f", ns.Display.clampOverMobLevel)
@@ -329,7 +332,7 @@ function SettingsUI:create()
 
   -- Other addons: built on first show, because addons that load after
   -- TrueLevel are not known when this panel is created.
-  local otherY = -1250
+  local otherY = -1280
   local function buildOther()
     if panel._otherBuilt or not ns.Coexist then
       return

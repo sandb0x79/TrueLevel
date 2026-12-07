@@ -1,0 +1,275 @@
+-- 0.14.0 class quests: own-class quests are ordinary candidates, other
+-- classes and races are never shown or auto-accepted, far class quests are
+-- window lines, and an unknown class means no filter and no error.
+local H = arg.harness
+local ns = TrueLevel
+
+local DUROTAR, BARRENS, ELWYNN = 1411, 1413, 1429
+local TAMING = 6062 -- Taming the Beast, Orc/Troll hunter, Durotar, level 10
+local RUGA = 1823 -- Speak with Ruga, Horde warrior, Orgrimmar, level 20
+
+local function world(fields)
+  return ns.Snapshot.fromTest(fields)
+end
+
+local function horde(level, class, mapID, x, y, extra)
+  local f = {
+    level = level, class = class, race = "Orc", faction = "Horde",
+    mapID = mapID, x = x, y = y,
+  }
+  for k, v in pairs(extra or {}) do
+    f[k] = v
+  end
+  return world(f)
+end
+
+local function hordeGuide(level, class)
+  return ns.Registry.pickDefault({ faction = "Horde", race = "Orc", level = level, class = class })
+end
+
+local function withSetting(key, value, fn)
+  _G.TrueLevelAccountDB = _G.TrueLevelAccountDB or {}
+  local db = _G.TrueLevelAccountDB
+  db.settings = db.settings or {}
+  local old = db.settings[key]
+  db.settings[key] = value
+  local ok, err = pcall(fn)
+  db.settings[key] = old
+  if not ok then
+    error(err, 0)
+  end
+end
+
+-- Every quest the plan can show: current, next, pickups, why list, lines.
+local function shownQuests(r)
+  local out = {}
+  local function add(st)
+    st = st and (st.step or st)
+    if st and st.quest then
+      out[#out + 1] = st.quest
+    end
+  end
+  add(r.current)
+  add(r.next)
+  for _, list in ipairs({ r.pickups or {}, r.whyList or {} }) do
+    for i = 1, #list do
+      add(list[i])
+    end
+  end
+  if r.classQuests then
+    for i = 1, #r.classQuests.steps do
+      add(r.classQuests.steps[i])
+    end
+  end
+  return out
+end
+
+local function contains(list, v)
+  for i = 1, #list do
+    if list[i] == v then
+      return true
+    end
+  end
+  return false
+end
+
+H.describe("0.14.0 class quests: data", function()
+  H.it("the DB carries RequiredClasses and RequiredRaces masks", function()
+    H.eq(ns.QuestDB.row(TAMING)[5], 4, "hunter mask")
+    H.eq(ns.QuestDB.row(TAMING)[4], 130, "Orc + Troll mask")
+    H.eq(ns.QuestDB.row(RUGA)[5], 1, "warrior mask")
+    H.eq(ns.QuestDB.row(2359)[5], 8, "rogue mask")
+    H.isTrue(ns.QuestDB.isClassQuest(TAMING))
+    H.isFalse(ns.QuestDB.isClassQuest(788), "Cutting Teeth is for everyone")
+  end)
+end)
+
+H.describe("0.14.0 class quests: filtering", function()
+  H.it("another class's quest is never a candidate (curated step without a class field)", function()
+    local cands = { { step = { id = "x-a", kind = "accept", quest = TAMING }, index = 1 } }
+    ns.Planner.dropOtherClass(cands, horde(10, "WARRIOR", DUROTAR, 52, 43))
+    H.eq(#cands, 0)
+  end)
+
+  H.it("negative control: the same step stays for a hunter", function()
+    local cands = { { step = { id = "x-a", kind = "accept", quest = TAMING }, index = 1 } }
+    ns.Planner.dropOtherClass(cands, horde(10, "HUNTER", DUROTAR, 52, 43))
+    H.eq(#cands, 1)
+  end)
+
+  H.it("another race's quest is dropped too (Tauren hunter, Orc/Troll quest)", function()
+    local cands = { { step = { id = "x-a", kind = "accept", quest = TAMING }, index = 1 } }
+    local w = horde(10, "HUNTER", DUROTAR, 52, 43, { race = "Tauren" })
+    ns.Planner.dropOtherClass(cands, w)
+    H.eq(#cands, 0)
+  end)
+
+  H.it("a warrior in Durotar is never shown a hunter, warlock, shaman or rogue quest", function()
+    local w = horde(10, "WARRIOR", DUROTAR, 52.0, 43.0)
+    local r = ns.Engine.resolve(hordeGuide(10, "WARRIOR"), w, ns.Progress.newEmpty())
+    local shown = shownQuests(r)
+    H.isTrue(#shown > 0, "plan shows something")
+    for i = 1, #shown do
+      H.isTrue(ns.QuestDB.classRaceOk(shown[i], w), "other-class quest shown: " .. tostring(shown[i]))
+    end
+    H.isFalse(contains(shown, TAMING))
+  end)
+
+  H.it("own-class quest is a candidate: an Orc hunter at 10 in Durotar sees Taming the Beast", function()
+    local w = horde(10, "HUNTER", DUROTAR, 52.0, 43.0)
+    local r = ns.Engine.resolve(hordeGuide(10, "HUNTER"), w, ns.Progress.newEmpty())
+    H.isTrue(contains(shownQuests(r), TAMING), "Taming the Beast missing for a hunter")
+  end)
+
+  H.it("Include class quests off: own-class pickup is not a candidate and no line", function()
+    withSetting("includeClassQuests", false, function()
+      local w = horde(10, "HUNTER", DUROTAR, 52.0, 43.0)
+      local r = ns.Engine.resolve(hordeGuide(10, "HUNTER"), w, ns.Progress.newEmpty())
+      H.isFalse(contains(shownQuests(r), TAMING))
+      H.isNil(r.classQuests)
+    end)
+  end)
+
+  H.it("a skipped class quest is neither a candidate nor a line", function()
+    local w = horde(10, "HUNTER", DUROTAR, 52.0, 43.0)
+    local p = ns.Progress.newEmpty()
+    p.skippedQuests = { [TAMING] = true }
+    local r = ns.Engine.resolve(hordeGuide(10, "HUNTER"), w, p)
+    H.isFalse(contains(shownQuests(r), TAMING))
+  end)
+end)
+
+H.describe("0.14.0 class quests: unknown class or race", function()
+  local function secretIs(v)
+    return v == "SECRET"
+  end
+
+  local function withGlobals(g, fn)
+    local saved = {}
+    for k, v in pairs(g) do
+      saved[k] = _G[k]
+      _G[k] = v
+    end
+    local ok, err = pcall(fn)
+    for k in pairs(g) do
+      _G[k] = saved[k]
+    end
+    if not ok then
+      error(err, 0)
+    end
+  end
+
+  H.it("secret, missing or erroring UnitClass / UnitRace read as nil", function()
+    withGlobals({
+      issecretvalue = secretIs,
+      UnitClass = function() return "SECRET", "SECRET" end,
+      UnitRace = function() return "SECRET", "SECRET" end,
+    }, function()
+      H.isNil(ns.Compat.playerClass())
+      H.isNil(ns.Compat.playerRace())
+    end)
+    withGlobals({ UnitClass = false, UnitRace = false }, function()
+      H.isNil(ns.Compat.playerClass())
+      H.isNil(ns.Compat.playerRace())
+    end)
+    withGlobals({ UnitClass = function() error("boom") end }, function()
+      H.isNil(ns.Compat.playerClass())
+    end)
+  end)
+
+  H.it("negative control: a readable class file comes through", function()
+    withGlobals({ issecretvalue = secretIs, UnitClass = function() return "Hunter", "HUNTER" end }, function()
+      H.eq(ns.Compat.playerClass(), "HUNTER")
+    end)
+  end)
+
+  H.it("no class means no filter and no error, in the planner too", function()
+    H.isTrue(ns.QuestDB.classRaceOk(TAMING, { class = nil, race = nil }))
+    local cands = { { step = { id = "x-a", kind = "accept", quest = TAMING }, index = 1 } }
+    ns.Planner.dropOtherClass(cands, horde(10, nil, DUROTAR, 52, 43, { race = false }))
+    H.eq(#cands, 1)
+    H.eq(#ns.QuestDB.classOffers(horde(10, nil, DUROTAR, 52, 43)), 0)
+    local ok, r = pcall(ns.Engine.resolve, hordeGuide(10, nil), horde(10, nil, DUROTAR, 52, 43), ns.Progress.newEmpty())
+    H.isTrue(ok, tostring(r))
+    H.notNil(r.current)
+  end)
+end)
+
+H.describe("0.14.0 class quests: far ones are lines", function()
+  H.it("a warrior at 20 in the Barrens gets a line for Speak with Ruga, not the step", function()
+    local w = horde(20, "WARRIOR", BARRENS, 52.0, 30.0)
+    local r = ns.Engine.resolve(hordeGuide(20, "WARRIOR"), w, ns.Progress.newEmpty())
+    H.notNil(r.current)
+    H.neq(r.current.quest, RUGA)
+    H.notNil(r.classQuests, "class info missing")
+    H.isFalse(r.classQuests.isCurrent)
+    local line = ns.Display.classLine(r) or ""
+    H.isTrue(line:find("Class quest available: Speak with Ruga in Orgrimmar", 1, true) ~= nil, line)
+    H.isTrue((ns.Display.reminderLines(r) or ""):find("Speak with Ruga", 1, true) ~= nil)
+    -- Chain head first: Ruga's Trial (1824, next of 1823) waits for Ruga.
+    H.isFalse(line:find("Trial at the Field of Giants", 1, true) ~= nil, line)
+  end)
+
+  H.it("negative control: with Speak with Ruga done, Ruga's Trial is offered", function()
+    local w = horde(20, "WARRIOR", DUROTAR, 52.0, 43.0, { completed = { [RUGA] = true } })
+    local ids = {}
+    local offers = ns.QuestDB.classOffers(w)
+    for i = 1, #offers do
+      ids[#ids + 1] = offers[i].quest
+    end
+    H.isTrue(contains(ids, 1824))
+    H.isFalse(contains(ids, RUGA))
+  end)
+
+  H.it("negative control: with the zone done, the far class quest becomes the step", function()
+    -- Elwynn at 30 is all grey: zone done, so a class quest may pull.
+    local w = world({
+      level = 30, class = "WARRIOR", race = "Human", faction = "Alliance",
+      mapID = ELWYNN, x = 42.0, y = 65.0,
+    })
+    local g = ns.Registry.pickDefault({ faction = "Alliance", race = "Human", level = 30, class = "WARRIOR" })
+    local r = ns.Engine.resolve(g, w, ns.Progress.newEmpty())
+    H.notNil(r.current)
+    H.isTrue(r.classQuests and r.classQuests.isCurrent, "zone done did not promote the class quest")
+    H.isTrue(ns.QuestDB.isClassQuest(r.current.quest))
+    H.isTrue((r.whyPick or ""):find("Class quest:", 1, true) ~= nil, r.whyPick)
+  end)
+
+  H.it("an own-class step that is current carries the Class quest reason", function()
+    local function tiny(quest)
+      return {
+        id = "test-140", title = "0.14.0", faction = "Horde", minLevel = 1, maxLevel = 60,
+        steps = { {
+          id = "t-a", kind = "accept", quest = quest, title = "Pick up", qlevel = 10,
+          where = { mapID = DUROTAR, map = "Durotar", x = 52.0, y = 43.5, npc = "Giver" },
+        } },
+      }
+    end
+    local w = horde(10, "HUNTER", DUROTAR, 52.0, 43.0)
+    local r = ns.Engine.resolve(tiny(TAMING), w, ns.Progress.newEmpty())
+    H.eq(r.current and r.current.quest, TAMING)
+    H.isTrue((r.whyPick or ""):find("Class quest", 1, true) ~= nil, tostring(r.whyPick))
+    -- Negative control: an everyone quest carries no such reason.
+    r = ns.Engine.resolve(tiny(788), w, ns.Progress.newEmpty())
+    H.eq(r.current and r.current.quest, 788)
+    H.isFalse((r.whyPick or ""):find("Class quest", 1, true) ~= nil, tostring(r.whyPick))
+  end)
+end)
+
+H.describe("0.14.0 class quests: auto-accept", function()
+  H.it("refuses another class's quest in every mode", function()
+    local ok, why = ns.Automate.shouldAccept(TAMING, { route = true, mode = "all", class = "WARRIOR", race = "Orc" })
+    H.isFalse(ok)
+    H.eq(why, "class")
+    ok, why = ns.Automate.shouldAccept(TAMING, { route = true, mode = "route", class = "HUNTER", race = "Tauren" })
+    H.isFalse(ok)
+    H.eq(why, "class")
+  end)
+
+  H.it("negative control: accepts it for an Orc hunter, and with no class known", function()
+    local ok = ns.Automate.shouldAccept(TAMING, { route = true, mode = "route", class = "HUNTER", race = "Orc" })
+    H.isTrue(ok)
+    ok = ns.Automate.shouldAccept(TAMING, { route = true, mode = "route" })
+    H.isTrue(ok)
+  end)
+end)

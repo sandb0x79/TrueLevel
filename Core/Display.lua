@@ -94,6 +94,15 @@ function Display.vendorLine(result)
   return table.concat(v.lines, "\n")
 end
 
+-- 0.14.0 "Class quest available: <title> in <zone>" lines (Planner.classLines).
+function Display.classLine(result)
+  local c = result and result.classQuests
+  if not c or not c.lines or #c.lines == 0 then
+    return nil
+  end
+  return table.concat(c.lines, "\n")
+end
+
 -- Train and set-hearth lines share the reminder slot.
 -- 0.10.0: "Crowded here: try X (N yd)" from Planner.crowdCheck.
 function Display.crowdLine(result)
@@ -118,6 +127,10 @@ function Display.reminderLines(result)
   local v = Display.vendorLine(result)
   if v then
     bits[#bits + 1] = v
+  end
+  local cq = Display.classLine(result)
+  if cq then
+    bits[#bits + 1] = cq
   end
   if #bits == 0 then
     return nil
