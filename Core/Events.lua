@@ -257,7 +257,18 @@ handlers.TAXIMAP_OPENED = function()
   if ns.Recorder then
     ns.Recorder.onTaxi()
   end
+  if ns.Travel then
+    ns.Travel.captureTaxi()
+  end
   return questEvent("taxi")()
+end
+-- Guarded by registerAll: a client without this event just skips it, and
+-- Travel.learnBindHere still learns the bind from the subzone text.
+handlers.HEARTHSTONE_BOUND = function()
+  if ns.Travel then
+    ns.Travel.onBound()
+  end
+  return queueResolve("bind")
 end
 handlers.TAXIMAP_CLOSED = questEvent("taxi")
 handlers.PLAYER_TARGET_CHANGED = function()

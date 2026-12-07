@@ -23,6 +23,9 @@ function Snapshot.empty()
     hearthReady = false,
     bindZone = nil,
     bindMapID = nil,
+    bindX = nil,
+    bindY = nil,
+    knownTaxi = nil,
     talkNpcId = nil,
     talkNpcName = nil,
     targetNpcId = nil,
@@ -80,6 +83,10 @@ function Snapshot.captureIdentity()
   end
   if C.bindZone then
     world.bindZone = C.bindZone()
+  end
+  -- Bind name -> zone mapID (+ learned coords) and known flight nodes.
+  if ns.Travel and ns.Travel.fillWorld then
+    ns.Travel.fillWorld(world)
   end
 
   if world.mapID then

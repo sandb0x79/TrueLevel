@@ -40,6 +40,7 @@ dofile(root .. "/tests/avail_spec.lua")
 dofile(root .. "/tests/crafted_spec.lua")
 dofile(root .. "/tests/review_079_spec.lua")
 dofile(root .. "/tests/hold_detour_spec.lua")
+dofile(root .. "/tests/travel_spec.lua")
 dofile(root .. "/tests/package_spec.lua")
 
 harness.summary()

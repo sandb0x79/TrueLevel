@@ -63,6 +63,9 @@ function Progress.defaultsChar()
     frameHeight = 118,
     unavailable = {},
     confirmed = {},
+    -- 0.8.0: flight nodes this character can fly to (Travel.key -> true).
+    -- The learned bind (db.bind) has no default; old saves load without it.
+    knownTaxi = {},
   }
 end
 

@@ -581,7 +581,10 @@ function Planner.flightSeconds(from, destStep)
   if from and from.flightSeconds and destStep and destStep.id and from.flightSeconds[destStep.id] then
     return from.flightSeconds[destStep.id]
   end
-  return nil
+  -- Known flight masters (Core/Travel.lua). Nil inside the player's zone
+  -- and whenever the flight is not clearly faster than running.
+  local plan = ns.Travel and ns.Travel.flightPlan and ns.Travel.flightPlan(from, destStep)
+  return plan and plan.seconds or nil
 end
 
 function Planner.followUpInHub(step, world)
@@ -824,7 +827,20 @@ function Planner.hearthHelps(world, destStep)
   if not bound then
     return false
   end
-  return Planner.stepYards(destStep, world) / Planner.RUN_SPEED >= 45
+  local runSeconds = Planner.stepYards(destStep, world) / Planner.RUN_SPEED
+  if runSeconds < 45 then
+    return false
+  end
+  -- Bind coords known (learned on bind): the hearth must land clearly
+  -- nearer than the run, or the destination is not really "at the inn".
+  if world.bindX and world.bindY and destStep.where.x then
+    local fromInn = Planner.stepYards(destStep, world, { x = world.bindX, y = world.bindY, mapID = world.bindMapID })
+    local hearthSeconds = (ns.Travel and ns.Travel.HEARTH_SECONDS or 25) + fromInn / Planner.RUN_SPEED
+    if hearthSeconds + 30 > runSeconds then
+      return false
+    end
+  end
+  return true
 end
 
 function Planner.hubHasWork(cands, world)
@@ -2012,6 +2028,44 @@ function Planner.zoneAdviceStep(world, guide, skipMap)
   return step, recs
 end
 
+-- Travel hint for the chosen step: hearth when it helps, else a flight to
+-- a known node in another zone. Never a flight while the player's own
+-- zone still has stay-work or on-level quest work.
+function Planner.travelAdvice(world, step, byMap)
+  if not world or not step or not step.where then
+    return nil
+  end
+  if Planner.hearthHelps(world, step) then
+    return {
+      kind = "hearth",
+      text = "Hearth to " .. (world.bindZone or step.where.map or "your bind"),
+    }
+  end
+  local here = Planner.zoneMapID(world.mapID) or world.mapID
+  local destMap = step.where.mapID
+  if not here or not destMap or destMap == here then
+    return nil
+  end
+  local hereCands = byMap and byMap[here]
+  if zoneHasStayWork(hereCands, world) or zoneHasQuestWork(hereCands, world, true) then
+    return nil
+  end
+  local plan = ns.Travel and ns.Travel.flightPlan and ns.Travel.flightPlan(world, step)
+  if not plan then
+    return nil
+  end
+  return {
+    kind = "taxi",
+    node = plan.node,
+    origin = plan.origin,
+    seconds = plan.seconds,
+    runSeconds = plan.runSeconds,
+    text = string.format("Fly to %s from %s (about %d min vs %d min running)",
+      plan.node, plan.origin, math.max(1, math.floor(plan.seconds / 60 + 0.5)),
+      math.floor(plan.runSeconds / 60 + 0.5)),
+  }
+end
+
 function Planner.plan(guide, world, progress, reasons)
   progress = progress or ns.Progress.newEmpty()
   local cands = Planner.candidates(guide, world, progress, reasons)
@@ -2356,7 +2410,18 @@ function Planner.plan(guide, world, progress, reasons)
     whyPick = current.text
   end
 
+  -- Fly hint: prefix the reason; the hearth hint already leads describePick.
+  local travel = Planner.travelAdvice(world, current, byMap)
+  if travel and travel.kind == "taxi" then
+    if whyPick and whyPick ~= "" then
+      whyPick = travel.text .. "  ·  " .. whyPick
+    else
+      whyPick = travel.text
+    end
+  end
+
   return {
+    travel = travel,
     current = current,
     next = nextStep,
     index = currentIndex,
