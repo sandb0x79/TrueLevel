@@ -14,7 +14,7 @@ end
 
 TrueLevel = {
   addonName = "TrueLevel",
-  version = "0.7.0",
+  version = "0.7.1",
   debug = false,
   L = {},
 }
@@ -26,10 +26,12 @@ local files = {
   "DB/Spawns.lua",
   "DB/Index.lua",
   "DB/Chains.lua",
+  "DB/Areas.lua",
   "Core/Util.lua",
   "Core/Display.lua",
   "Core/Compat.lua",
   "Core/QuestDB.lua",
+  "Core/Areas.lua",
   "Core/Availability.lua",
   "Core/Automate.lua",
   "Core/Progress.lua",
@@ -70,6 +72,8 @@ if not TrueLevel.Settings then
       if value ~= "maxxp" and value ~= "complete" then
         value = "balanced"
       end
+    elseif key == "areaOpacity" and TrueLevel.Display then
+      value = TrueLevel.Display.clampAreaOpacity(value)
     end
     db.settings[key] = value
   end

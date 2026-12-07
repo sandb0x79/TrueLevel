@@ -44,7 +44,9 @@ function Display.whereHint(step, world)
   if w.x and w.y then
     parts[#parts + 1] = string.format("%.1f, %.1f", w.x, w.y)
   end
-  if world and w.x and world.x and world.y then
+  if step.inArea then
+    parts[#parts + 1] = (ns.L and ns.L["IN_AREA"]) or "In area"
+  elseif world and w.x and world.x and world.y then
     local yards
     if ns.Compat and ns.Compat.worldDistance then
       local fromMap = world.mapID
@@ -77,6 +79,9 @@ end
 function Display.arrowObjective(step, world)
   if not step then
     return ""
+  end
+  if step.inArea then
+    return (ns.L and ns.L["IN_AREA"]) or "In area"
   end
   local kind = step.kind
   if kind == "complete" and world and step.quest then
@@ -264,6 +269,10 @@ end
 
 function Display.clampOverLevel(n)
   return Display.clamp(n, 0, 10, 3)
+end
+
+function Display.clampAreaOpacity(a)
+  return Display.clamp(a, 0.1, 0.7, 0.35)
 end
 
 function Display.efficiencyModeLabel(mode)

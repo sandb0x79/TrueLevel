@@ -27,6 +27,12 @@ lua5.1 tools/build_questdb.lua --no-questie --server tools/cache/server.lua --ou
 `tools/fetch_*.sh` is **not** required at addon load time. It only
 refreshes GPL inputs when you rebuild `DB/`.
 
+`tools/build_areas.lua` (also run from `build_questdb.lua`) clusters
+packed creature/gameobject spawn coords into 1–3 circles per zone for
+kill/loot/object objectives and writes `DB/Areas.lua`. No extra dump is
+required; it reads the same packed `N`/`O`/`I` tables already generated
+from cMaNGOS (primary), Questie gap-fill, and recorded data.
+
 ## Primary source: cMaNGOS classic-db (GPL-3.0)
 
 | Input | Upstream | License |

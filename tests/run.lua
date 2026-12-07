@@ -32,5 +32,6 @@ dofile(root .. "/tests/planner_db_spec.lua")
 dofile(root .. "/tests/recorder_spec.lua")
 dofile(root .. "/tests/ingest_spec.lua")
 dofile(root .. "/tests/provenance_spec.lua")
+dofile(root .. "/tests/areas_spec.lua")
 
 harness.summary()

@@ -38,6 +38,10 @@ local function apply(key, value)
     ns.MinimapButton:setEnabled(value)
   elseif key == "minimapAngle" and ns.MinimapButton then
     ns.MinimapButton:place()
+  elseif key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" then
+    if ns.MapOverlay and ns.MapOverlay.refresh then
+      ns.MapOverlay:refresh()
+    end
   elseif key == "hidden" and ns.UI and ns.UI.frame then
     if value then
       ns.UI.frame:Hide()
@@ -77,10 +81,12 @@ function Settings.set(key, value)
     else
       value = "route"
     end
+  elseif key == "areaOpacity" then
+    value = ns.Display.clampAreaOpacity(value)
   end
   db.settings[key] = value
   apply(key, value)
-  if (key == "efficiencyMode" or key == "overLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward") and ns.App then
+  if (key == "efficiencyMode" or key == "overLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity") and ns.App then
     ns.App:resolve("settings")
   end
 end
@@ -115,7 +121,7 @@ local function checkbox(parent, label, key, y, invert)
       on = not on
     end
     ns.Settings.set(key, on)
-    if ns.App and (key == "showNext" or key == "hidden") then
+    if ns.App and (key == "showNext" or key == "hidden" or key == "showMapPins" or key == "showAreaHighlights") then
       ns.App:resolve("settings")
     end
   end)
@@ -239,24 +245,27 @@ function SettingsUI:create()
   widgets[#widgets + 1] = checkbox(panel, "Show objective text under the arrow", "showArrowObjective", -174)
   widgets[#widgets + 1] = checkbox(panel, "Hide window and arrow in combat", "hideInCombat", -200)
   widgets[#widgets + 1] = checkbox(panel, "Show minimap button", "showMinimap", -226)
-  widgets[#widgets + 1] = checkbox(panel, "Auto-resync when the log disagrees", "autoResync", -252)
-  widgets[#widgets + 1] = checkbox(panel, "Record quest/NPC positions (owner, local only)", "recorder", -278)
+  widgets[#widgets + 1] = checkbox(panel, "Show map pins (pickups, turn-ins, talk-to)", "showMapPins", -252)
+  widgets[#widgets + 1] = checkbox(panel, "Show area highlights (kill / loot / objects)", "showAreaHighlights", -278)
+  widgets[#widgets + 1] = checkbox(panel, "Auto-resync when the log disagrees", "autoResync", -304)
+  widgets[#widgets + 1] = checkbox(panel, "Record quest/NPC positions (owner, local only)", "recorder", -330)
 
-  widgets[#widgets + 1] = cycle(panel, "Auto-accept", "autoAccept", -304, ACCEPT_MODES, ns.Display.autoAcceptLabel)
-  widgets[#widgets + 1] = checkbox(panel, "Auto turn-in (Shift pauses)", "autoTurnin", -330)
-  widgets[#widgets + 1] = checkbox(panel, "Auto-pick highest vendor-value reward", "autoPickReward", -356)
+  widgets[#widgets + 1] = cycle(panel, "Auto-accept", "autoAccept", -356, ACCEPT_MODES, ns.Display.autoAcceptLabel)
+  widgets[#widgets + 1] = checkbox(panel, "Auto turn-in (Shift pauses)", "autoTurnin", -382)
+  widgets[#widgets + 1] = checkbox(panel, "Auto-pick highest vendor-value reward", "autoPickReward", -408)
 
-  widgets[#widgets + 1] = cycle(panel, "Efficiency", "efficiencyMode", -388, EFFICIENCY_MODES, ns.Display.efficiencyModeLabel)
-  widgets[#widgets + 1] = slider(panel, "Skip quests more than N levels above you", "overLevel", -416, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)
+  widgets[#widgets + 1] = cycle(panel, "Efficiency", "efficiencyMode", -440, EFFICIENCY_MODES, ns.Display.efficiencyModeLabel)
+  widgets[#widgets + 1] = slider(panel, "Skip quests more than N levels above you", "overLevel", -468, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)
 
-  widgets[#widgets + 1] = slider(panel, "Window scale", "scale", -466, 0.7, 1.6, 0.05, "%.2f", ns.Display.clampScale)
-  widgets[#widgets + 1] = slider(panel, "Font size", "fontScale", -516, 0.8, 1.6, 0.05, "%.2f", ns.Display.clampFontScale)
-  widgets[#widgets + 1] = slider(panel, "Backdrop opacity", "backdropAlpha", -566, 0.35, 0.95, 0.05, "%.2f", ns.Display.clampBackdropAlpha)
-  widgets[#widgets + 1] = slider(panel, "Arrow size", "arrowSize", -616, 36, 96, 2, "%.0f", ns.Display.clampArrowSize)
+  widgets[#widgets + 1] = slider(panel, "Window scale", "scale", -518, 0.7, 1.6, 0.05, "%.2f", ns.Display.clampScale)
+  widgets[#widgets + 1] = slider(panel, "Font size", "fontScale", -568, 0.8, 1.6, 0.05, "%.2f", ns.Display.clampFontScale)
+  widgets[#widgets + 1] = slider(panel, "Backdrop opacity", "backdropAlpha", -618, 0.35, 0.95, 0.05, "%.2f", ns.Display.clampBackdropAlpha)
+  widgets[#widgets + 1] = slider(panel, "Arrow size", "arrowSize", -668, 36, 96, 2, "%.0f", ns.Display.clampArrowSize)
+  widgets[#widgets + 1] = slider(panel, "Area highlight opacity", "areaOpacity", -718, 0.1, 0.7, 0.05, "%.2f", ns.Display.clampAreaOpacity)
 
   local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
   reset:SetSize(200, 22)
-  reset:SetPoint("TOPLEFT", 20, -668)
+  reset:SetPoint("TOPLEFT", 20, -770)
   reset:SetText("Reset window position")
   reset:SetScript("OnClick", function()
     ns.Progress.resetWindowLayout()
@@ -267,7 +276,7 @@ function SettingsUI:create()
   end)
 
   local note = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-  note:SetPoint("TOPLEFT", 20, -700)
+  note:SetPoint("TOPLEFT", 20, -802)
   note:SetPoint("RIGHT", -20, 0)
   note:SetJustifyH("LEFT")
   note:SetText("Hold Shift while talking to pause auto-accept / auto-turn-in. Never auto-accepts escorts, party shares, gold-cost, or elite quests (unless Auto-accept is All). Tracking stays log-driven. The recorder stays on your PC; nothing is uploaded.")
@@ -296,7 +305,7 @@ function SettingsUI:toggle()
   local f = self.panel
   f:SetParent(UIParent)
   f:ClearAllPoints()
-  f:SetSize(420, 680)
+  f:SetSize(420, 860)
   f:SetPoint("CENTER", 180, 20)
   f:SetFrameStrata("DIALOG")
   if f.SetBackdrop then

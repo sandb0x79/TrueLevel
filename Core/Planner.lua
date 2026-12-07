@@ -1106,16 +1106,20 @@ function Planner.mergeDB(cands, world, guide)
       end
     end
   end
-  -- Complete-step arrows should point at the nearest objective spawn,
-  -- not the quest-giver, when the DB has one.
+  -- Complete-step arrows should point at the nearest objective spawn
+  -- (or the nearest edge of a clustered area), not the quest-giver.
   for i = 1, #cands do
     local st = cands[i].step
-    if st.kind == "complete" and st.quest and not st.fromDB then
-      local w = ns.QuestDB.objectiveWhere(st.quest, world)
-      if w and w.x then
-        local copy = shallow(st)
-        copy.where = w
-        cands[i].step = copy
+    if st.kind == "complete" and st.quest then
+      if ns.Areas and ns.Areas.applyToStep then
+        cands[i].step = ns.Areas.applyToStep(st, world)
+      elseif not st.fromDB then
+        local w = ns.QuestDB.objectiveWhere(st.quest, world)
+        if w and w.x then
+          local copy = shallow(st)
+          copy.where = w
+          cands[i].step = copy
+        end
       end
     end
   end
@@ -1155,6 +1159,9 @@ function Planner.plan(guide, world, progress, reasons)
         headingWhere = headingWhere,
         live = live,
       }
+      if e.step.area and ns.Areas and ns.Areas.aimStep then
+        e.step = ns.Areas.aimStep(e.step, fromPos, headingWhere)
+      end
       e.yards = Planner.stepYards(e.step, from, fromPos)
       e.score = Planner.score(e.step, from, focus, e.index, ctx)
       e.live = live

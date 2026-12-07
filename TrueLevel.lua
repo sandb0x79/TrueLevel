@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.7.0"
+ns.version = "0.7.1"
 ns.debug = false
 
 local function printMsg(msg)
@@ -44,6 +44,12 @@ function App:init()
   end
   if ns.MinimapButton then
     ns.MinimapButton:create()
+  end
+  if ns.MapOverlay then
+    ns.MapOverlay:create()
+  end
+  if ns.QuestDB and ns.QuestDB.ensureAreas then
+    ns.QuestDB.ensureAreas()
   end
 end
 
@@ -80,6 +86,12 @@ function App:resolve(reason)
     if ns.UI then
       ns.UI:showEmpty("No guide loaded.")
     end
+    if ns.MapOverlay then
+      ns.MapOverlay:clear()
+    end
+    if ns.Compat and ns.Compat.clearWaypoint then
+      ns.Compat.clearWaypoint()
+    end
     return nil
   end
   local progress = ns.Progress.forGuide(guide.id)
@@ -108,6 +120,11 @@ function App:resolve(reason)
   end
   if ns.Arrow then
     ns.Arrow:update(result.current, world)
+  end
+  if ns.MapOverlay then
+    ns.MapOverlay:show(result.current, world)
+  elseif result.current == nil and ns.Areas then
+    ns.Areas.clearOverlay()
   end
   return result
 end

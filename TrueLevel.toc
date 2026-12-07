@@ -2,7 +2,7 @@
 ## Title: TrueLevel
 ## Notes: Minimal step-by-step leveling guide for WoW: Forever. Tracking is derived from your quest log, not a counter.
 ## Author: TrueLevel
-## Version: 0.7.0
+## Version: 0.7.1
 ## X-License: GPL-3.0
 ## SavedVariables: TrueLevelAccountDB
 ## SavedVariablesPerCharacter: TrueLevelCharDB
@@ -17,10 +17,12 @@ DB\Quest.lua
 DB\Spawns.lua
 DB\Index.lua
 DB\Chains.lua
+DB\Areas.lua
 Core\Util.lua
 Core\Display.lua
 Core\Compat.lua
 Core\QuestDB.lua
+Core\Areas.lua
 Core\Availability.lua
 Core\Automate.lua
 Core\Progress.lua
@@ -35,6 +37,7 @@ Guides\Alliance_30_45.lua
 Guides\Alliance_45_60.lua
 UI\Frame.lua
 UI\Arrow.lua
+UI\MapOverlay.lua
 UI\Settings.lua
 UI\Minimap.lua
 Core\Events.lua

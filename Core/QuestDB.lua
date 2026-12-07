@@ -360,6 +360,20 @@ function QuestDB.talkToOtherNpc(id)
   return s ~= nil and e ~= nil and s ~= e
 end
 
+function QuestDB.objectivePoints(id)
+  if not id or not ns.Areas then
+    return {}
+  end
+  local byMap = ns.Areas.pointsByMapForQuest(id)
+  local out = {}
+  for ui, pts in pairs(byMap) do
+    for i = 1, #pts do
+      out[#out + 1] = { mapID = ui, x = pts[i].x, y = pts[i].y }
+    end
+  end
+  return out
+end
+
 function QuestDB.objectiveWhere(id, world)
   local q = QuestDB.row(id)
   if not q or not ns._QD then
@@ -464,7 +478,7 @@ function QuestDB.makeStep(kind, id, world)
   if world and world.level and q[2] and ns.Engine then
     grey = q[2] <= ns.Engine.greyLevel(world.level)
   end
-  return {
+  local step = {
     id = "db-" .. id .. "-" .. string.sub(kind, 1, 1),
     kind = kind,
     quest = id,
@@ -476,6 +490,10 @@ function QuestDB.makeStep(kind, id, world)
     optional = grey,
     grey = grey,
   }
+  if ns.Areas and ns.Areas.applyToStep then
+    return ns.Areas.applyToStep(step, world)
+  end
+  return step
 end
 
 function QuestDB.candidates(world)
@@ -707,6 +725,21 @@ function QuestDB.ensureChains()
   if type(ns._QD.C) ~= "table" then
     ns._QD.C = QuestDB.computeChains(ns._QD.Q)
   end
+end
+
+function QuestDB.ensureAreas()
+  if not ns._QD then
+    return
+  end
+  if type(ns._QD.A) == "table" then
+    return ns._QD.A
+  end
+  if ns.Areas and ns.Areas.computeAreas then
+    ns._QD.A = ns.Areas.computeAreas(ns._QD.Q, ns._QD.N, ns._QD.O, ns._QD.I)
+  else
+    ns._QD.A = {}
+  end
+  return ns._QD.A
 end
 
 function QuestDB.chainInfo(id)

@@ -124,6 +124,14 @@ end
 function Arrow:update(step, world)
   self.step = step
   self.world = world
+  -- Area objectives use clustered overlays, not a Blizzard pin. Always
+  -- drop a leftover user waypoint so a previous pickup does not stick.
+  if ns.Compat and ns.Compat.clearWaypoint then
+    ns.Compat.clearWaypoint()
+  end
+  if step and step.area and ns.Areas and ns.Areas.aimStep then
+    ns.Areas.aimStep(step, world)
+  end
   if not self.frame then
     return
   end
@@ -132,12 +140,6 @@ function Arrow:update(step, world)
     return
   end
   self.frame:Show()
-  if step and step.where and step.where.x then
-    local mapID = step.where.mapID
-    if mapID and world and world.mapID == mapID then
-      ns.Compat.setWaypoint(mapID, step.where.x, step.where.y)
-    end
-  end
 end
 
 function Arrow:setCaption(text)
@@ -164,14 +166,31 @@ function Arrow:tick()
   end
   local targetMap = step.where.mapID
   local usedMap, x, y = ns.Compat.playerXYForStep(targetMap)
+  x, y = ns.Util.toPercent(x, y)
+  if step.area and ns.Areas and ns.Areas.aimStep then
+    local live = { mapID = usedMap or targetMap, x = x, y = y }
+    if (not live.x or not live.y) and self.world then
+      live.x = self.world.x
+      live.y = self.world.y
+      live.mapID = self.world.mapID
+    else
+      live.x, live.y = x, y
+    end
+    ns.Areas.aimStep(step, live)
+  end
   local caption = ns.Display.arrowObjective(step, self.world)
+  if step.inArea then
+    self.tex:SetAlpha(0.22)
+    self.dist:SetText(ns.L["IN_AREA"] or "In area")
+    self:setCaption(ns.L["IN_AREA"] or "In area")
+    return
+  end
   if not x then
     self.tex:SetAlpha(1)
     self.dist:SetText(step.where.map or ns.L["OTHER_ZONE"] or "other zone")
     self:setCaption(caption)
     return
   end
-  x, y = ns.Util.toPercent(x, y)
   local tx, ty = ns.Util.toPercent(step.where.x, step.where.y)
   local facing = ns.Compat.playerFacing()
   local aim = ns.Util.arrowAim(usedMap, x, y, targetMap or usedMap, tx, ty, facing)

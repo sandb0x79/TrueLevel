@@ -1305,3 +1305,5 @@ print("Wrote " .. OUT .. " stats.quests=" .. stats.quests
 -- Compact chain remainder table from NextQuestId / exclusive / breadcrumb.
 TrueLevel = TrueLevel or {}
 dofile("tools/build_chains.lua")
+-- Compact kill/loot/object area clusters (1–3 circles per zone).
+dofile("tools/build_areas.lua")

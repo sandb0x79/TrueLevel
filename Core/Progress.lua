@@ -46,6 +46,9 @@ function Progress.defaultsAccount()
       autoAccept = "route",
       autoTurnin = true,
       autoPickReward = false,
+      showMapPins = true,
+      showAreaHighlights = true,
+      areaOpacity = 0.35,
     },
   }
 end
