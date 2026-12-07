@@ -157,10 +157,9 @@ H.describe("zone-aware planner: Theramore screenshot", function()
     local p = progress()
     for i = 1, #guide.steps do
       local s = guide.steps[i]
-      local m = s.where and s.where.mapID
-      -- Skip every non-Arathi quest step so the only leftover in-log work
-      -- the planner can act on is 682. Travel/ding without a quest also skip.
-      if m ~= 1417 then
+      -- Skip everything except 682 so the only leftover in-log work the
+      -- planner can act on is Stromgarde Badges (Arathi).
+      if s.quest ~= 682 then
         p.skipped[s.id] = true
         if s.quest then
           p.skippedQuests[s.quest] = true
@@ -213,9 +212,20 @@ H.describe("The Deserters chain (Theramore 0.6.0 screenshot)", function()
 
   H.it("sends an in-log incomplete Deserters (empty objectives) to Balos, not a Vimes turn-in", function()
     local guide = ns.Registry.get("alliance-30-45")
+    local p = progress()
+    -- Hub pickups would otherwise win; this case is Balos vs Vimes only.
+    for i = 1, #guide.steps do
+      local s = guide.steps[i]
+      if s.kind == "accept" and s.where and s.where.mapID == 1445 and s.quest ~= 1286 then
+        p.skipped[s.id] = true
+        if s.quest then
+          p.skippedQuests[s.quest] = true
+        end
+      end
+    end
     local id, r = current(guide, atVimes({
       [1286] = { complete = false, objectives = {} },
-    }))
+    }), p)
     H.notNil(r.current)
     H.eq(r.current.quest, 1286)
     H.neq(r.current.kind, "turnin")

@@ -262,6 +262,24 @@ function Display.clampArrowSize(s)
   return Display.clamp(s, 36, 96, 56)
 end
 
+function Display.clampOverLevel(n)
+  return Display.clamp(n, 0, 10, 3)
+end
+
+function Display.efficiencyModeLabel(mode)
+  if mode == "maxxp" then
+    return "Max XP"
+  end
+  if mode == "complete" then
+    return "Complete everything"
+  end
+  return "Balanced"
+end
+
+function Display.whyPickLine(result)
+  return result and result.whyPick or ""
+end
+
 function Display.clampScale(s)
   return Display.clamp(s, 0.7, 1.6, 1)
 end

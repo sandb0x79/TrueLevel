@@ -14,7 +14,7 @@ end
 
 TrueLevel = {
   addonName = "TrueLevel",
-  version = "0.6.1",
+  version = "0.6.2",
   debug = false,
   L = {},
 }
@@ -43,6 +43,33 @@ local files = {
 
 for i = 1, #files do
   loadfile_into(root .. "/" .. files[i])
+end
+
+-- Tests do not load UI/Settings.lua. Planner still reads efficiency keys.
+if not TrueLevel.Settings then
+  TrueLevel.Settings = {}
+  function TrueLevel.Settings.get(key)
+    local db = TrueLevel.accountDB or TrueLevelAccountDB
+    if not db or not db.settings then
+      return nil
+    end
+    return db.settings[key]
+  end
+  function TrueLevel.Settings.set(key, value)
+    local db = TrueLevel.accountDB or TrueLevelAccountDB
+    if not db then
+      return
+    end
+    db.settings = db.settings or {}
+    if key == "overLevel" and TrueLevel.Display then
+      value = TrueLevel.Display.clampOverLevel(value)
+    elseif key == "efficiencyMode" then
+      if value ~= "maxxp" and value ~= "complete" then
+        value = "balanced"
+      end
+    end
+    db.settings[key] = value
+  end
 end
 
 return TrueLevel, root

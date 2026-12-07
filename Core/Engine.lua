@@ -468,6 +468,7 @@ function Engine.resolve(guide, world, progress)
     away = planned and planned.away or nil,
     focusMapID = planned and planned.focusMapID or nil,
     planMode = planned and planned.mode or "linear",
+    whyPick = planned and planned.whyPick or nil,
   }
 end
 

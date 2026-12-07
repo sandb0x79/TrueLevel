@@ -63,9 +63,18 @@ function Settings.set(key, value)
     value = ns.Display.clampArrowSize(value)
   elseif key == "scale" then
     value = ns.Display.clampScale(value)
+  elseif key == "overLevel" then
+    value = ns.Display.clampOverLevel(value)
+  elseif key == "efficiencyMode" then
+    if value ~= "maxxp" and value ~= "complete" then
+      value = "balanced"
+    end
   end
   db.settings[key] = value
   apply(key, value)
+  if (key == "efficiencyMode" or key == "overLevel") and ns.App then
+    ns.App:resolve("settings")
+  end
 end
 
 local SettingsUI = {}
@@ -160,6 +169,43 @@ local function slider(parent, label, key, y, minV, maxV, step, fmt, clampFn)
   return s
 end
 
+local EFFICIENCY_MODES = { "balanced", "maxxp", "complete" }
+
+local function cycle(parent, label, key, y, values, nameFn)
+  local name = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  name:SetPoint("TOPLEFT", 20, y)
+  name:SetText(label)
+  local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+  b:SetSize(200, 22)
+  b:SetPoint("TOPLEFT", 160, y + 2)
+  local function paint()
+    local v = ns.Settings.get(key)
+    b:SetText(nameFn and nameFn(v) or tostring(v))
+  end
+  paint()
+  b:SetScript("OnClick", function()
+    local cur = ns.Settings.get(key)
+    local idx = 1
+    for i = 1, #values do
+      if values[i] == cur then
+        idx = i
+        break
+      end
+    end
+    idx = idx + 1
+    if idx > #values then
+      idx = 1
+    end
+    ns.Settings.set(key, values[idx])
+    paint()
+    if ns.App then
+      ns.App:resolve("settings")
+    end
+  end)
+  b._refresh = paint
+  return b
+end
+
 function SettingsUI:create()
   if self.panel then
     return
@@ -187,14 +233,17 @@ function SettingsUI:create()
   widgets[#widgets + 1] = checkbox(panel, "Auto-resync when the log disagrees", "autoResync", -252)
   widgets[#widgets + 1] = checkbox(panel, "Record quest/NPC positions (owner, local only)", "recorder", -278)
 
-  widgets[#widgets + 1] = slider(panel, "Window scale", "scale", -318, 0.7, 1.6, 0.05, "%.2f", ns.Display.clampScale)
-  widgets[#widgets + 1] = slider(panel, "Font size", "fontScale", -368, 0.8, 1.6, 0.05, "%.2f", ns.Display.clampFontScale)
-  widgets[#widgets + 1] = slider(panel, "Backdrop opacity", "backdropAlpha", -418, 0.35, 0.95, 0.05, "%.2f", ns.Display.clampBackdropAlpha)
-  widgets[#widgets + 1] = slider(panel, "Arrow size", "arrowSize", -468, 36, 96, 2, "%.0f", ns.Display.clampArrowSize)
+  widgets[#widgets + 1] = cycle(panel, "Efficiency", "efficiencyMode", -310, EFFICIENCY_MODES, ns.Display.efficiencyModeLabel)
+  widgets[#widgets + 1] = slider(panel, "Skip quests more than N levels above you", "overLevel", -338, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)
+
+  widgets[#widgets + 1] = slider(panel, "Window scale", "scale", -388, 0.7, 1.6, 0.05, "%.2f", ns.Display.clampScale)
+  widgets[#widgets + 1] = slider(panel, "Font size", "fontScale", -438, 0.8, 1.6, 0.05, "%.2f", ns.Display.clampFontScale)
+  widgets[#widgets + 1] = slider(panel, "Backdrop opacity", "backdropAlpha", -488, 0.35, 0.95, 0.05, "%.2f", ns.Display.clampBackdropAlpha)
+  widgets[#widgets + 1] = slider(panel, "Arrow size", "arrowSize", -538, 36, 96, 2, "%.0f", ns.Display.clampArrowSize)
 
   local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
   reset:SetSize(200, 22)
-  reset:SetPoint("TOPLEFT", 20, -520)
+  reset:SetPoint("TOPLEFT", 20, -590)
   reset:SetText("Reset window position")
   reset:SetScript("OnClick", function()
     ns.Progress.resetWindowLayout()
@@ -205,7 +254,7 @@ function SettingsUI:create()
   end)
 
   local note = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-  note:SetPoint("TOPLEFT", 20, -552)
+  note:SetPoint("TOPLEFT", 20, -622)
   note:SetPoint("RIGHT", -20, 0)
   note:SetJustifyH("LEFT")
   note:SetText("No auto-accept / auto-turn-in. Tracking stays log-driven. The recorder stays on your PC (SavedVariables); nothing is uploaded. Right-click the guide or the minimap button for a short menu.")
@@ -234,7 +283,7 @@ function SettingsUI:toggle()
   local f = self.panel
   f:SetParent(UIParent)
   f:ClearAllPoints()
-  f:SetSize(420, 610)
+  f:SetSize(420, 680)
   f:SetPoint("CENTER", 180, 20)
   f:SetFrameStrata("DIALOG")
   if f.SetBackdrop then

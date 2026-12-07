@@ -20,6 +20,9 @@ function Snapshot.empty()
     completed = {},
     onQuest = {},
     inCombat = false,
+    hearthReady = false,
+    bindZone = nil,
+    bindMapID = nil,
   }
 end
 
@@ -61,6 +64,12 @@ function Snapshot.capture(guide)
   world.zone = C.zoneText()
   world.mapID = C.bestMapForPlayer()
   world.inCombat = C.inCombat()
+  if C.hearthReady then
+    world.hearthReady = C.hearthReady() and true or false
+  end
+  if C.bindZone then
+    world.bindZone = C.bindZone()
+  end
 
   if world.mapID then
     local x, y = C.playerMapXY(world.mapID)

@@ -158,6 +158,21 @@ H.describe("settings defaults", function()
     H.eq(TrueLevelAccountDB.settings.arrowSize, 56)
     H.eq(TrueLevelAccountDB.settings.fontScale, 1)
     H.eq(TrueLevelCharDB.frameWidth, 300)
+    H.eq(TrueLevelAccountDB.settings.efficiencyMode, "balanced")
+    H.eq(TrueLevelAccountDB.settings.overLevel, 3)
+  end)
+
+  H.it("fills efficiency settings for existing accounts", function()
+    TrueLevelAccountDB = { schema = 1, settings = { locked = true } }
+    TrueLevelCharDB = {}
+    ns.Progress.load()
+    H.eq(TrueLevelAccountDB.settings.efficiencyMode, "balanced")
+    H.eq(TrueLevelAccountDB.settings.overLevel, 3)
+    H.eq(ns.Display.efficiencyModeLabel("maxxp"), "Max XP")
+    H.eq(ns.Display.efficiencyModeLabel("complete"), "Complete everything")
+    H.eq(ns.Display.efficiencyModeLabel(nil), "Balanced")
+    H.eq(ns.Display.clampOverLevel(99), 10)
+    H.eq(ns.Display.clampOverLevel(-2), 0)
   end)
 
   H.it("clamps saved frame size and persists it per character", function()

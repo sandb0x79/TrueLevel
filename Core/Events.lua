@@ -9,7 +9,8 @@ local function queueResolve(reason)
     return
   end
   queued = true
-  ns.Compat.after(0, function()
+  -- Coalesce quest-log / zone / level bursts. Planner is not OnUpdate.
+  ns.Compat.after(0.15, function()
     queued = false
     if ns.Settings.get("autoResync") then
       local guide = ns.App:activeGuide()

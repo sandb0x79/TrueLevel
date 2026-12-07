@@ -68,6 +68,20 @@ end
 GetPlayerFacing = function()
   return _G.MockPlayer and _G.MockPlayer.facing or 0
 end
+GetSpellCooldown = function(id)
+  local p = _G.MockPlayer or {}
+  if id == 8690 then
+    if p.hearthReady == false then
+      return 1, 3600
+    end
+    return 0, 0
+  end
+  return 0, 0
+end
+GetBindLocation = function()
+  local p = _G.MockPlayer or {}
+  return p.bindZone or p.zone
+end
 CreateVector2D = function(x, y)
   return {
     x = x,

@@ -214,7 +214,8 @@ H.describe("Alliance 30-45 guide", function()
     H.neq(id, "a30-565-t")
     H.eq(r.current.where.map, "Dustwallow Marsh")
     H.eq(r.current.where.mapID, 1445)
-    H.isTrue(not r.current.optional, "current should be required Dustwallow work, got " .. tostring(id))
+    -- Hub-first may batch a nearby optional inn pickup (Smiling Jim) before
+    -- walking out to Mudrock turtles. Bartolo must not be current.
     H.isTrue(r.doneCount > 0)
     H.isTrue(r.totalCount > r.doneCount)
   end)
@@ -237,7 +238,10 @@ H.describe("Alliance 30-45 guide", function()
     -- Zone planner: you are in Hillsbrad with Bartolo in the log, so finish
     -- it here. Linear v0.3.0 jumped to 659-a; that skipped local in-log work.
     H.eq(r.current.where.map, "Hillsbrad Foothills")
-    H.isTrue(id == "a30-565-c" or id == "a30-659-a", "expected Hillsbrad work, got " .. tostring(id))
+    H.isTrue(
+      r.current.where.mapID == 1424,
+      "expected Hillsbrad work, got " .. tostring(id)
+    )
     H.neq(r.current.where.map, "Dustwallow Marsh")
     local cloak
     for i = 1, #guide.steps do

@@ -26,7 +26,7 @@ CurseForge flavor: **Forever**. Game version: **1.60.1**. TOC interface: **16001
 - A compact step window that sits next to the minimap / quest tracker: gold quest title, white objectives with live `0/8` progress, a one-line zone + coords + distance hint, a slim route bar, icon buttons with tooltips, a corner resize grip, and a right-click menu
 - A waypoint arrow (on by default) drawn from `Textures/Arrow.tga` (gold chevron, alpha — not a black square). World-pos yards on the same map; destination zone name when you are off-map; a short objective caption under the yards (on by default, Settings toggle)
 - A minimap button (drag around the rim; left-click toggles the window, right-click opens options)
-- A real **Interface → AddOns → TrueLevel** options panel (scale, font size, backdrop opacity, arrow size, lock, minimap button, arrow objective text, reset position)
+- A real **Interface → AddOns → TrueLevel** options panel (scale, font size, backdrop opacity, arrow size, lock, minimap button, arrow objective text, efficiency mode, over-level skip, reset position)
 - Per-character progress in SavedVariables
 - `/tl resync` plus automatic resync on login if the displayed step no longer matches the log
 - Auto guide pick by **faction + level**; `/tl guide <id>` locks, `/tl guide auto` unlocks. Brackets with no curated file (Alliance 10–30, Horde, Thousand Needles, …) use the quest DB automatically
@@ -225,7 +225,7 @@ v0.4.0 layers `Core/Planner.lua` on top of that walk when `world.mapID` is set:
 1. Collect unsatisfied **actionable** steps (you can actually accept / complete / turn in / travel). Completes and turn-ins require the quest to be in the log; follow-up accepts require `requiresQuest` turned in.
 2. Same-zone accepts that the linear engine skipped as “already moved on” (`later-progress` / `optional-deferred`) are put back as **pickups**, so standing in Dustwallow still suggests The Black Shield and Soothing Spices even if Swamp of Sorrows is also in the log.
 3. **Focus zone** = current map if it has quest work; else the next backbone zone (unique `mapID`s in guide order) that still has work, preferring zones that already have a log quest *at or after* where you are. Earlier-zone leftovers do not yank you backward.
-4. **Score** in the focus zone: ready turn-ins and in-log completes first, then pickups, then travel. Distance from the player and a small optional penalty are tie-breakers.
+4. **Score** in the focus zone (v0.6.2): anything within ~180 yd is batched first (town pickups before you leave). Remaining work is scored by estimated XP/minute (quest XP scaled by your level vs the quest level, so grey is nearly worthless) over run time, a known flight hop if it is faster, and a small objective-time estimate. Overlapping objectives are clustered and done in one pass. Ready far turn-ins wait until the route passes their NPC, unless a follow-up unlocks in this hub or the step is tagged as an upgrade. Solo players skip elite/group/dungeon pickups, grey errands, and quests more than 3 levels above you (Settings). Hover the title for a one-line why (“On the way: 3 quests near Lost Point”). Efficiency mode: Balanced (default), Max XP, or Complete everything.
 5. In-log quests whose map is not the focus are tagged **away** (“Out of the way: Stromgarde Badges (Arathi Highlands)”) — do them when the route is there, or abandon.
 
 Without a mapID (tests, or a failed `C_Map` read) the display stays linear.
@@ -284,7 +284,7 @@ The step engine, planner, quest DB, and display helpers run offline against a mo
 lua tests/run.lua
 ```
 
-No busted install is required. The runner covers accept/complete/turn-in, abandon, out-of-order quests, skips, previous, reload-style persistence, login resync, Human 1–10 placement, mid-route join at 34, leftover optional deferral (Theramore vs Bartolo), the v0.4.0 Theramore + Stromgarde Badges screenshot (Dustwallow action + pickups, Arathi flagged away), the v0.6.1 Deserters turn-in vs pickup and arrow heading/yards cases, grey-quest skip, class gates, multi-zone bracket selection, display helpers, DB integrity (dangling refs, coord ranges, chains), Thousand Needles, low-level Horde Durotar, Alliance 10–30 Westfall, recorder event/dedup/cap/export, ingest clustering, and provenance precedence.
+No busted install is required. The runner covers accept/complete/turn-in, abandon, out-of-order quests, skips, previous, reload-style persistence, login resync, Human 1–10 placement, mid-route join at 34, leftover optional deferral (Theramore vs Bartolo), the v0.4.0 Theramore + Stromgarde Badges screenshot (Dustwallow action + pickups, Arathi flagged away), the v0.6.1 Deserters turn-in vs pickup and arrow heading/yards cases, the v0.6.2 Theramore hub-first vs Lost Point route, clustering, hold-turn-in, skip grey/elite, grey-quest skip, class gates, multi-zone bracket selection, display helpers, DB integrity (dangling refs, coord ranges, chains), Thousand Needles, low-level Horde Durotar, Alliance 10–30 Westfall, recorder event/dedup/cap/export, ingest clustering, and provenance precedence.
 
 ## Verified vs assumed
 

@@ -269,6 +269,28 @@ function Compat.playerFacing()
   return nil
 end
 
+-- Hearthstone (spell 8690) ready? Unknown APIs return nil, not false.
+function Compat.hearthReady()
+  if GetSpellCooldown then
+    local start, duration = GetSpellCooldown(8690)
+    if start ~= nil and duration ~= nil then
+      if duration == 0 or start == 0 then
+        return true
+      end
+      local now = GetTime and GetTime() or 0
+      return (start + duration) <= now
+    end
+  end
+  return nil
+end
+
+function Compat.bindZone()
+  if GetBindLocation then
+    return GetBindLocation()
+  end
+  return nil
+end
+
 function Compat.inCombat()
   if UnitAffectingCombat then
     return UnitAffectingCombat("player") and true or false

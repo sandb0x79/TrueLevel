@@ -119,6 +119,29 @@ function UI:create()
   title:SetWordWrap(false)
   self.title = title
 
+  local whyHit = CreateFrame("Frame", nil, f)
+  whyHit:SetPoint("TOPLEFT", icon, "TOPLEFT", 0, 2)
+  whyHit:SetPoint("RIGHT", f, "RIGHT", -28, 0)
+  whyHit:SetHeight(22)
+  whyHit:EnableMouse(true)
+  whyHit:RegisterForDrag("LeftButton")
+  whyHit:SetScript("OnDragStart", function()
+    if not ns.Settings.get("locked") then
+      f:StartMoving()
+    end
+  end)
+  whyHit:SetScript("OnDragStop", function()
+    f:StopMovingOrSizing()
+    local a, _, b, x, y = f:GetPoint()
+    ns.Settings.set("point", { a, b, x, y })
+  end)
+  whyHit:SetScript("OnMouseUp", function(_, button)
+    if button == "RightButton" then
+      UI:toggleMenu()
+    end
+  end)
+  self.whyHit = whyHit
+
   local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", 2, 2)
   close:SetScale(0.72)
@@ -549,6 +572,9 @@ function UI:showEmpty(msg)
     self.awayLine:SetText("")
   end
   self.bar:SetValue(0)
+  if self.whyHit then
+    tooltip(self.whyHit, "TrueLevel", nil)
+  end
   self:reflow()
 end
 
@@ -572,6 +598,9 @@ function UI:render(guide, result, world)
       self.awayLine:SetText("")
     end
     self.bar:SetValue(1)
+    if self.whyHit then
+      tooltip(self.whyHit, guide.title, nil)
+    end
     self:reflow()
     return
   end
@@ -632,6 +661,10 @@ function UI:render(guide, result, world)
   local frac = ns.Display.progressFraction(result.doneCount, result.totalCount)
   self.bar:SetValue(frac)
   tooltip(self.bar, ns.L["PROGRESS"] or "Route progress", string.format("%d / %d", result.doneCount or 0, result.totalCount or 0))
+  if self.whyHit then
+    local why = ns.Display.whyPickLine(result)
+    tooltip(self.whyHit, ns.Util.stepTitle(step), (why ~= "" and why) or (ns.L["WHY_PICK"] or "Why this step"))
+  end
 
   self:reflow()
 end

@@ -11,16 +11,20 @@
   Focus     = current map if it still has real work (pickup / complete /
               turn-in / use); otherwise the next backbone zone with work,
               preferring zones that already have a quest in the log.
-  Score     = finish in-log work here first, then nearby pickups, then
-              travel. Same-zone always beats another zone. Distance and
-              guide index are tie-breakers. Earlier-zone leftovers in the
-              log (Stromgarde Badges while you stand in Theramore) are
-              tagged "away" — do them when the route is in that zone, or
-              abandon.
+  Score     = hub work within ~180 yd first (pickups + ready turn-ins
+              batched before leaving town), then estimated XP/minute
+              with clustered objectives. Far turn-ins are held until the
+              route passes their NPC unless a follow-up unlocks here.
+              Same-zone always beats another zone. Earlier-zone leftovers
+              (Stromgarde Badges while you stand in Theramore) are tagged
+              "away".
 
   Pickup suggestions are unsatisfied accept steps in the focus zone that
   the player qualifies for and has not completed. They are first-class
   (they can be the current step, and extras are listed as pickups).
+
+  Recomputed from Engine.resolve on quest-log / zone / level events
+  (throttled in Events.lua). No OnUpdate.
 
   Without a mapID this module is not used; Engine.resolve stays linear so
   existing log-only tests keep their meaning.
@@ -130,42 +134,387 @@ function Planner.isActionable(step, world, why)
   return false
 end
 
-function Planner.score(step, world, focusMapID, index)
+-- Hub radius: pickups / ready turn-ins / nearby objectives inside this
+-- band are batched before any far target. Vanilla run ~7 yd/s.
+Planner.NEAR_YARDS = 180
+Planner.CLUSTER_YARDS = 220
+Planner.RUN_SPEED = 7
+
+function Planner.settingsMode()
+  local m = ns.Settings and ns.Settings.get("efficiencyMode")
+  if m == "maxxp" or m == "complete" or m == "balanced" then
+    return m
+  end
+  return "balanced"
+end
+
+function Planner.overLevelLimit()
+  local n = ns.Settings and tonumber(ns.Settings.get("overLevel"))
+  if not n then
+    return 3
+  end
+  if n < 0 then
+    return 0
+  end
+  if n > 10 then
+    return 10
+  end
+  return n
+end
+
+function Planner.isGrey(step, world)
+  if not step then
+    return false
+  end
+  if step.grey then
+    return true
+  end
+  local qlevel = step.qlevel
+  if qlevel and world and world.level and ns.Engine then
+    return qlevel <= ns.Engine.greyLevel(world.level)
+  end
+  return false
+end
+
+-- Vanilla-ish quest XP, scaled by colour so grey is almost worthless.
+function Planner.xpScale(qlevel, playerLevel)
+  if not qlevel or not playerLevel then
+    return 0.85
+  end
+  if ns.Engine and qlevel <= ns.Engine.greyLevel(playerLevel) then
+    return 0.02
+  end
+  local diff = qlevel - playerLevel
+  if diff > Planner.overLevelLimit() then
+    return 0.12
+  end
+  if diff >= 3 then
+    return 1.05
+  end
+  if diff >= -2 then
+    return 1.0
+  end
+  return 0.5
+end
+
+function Planner.estimatedXP(step, world)
+  local qlevel = (step and step.qlevel) or (world and world.level) or 1
+  local player = (world and world.level) or qlevel
+  return (45 + qlevel * 70) * Planner.xpScale(qlevel, player)
+end
+
+function Planner.objectiveSeconds(step)
+  if not step then
+    return 20
+  end
+  local kind = step.kind
+  if kind == "accept" or kind == "turnin" then
+    return 12
+  end
+  if kind == "complete" or kind == "use" then
+    if step.quest and ns.QuestDB and ns.QuestDB.hasListedObjectives and ns.QuestDB.hasListedObjectives(step.quest) then
+      return 75
+    end
+    return 25
+  end
+  return 20
+end
+
+function Planner.stepYards(step, world, from)
+  from = from or world
+  if not step or not step.where or not step.where.x or not from or not from.x then
+    return 4000
+  end
+  local toMap = step.where.mapID or from.mapID
+  if ns.Compat and ns.Compat.worldDistance then
+    local d = ns.Compat.worldDistance(from.mapID, from.x, from.y, toMap, step.where.x, step.where.y)
+    if d then
+      return d
+    end
+  end
+  local pct = ns.Util.distance(from.x, from.y, step.where.x, step.where.y)
+  if pct then
+    return pct * 40
+  end
+  return 4000
+end
+
+function Planner.shouldDeprioritize(step, world)
+  local mode = Planner.settingsMode()
+  if mode == "complete" or not step then
+    return false
+  end
+  if step.kind ~= "accept" then
+    return false
+  end
+  if step.elite or step.group then
+    return true
+  end
+  if step.quest and ns.QuestDB and ns.QuestDB.isDungeon and ns.QuestDB.isDungeon(step.quest) then
+    return true
+  end
+  if step.qlevel and world and world.level and step.qlevel > world.level + Planner.overLevelLimit() then
+    return true
+  end
+  if Planner.isGrey(step, world) then
+    return true
+  end
+  return false
+end
+
+-- Known hop only. No pathfinding, no per-frame taxi scan.
+function Planner.flightSeconds(from, destStep)
+  if destStep and destStep.flightSeconds then
+    return destStep.flightSeconds
+  end
+  if from and from.flightSeconds and destStep and destStep.id and from.flightSeconds[destStep.id] then
+    return from.flightSeconds[destStep.id]
+  end
+  return nil
+end
+
+function Planner.followUpInHub(step, world)
+  local id = step and step.quest
+  if not id or not ns.QuestDB or not ns.QuestDB.row then
+    return false
+  end
+  local row = ns.QuestDB.row(id)
+  local nextId = row and row[8]
+  if not nextId or nextId == 0 then
+    return false
+  end
+  local where = ns.QuestDB.starterWhere and ns.QuestDB.starterWhere(nextId, world)
+  if not where or not where.x then
+    return false
+  end
+  return Planner.stepYards({ where = where }, world) <= Planner.NEAR_YARDS
+end
+
+-- Hold a far ready turn-in while hub work is still sitting next to the player,
+-- unless turning it in unlocks a follow-up in this hub or it is tagged upgrade.
+function Planner.holdFarTurnin(step, world, hubBusy)
+  if not step or step.kind ~= "turnin" then
+    return false
+  end
+  if Planner.settingsMode() == "complete" then
+    return false
+  end
+  if Planner.stepYards(step, world) <= Planner.NEAR_YARDS then
+    return false
+  end
+  if step.upgrade or Planner.followUpInHub(step, world) then
+    return false
+  end
+  return hubBusy and true or false
+end
+
+function Planner.hearthHelps(world, destStep)
+  if not world or not world.hearthReady or not destStep or not destStep.where then
+    return false
+  end
+  local destMap, destName = destStep.where.mapID, destStep.where.map
+  local bound = false
+  if world.bindMapID and destMap and world.bindMapID == destMap then
+    bound = true
+  elseif world.bindZone and destName and world.bindZone == destName then
+    bound = true
+  end
+  if not bound then
+    return false
+  end
+  return Planner.stepYards(destStep, world) / Planner.RUN_SPEED >= 45
+end
+
+function Planner.hubHasWork(cands, world)
+  if not cands then
+    return false
+  end
+  for i = 1, #cands do
+    local step = cands[i].step
+    if questWorkKind(step.kind) and not Planner.shouldDeprioritize(step, world) and not Planner.isGrey(step, world) then
+      if Planner.stepYards(step, world) <= Planner.NEAR_YARDS then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+local function clusterCandidates(list, world)
+  local n = #list
+  local parent = {}
+  for i = 1, n do
+    parent[i] = i
+  end
+  local function find(i)
+    while parent[i] ~= i do
+      parent[i] = parent[parent[i]]
+      i = parent[i]
+    end
+    return i
+  end
+  for i = 1, n do
+    local a = list[i].step
+    if a.where and a.where.x then
+      for j = i + 1, n do
+        local b = list[j].step
+        if b.where and b.where.x then
+          local d = Planner.stepYards(b, world, { x = a.where.x, y = a.where.y, mapID = a.where.mapID or world.mapID })
+          if d <= Planner.CLUSTER_YARDS then
+            parent[find(i)] = find(j)
+          end
+        end
+      end
+    end
+  end
+  local sizes = {}
+  for i = 1, n do
+    local r = find(i)
+    sizes[r] = (sizes[r] or 0) + 1
+    list[i].clusterId = r
+  end
+  for i = 1, n do
+    list[i].clusterSize = sizes[list[i].clusterId] or 1
+  end
+end
+
+function Planner.score(step, world, focusMapID, index, ctx)
+  ctx = ctx or {}
   local mapID = stepMap(step)
   if not mapID or mapID ~= focusMapID then
     return -100000 + (index or 0)
   end
+  local mode = Planner.settingsMode()
+  local from = ctx.from or world
+  local yards = Planner.stepYards(step, world, from)
+  local grey = Planner.isGrey(step, world)
+
+  if Planner.shouldDeprioritize(step, world) then
+    return -40000 - yards
+  end
+
+  local s = 10000
+  -- Nearby non-grey work always beats a far target, even a ready turn-in.
+  if yards <= Planner.NEAR_YARDS and not grey then
+    s = s + 80000
+  end
+  if Planner.holdFarTurnin(step, world, ctx.hubBusy) then
+    s = s - 30000
+  end
+
   local kind = step.kind
-  local s = 20000 + (KIND_SCORE[kind] or 0)
+  local kindW = KIND_SCORE[kind] or 0
+  if mode == "maxxp" then
+    kindW = kindW * 0.45
+  end
+  s = s + kindW
   if (kind == "complete" or kind == "turnin" or kind == "use") and ns.Engine.questOn(world, step.quest) then
-    s = s + 400
+    s = s + 250
   end
   if kind == "accept" then
-    s = s + 180
+    s = s + 120
   end
   if step.optional then
     s = s - 90
   end
   if step.fromDB then
-    -- Curated route steps win ties so speed tricks stay the backbone.
     s = s - 200
   end
-  if step.grey then
-    s = s - 250
+  if grey then
+    s = s - 800
   end
-  local qlevel = step.qlevel
-  if qlevel and world.level then
-    -- Prefer on-level work over something already going grey.
-    s = s + math.max(0, qlevel - ns.Engine.greyLevel(world.level)) * 4
-  end
-  if world.x and step.where and step.where.x then
-    local d = ns.Util.distance(world.x, world.y, step.where.x, step.where.y)
-    if d then
-      s = s - d * 8
+
+  -- Prefer a chain whose next pickup stays in this hub / cluster.
+  if step.quest and ns.QuestDB and ns.QuestDB.row then
+    local row = ns.QuestDB.row(step.quest)
+    local nextId = row and row[8]
+    if nextId and nextId ~= 0 and ns.QuestDB.starterWhere then
+      local nw = ns.QuestDB.starterWhere(nextId, world)
+      if nw and nw.x and step.where and step.where.x then
+        local d = Planner.stepYards({ where = nw }, world, { x = step.where.x, y = step.where.y, mapID = step.where.mapID })
+        if d <= Planner.CLUSTER_YARDS then
+          s = s + 180
+        end
+      end
     end
   end
+
+  -- Pickup whose kill/turn-in area sits in the cluster we are already headed to.
+  if ctx.headingWhere and kind == "accept" and step.quest and ns.QuestDB and ns.QuestDB.objectiveWhere then
+    local obj = ns.QuestDB.objectiveWhere(step.quest, world)
+    if obj and obj.x then
+      local d = Planner.stepYards({ where = obj }, world, ctx.headingWhere)
+      if d <= Planner.CLUSTER_YARDS then
+        s = s + 420
+      end
+    end
+  end
+
+  local xp = Planner.estimatedXP(step, world)
+  local travelT = yards / Planner.RUN_SPEED
+  local flightT = Planner.flightSeconds(from, step)
+  if flightT and flightT < travelT then
+    travelT = flightT
+  end
+  if Planner.hearthHelps(world, step) then
+    travelT = math.min(travelT, 18)
+  end
+  local cluster = ctx.clusterSize or 1
+  if cluster > 1 then
+    travelT = travelT / math.min(cluster, 4)
+    xp = xp + (cluster - 1) * xp * 0.35
+  end
+  local xpm = xp / math.max(travelT + Planner.objectiveSeconds(step), 10)
+  local xpmW = 8
+  if mode == "maxxp" then
+    xpmW = 18
+  elseif mode == "complete" then
+    xpmW = 3
+  end
+  s = s + xpm * xpmW
+
+  local distW = 8
+  if mode == "complete" then
+    distW = 10
+  end
+  if yards > Planner.NEAR_YARDS then
+    distW = distW + 5
+  end
+  s = s - yards * distW
   s = s - (index or 0) * 0.05
   return s
+end
+
+local function describePick(current, meta, ranked, world)
+  if not current then
+    return nil
+  end
+  if Planner.hearthHelps(world, current) then
+    return "Hearth to " .. (current.where.map or "your bind") .. " (faster than running)"
+  end
+  local yards = Planner.stepYards(current, world)
+  if yards <= Planner.NEAR_YARDS then
+    local n = 0
+    for i = 1, #ranked do
+      local s = ranked[i].step
+      if s.id ~= current.id and questWorkKind(s.kind) and Planner.stepYards(s, world) <= Planner.NEAR_YARDS then
+        n = n + 1
+      end
+    end
+    if n > 0 then
+      return "Town pickups first (" .. (n + 1) .. " nearby)"
+    end
+    return "Nearby (within 180 yd)"
+  end
+  local size = meta and meta.clusterSize or 1
+  local place = (current.where and (current.where.npc or current.where.map)) or "this area"
+  if size > 1 then
+    return "On the way: " .. size .. " quests near " .. place
+  end
+  if current.where and current.where.npc then
+    return "Next closest: " .. current.where.npc
+  end
+  return "Nearest remaining work"
 end
 
 local function zoneHasQuestWork(cands)
@@ -262,9 +611,10 @@ function Planner.candidates(guide, world, progress, reasons)
     end
     if not ok and Planner.isActionable(step, world, why) then
       list[#list + 1] = { step = step, index = i, why = why }
-    elseif ok and (why == "later-progress" or why == "optional-deferred") and step.kind == "accept" then
-      -- Linear skip says you already moved on, but a zone planner should
-      -- still offer pickups in the zone you are standing in.
+    elseif ok and (why == "later-progress" or why == "optional-deferred" or why == "grey") and step.kind == "accept" then
+      -- Linear skip says you already moved on (or the quest is grey), but a
+      -- zone planner should still see those pickups: Balanced/Max XP
+      -- deprioritize them, Complete everything still offers them.
       if Planner.isActionable(step, world, "need-accept") then
         list[#list + 1] = { step = step, index = i, why = why }
       end
@@ -394,18 +744,56 @@ function Planner.plan(guide, world, progress, reasons)
       ranked[#ranked + 1] = byMap[focus][i]
     end
   end
-  table.sort(ranked, function(a, b)
-    local sa = Planner.score(a.step, world, focus, a.index)
-    local sb = Planner.score(b.step, world, focus, b.index)
-    if sa == sb then
-      return a.index < b.index
-    end
-    return sa > sb
-  end)
+  clusterCandidates(ranked, world)
+  local hubBusy = Planner.hubHasWork(ranked, world)
+  local headingWhere
+  local function rankFrom(from)
+    table.sort(ranked, function(a, b)
+      local ctxa = { from = from, hubBusy = hubBusy, clusterSize = a.clusterSize, headingWhere = headingWhere }
+      local ctxb = { from = from, hubBusy = hubBusy, clusterSize = b.clusterSize, headingWhere = headingWhere }
+      local sa = Planner.score(a.step, world, focus, a.index, ctxa)
+      local sb = Planner.score(b.step, world, focus, b.index, ctxb)
+      if sa == sb then
+        return a.index < b.index
+      end
+      return sa > sb
+    end)
+  end
+  rankFrom(world)
 
-  local current = ranked[1] and ranked[1].step or nil
-  local currentIndex = ranked[1] and ranked[1].index or nil
-  local nextStep = ranked[2] and ranked[2].step or nil
+  local currentMeta = ranked[1]
+  local current = currentMeta and currentMeta.step or nil
+  if current and current.where and Planner.stepYards(current, world) > Planner.NEAR_YARDS then
+    headingWhere = current.where
+    rankFrom(world)
+    currentMeta = ranked[1]
+    current = currentMeta and currentMeta.step or nil
+  elseif hubBusy then
+    for i = 1, #ranked do
+      local st = ranked[i].step
+      if st.where and Planner.stepYards(st, world) > Planner.NEAR_YARDS then
+        headingWhere = st.where
+        break
+      end
+    end
+  end
+  local currentIndex = currentMeta and currentMeta.index or nil
+  local whyPick = describePick(current, currentMeta, ranked, world)
+  local nextStep
+  if current and current.where and current.where.x and #ranked > 1 then
+    -- Nearest-neighbor: next is whatever scores best from the current step,
+    -- not the second-best from where the player is standing now.
+    local curId = current.id
+    rankFrom({ x = current.where.x, y = current.where.y, mapID = current.where.mapID or world.mapID })
+    for i = 1, #ranked do
+      if ranked[i].step.id ~= curId then
+        nextStep = ranked[i].step
+        break
+      end
+    end
+  else
+    nextStep = ranked[2] and ranked[2].step or nil
+  end
 
   if not nextStep and focus then
     local hereIdx = Planner.backboneIndex(backbone, focus) or 0
@@ -434,8 +822,8 @@ function Planner.plan(guide, world, progress, reasons)
       if oa ~= ob then
         return not oa
       end
-      local da = (world.x and a.where and a.where.x) and (ns.Util.distance(world.x, world.y, a.where.x, a.where.y) or 50) or 50
-      local db = (world.x and b.where and b.where.x) and (ns.Util.distance(world.x, world.y, b.where.x, b.where.y) or 50) or 50
+      local da = Planner.stepYards(a, world)
+      local db = Planner.stepYards(b, world)
       if da == db then
         return (a.id or "") < (b.id or "")
       end
@@ -481,5 +869,6 @@ function Planner.plan(guide, world, progress, reasons)
     pickups = pickups,
     away = away,
     mode = focus and "zone" or "linear",
+    whyPick = whyPick,
   }
 end

@@ -40,6 +40,8 @@ function Progress.defaultsAccount()
       showMinimap = true,
       minimapAngle = -140,
       recorder = true,
+      efficiencyMode = "balanced",
+      overLevel = 3,
     },
   }
 end
