@@ -96,6 +96,41 @@ function Compat.isQuestCompleteInLog(questID)
   return false
 end
 
+-- Log completeness for turn-in gating. true / false when an API answered,
+-- nil when nothing answered or the value is secret. C_QuestLog first, then
+-- the classic GetQuestLogTitle isComplete (1 = complete) found by log scan.
+function Compat.questIsComplete(questID)
+  if type(questID) ~= "number" then
+    return nil
+  end
+  local answered = false
+  if has(C_QuestLog, "IsComplete") then
+    local r = C_QuestLog.IsComplete(questID)
+    if Compat.isSecret(r) then
+      return nil
+    end
+    if r then
+      return true
+    end
+    answered = true
+  end
+  if GetQuestLogTitle and GetNumQuestLogEntries then
+    local n = GetNumQuestLogEntries()
+    if type(n) == "number" and not Compat.isSecret(n) then
+      for i = 1, n do
+        local _, _, _, isHeader, _, isComplete, _, id = GetQuestLogTitle(i)
+        if not isHeader and id == questID and not Compat.isSecret(isComplete) then
+          return isComplete == 1 or isComplete == true
+        end
+      end
+    end
+  end
+  if answered then
+    return false
+  end
+  return nil
+end
+
 function Compat.getQuestObjectives(questID)
   if not questID or not has(C_QuestLog, "GetQuestObjectives") then
     return {}
@@ -446,6 +481,16 @@ end
 -- globals are the source. GetAvailableQuestInfo returns several values
 -- (isTrivial, frequency, isRepeatable, isLegendary, questID): the questID
 -- is the 5th, and a secret or non-number value is dropped.
+-- True only while the QuestFrame greeting panel is up, so the no-kind
+-- fallback never reads stale greeting globals outside a greeting.
+function Compat.greetingShown()
+  local panel = QuestFrameGreetingPanel or QuestFrame
+  if type(panel) == "table" and type(panel.IsShown) == "function" then
+    return panel:IsShown() and true or false
+  end
+  return false
+end
+
 local function greetingAvailable()
   local out = {}
   if not GetNumAvailableQuests then
@@ -510,7 +555,7 @@ function Compat.availableQuests(kind)
   if #out == 0 and GetGossipAvailableQuests then
     out = Compat.packGossipValues(GetGossipAvailableQuests())
   end
-  if #out == 0 and kind ~= "gossip" then
+  if #out == 0 and kind ~= "gossip" and Compat.greetingShown() then
     out = greetingAvailable()
   end
   return out
@@ -552,7 +597,7 @@ function Compat.activeQuests(kind)
   if has(C_GossipInfo, "GetActiveQuests") then
     out = packGossip(C_GossipInfo.GetActiveQuests())
   end
-  if #out == 0 and kind ~= "gossip" then
+  if #out == 0 and kind ~= "gossip" and Compat.greetingShown() then
     out = greetingActive()
   end
   return out
@@ -1179,6 +1224,10 @@ Compat.API_CHECK = {
   { "SelectAvailableQuest", function() return SelectAvailableQuest end },
   { "SelectActiveQuest", function() return SelectActiveQuest end },
   { "GetQuestID", function() return GetQuestID end },
+  { "C_QuestLog.IsComplete", function() return C_QuestLog and C_QuestLog.IsComplete end },
+  { "GetQuestLogTitle", function() return GetQuestLogTitle end },
+  { "GetNumQuestLogEntries", function() return GetNumQuestLogEntries end },
+  { "QuestFrameGreetingPanel", function() return QuestFrameGreetingPanel end },
   -- 0.12.0 leveling timer
   { "UnitXP", function() return UnitXP end },
   { "UnitXPMax", function() return UnitXPMax end },

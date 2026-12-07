@@ -50,6 +50,7 @@ local function greetingGlobals(selected)
       SelectAvailableQuest = function(id) selected.gossipAvail = id end,
       SelectActiveQuest = function(id) selected.gossipActive = id end,
     },
+    QuestFrameGreetingPanel = { IsShown = function() return true end },
     GetNumAvailableQuests = function() return 2 end,
     GetAvailableTitle = function(i) return i == 1 and "Bloodscalp Ears" or "Hostile Takeover" end,
     GetAvailableQuestInfo = function(i) return false, 0, false, false, i == 1 and QID or 9999 end,
@@ -59,6 +60,16 @@ local function greetingGlobals(selected)
     SelectAvailableQuest = function(i) selected.avail = i end,
     SelectActiveQuest = function(i) selected.active = i end,
   }
+end
+
+-- C_QuestLog stand-in: complete[id] decides IsComplete.
+local function completeLog(complete)
+  local log = {}
+  for k, v in pairs(C_QuestLog or {}) do
+    log[k] = v
+  end
+  log.IsComplete = function(id) return complete[id] and true or false end
+  return log
 end
 
 H.describe("0.12.1 QUEST_GREETING lists", function()
@@ -128,6 +139,7 @@ H.describe("0.12.1 QUEST_GREETING automation", function()
     local sel = {}
     local g = greetingGlobals(sel)
     g.GetNumAvailableQuests = function() return 0 end
+    g.C_QuestLog = completeLog({ [QID] = true })
     with(g, function()
       reset()
       ns.lastResult = { current = { kind = "turnin", quest = QID, title = "Bloodscalp Ears" } }
@@ -174,5 +186,79 @@ H.describe("0.12.1 QUEST_GREETING availability", function()
       ns.Availability.onDialogue(ns.lastWorld, {}, 2496, "Kebok", nil, true)
       H.isFalse(ns.Availability.isConfirmed(QID))
     end)
+  end)
+end)
+
+H.describe("0.12.1 greeting fix round", function()
+  local A, B = 1204, 1205
+
+  H.it("turn-in skips an incomplete active quest and takes the complete one", function()
+    local sel = {}
+    local g = greetingGlobals(sel)
+    g.GetNumAvailableQuests = function() return 0 end
+    g.GetNumActiveQuests = function() return 2 end
+    g.GetActiveTitle = function(i) return i == 1 and "A" or "B" end
+    g.GetActiveQuestID = function(i) return i == 1 and A or B end
+    g.C_QuestLog = completeLog({ [A] = false, [B] = true })
+    with(g, function()
+      reset()
+      ns.lastResult = { current = { kind = "turnin", quest = A, title = "A" },
+        pickups = { { kind = "turnin", quest = B, title = "B" } } }
+      H.isTrue(ns.Automate.onGossip("greeting"))
+      H.eq(sel.active, 2, "B selected, A skipped")
+    end)
+  end)
+
+  H.it("negative control: only an incomplete quest selects nothing", function()
+    local sel = {}
+    local g = greetingGlobals(sel)
+    g.GetNumAvailableQuests = function() return 0 end
+    g.C_QuestLog = completeLog({ [QID] = false })
+    with(g, function()
+      reset()
+      ns.lastResult = { current = { kind = "turnin", quest = QID, title = "Bloodscalp Ears" } }
+      H.isFalse(ns.Automate.onGossip("greeting"))
+      H.eq(sel.active, nil)
+    end)
+  end)
+
+  H.it("two offered entries with one title are not selected by title", function()
+    local sel = {}
+    local g = greetingGlobals(sel)
+    g.GetNumAvailableQuests = function() return 2 end
+    g.GetAvailableTitle = function() return "Bloodscalp Ears" end
+    g.GetAvailableQuestInfo = function() return nil end
+    g.GetNumActiveQuests = function() return 0 end
+    with(g, function()
+      reset()
+      H.isFalse(ns.Automate.onGossip("greeting"))
+      H.eq(sel.avail, nil)
+    end)
+  end)
+
+  H.it("a no-kind call outside a greeting returns no greeting entries", function()
+    local g = greetingGlobals({})
+    g.QuestFrameGreetingPanel = { IsShown = function() return false end }
+    with(g, function()
+      H.eq(#ns.Compat.availableQuests(), 0)
+      H.eq(#ns.Compat.activeQuests(), 0)
+      H.eq(#ns.Compat.availableQuests("greeting"), 2, "explicit greeting still reads")
+    end)
+  end)
+
+  H.it("questIsComplete: C_ answer, classic fallback, secret", function()
+    with({ C_QuestLog = completeLog({ [A] = true }) }, function()
+      H.eq(ns.Compat.questIsComplete(A), true)
+      H.eq(ns.Compat.questIsComplete(B), false)
+    end)
+    with({ C_QuestLog = NIL,
+      GetNumQuestLogEntries = function() return 1 end,
+      GetQuestLogTitle = function() return "A", 1, nil, false, false, 1, nil, A end },
+      function()
+        H.eq(ns.Compat.questIsComplete(A), true)
+        H.eq(ns.Compat.questIsComplete(B), nil, "not in the log")
+      end)
+    with({ C_QuestLog = completeLog({ [A] = true }), issecretvalue = function() return true end },
+      function() H.eq(ns.Compat.questIsComplete(A), nil) end)
   end)
 end)
