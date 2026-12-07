@@ -336,6 +336,43 @@ function Compat.playerXP()
   return xp, max
 end
 
+-- The live level cap: GetMaxLevelForPlayerExpansion, then GetMaxPlayerLevel,
+-- else 60. nil when the API answers with a secret value.
+function Compat.maxPlayerLevel()
+  local fns = { GetMaxLevelForPlayerExpansion, GetMaxPlayerLevel }
+  for i = 1, 2 do
+    local fn = fns[i]
+    if type(fn) == "function" then
+      local ok, v = pcall(fn)
+      if ok then
+        if Compat.isSecret(v) then
+          return nil
+        end
+        if type(v) == "number" and v >= 1 then
+          return v
+        end
+      end
+    end
+  end
+  return 60
+end
+
+-- True when the player cannot level further: IsPlayerAtEffectiveMaxLevel
+-- if the client has it, else level >= the cap. nil when unknown or secret.
+function Compat.atMaxLevel()
+  if type(IsPlayerAtEffectiveMaxLevel) == "function" then
+    local ok, v = pcall(IsPlayerAtEffectiveMaxLevel)
+    if ok and not Compat.isSecret(v) and type(v) == "boolean" then
+      return v
+    end
+  end
+  local level, max = Compat.playerLevelOrNil(), Compat.maxPlayerLevel()
+  if not level or not max then
+    return nil
+  end
+  return level >= max
+end
+
 -- True / false while UnitIsAFK answers; nil when it is missing or secret.
 function Compat.unitIsAFK(unit)
   return unitFlag(UnitIsAFK, unit or "player")
@@ -1066,6 +1103,10 @@ Compat.API_CHECK = {
   { "C_NamePlate.GetNamePlates", function() return C_NamePlate and C_NamePlate.GetNamePlates end },
   { "UnitExists", function() return UnitExists end },
   { "UnitLevel", function() return UnitLevel end },
+  -- 0.12.0 leveling timer level cap
+  { "GetMaxLevelForPlayerExpansion", function() return GetMaxLevelForPlayerExpansion end },
+  { "GetMaxPlayerLevel", function() return GetMaxPlayerLevel end },
+  { "IsPlayerAtEffectiveMaxLevel", function() return IsPlayerAtEffectiveMaxLevel end },
   -- 0.10.1 click a step line to show it on the map
   { "OpenWorldMap", function() return OpenWorldMap end },
   { "WorldMapFrame.SetMapID", function() return WorldMapFrame and WorldMapFrame.SetMapID end },

@@ -147,6 +147,9 @@ function Events.timerPoll(levelHint)
     level = level,
     xp = xp,
     max = max,
+    hint = levelHint,
+    maxLevel = C.maxPlayerLevel(),
+    atMax = C.atMaxLevel(),
   })
   if ns.UI and ns.UI.syncTimer then
     ns.UI:syncTimer()
@@ -295,10 +298,11 @@ handlers.QUEST_COMPLETE = function()
 end
 handlers.QUEST_AUTOCOMPLETE = questEvent("autocomplete")
 handlers.PLAYER_LEVEL_UP = function(level)
-  Events.timerPoll(not ns.Compat.isSecret(level) and tonumber(level) or nil)
+  local newLevel = not ns.Compat.isSecret(level) and tonumber(level) or nil
+  Events.timerPoll(newLevel)
   if ns.Trainer then
     local world = ns.lastWorld
-    local text = ns.Trainer.levelUpText(world, tonumber(level) or (world and world.level))
+    local text = ns.Trainer.levelUpText(world, newLevel or (world and world.level))
     if text then
       ns.print(text)
     end

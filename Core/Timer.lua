@@ -34,8 +34,12 @@ Timer.WINDOW = 30 * 60
 -- No rate is shown until the session has this many active seconds, so
 -- one early kill does not read as 400k XP/h.
 Timer.MIN_RATE_SECONDS = 60
--- Levels stored in history (bounded to the level cap).
-Timer.MAX_LEVEL = 60
+-- Fallback level cap when Compat cannot report the live one, and the loose
+-- sanity bound on any level reading (a higher cap must never freeze us).
+Timer.DEFAULT_MAX_LEVEL = 60
+Timer.SANITY_MAX_LEVEL = 200
+-- A nil AFK reading this many polls in a row clears a stuck AFK state.
+Timer.AFK_NIL_RESET = 3
 -- Hard cap on rate samples kept (the window prunes far earlier).
 Timer.MAX_SAMPLES = 600
 
@@ -44,7 +48,7 @@ local function isNumber(v)
 end
 
 local function validLevel(level)
-  return isNumber(level) and level >= 1 and level <= Timer.MAX_LEVEL and math.floor(level) == level
+  return isNumber(level) and level >= 1 and level <= Timer.SANITY_MAX_LEVEL and math.floor(level) == level
 end
 
 -- The saved per-character table, created on first use.
@@ -68,6 +72,9 @@ function Timer.newSession()
     xp = nil, -- last XP reading
     max = nil,
     xpLevel = nil, -- level the last XP reading belongs to
+    nilAfk = 0, -- consecutive polls with no AFK reading
+    cap = nil, -- live max level from Compat
+    atMax = nil, -- Compat says the player is at the level cap
   }
 end
 
@@ -98,13 +105,21 @@ function Timer.tick(s, db, now, afk)
   s.lastNow = now
   if afk ~= nil then
     s.afk = afk and true or false
+    s.nilAfk = 0
+  else
+    -- No reading: keep the last state, but not forever (a stuck AFK would
+    -- freeze both clocks).
+    s.nilAfk = (s.nilAfk or 0) + 1
+    if s.nilAfk >= Timer.AFK_NIL_RESET then
+      s.afk = false
+    end
   end
 end
 
 -- Close the current level and start `level`. Idempotent: a ding to the
 -- level already running (or lower) does nothing.
-function Timer.ding(db, level, epoch)
-  if not validLevel(level) then
+function Timer.ding(db, level, epoch, cap)
+  if not validLevel(level) or level > (cap or Timer.DEFAULT_MAX_LEVEL) then
     return false
   end
   local cur = db.current
@@ -141,7 +156,7 @@ end
 -- XP gained between the last reading and this one, handling the ding
 -- rollover. Returns the gain (0 or more) and updates the baseline, or nil
 -- when the reading is stale and must be ignored.
-local function xpGain(s, level, xp, max)
+local function xpGain(s, level, xp, max, hint)
   if s.xp == nil then
     s.xp, s.max, s.xpLevel = xp, max, level or s.xpLevel
     return 0
@@ -152,9 +167,11 @@ local function xpGain(s, level, xp, max)
     lvl = s.xpLevel
   end
   local gain
-  if lvl > s.xpLevel and max == s.max and xp >= s.xp then
-    -- PLAYER_LEVEL_UP before UnitXP moved: the XP still belongs to the
-    -- old level. Wait for the reading that has wrapped.
+  -- A level rise is a genuine ding when the bar wrapped (xp fell), the bar
+  -- size changed, or PLAYER_LEVEL_UP told us about that level. Otherwise a
+  -- lagging level reading over old XP is stale: wait for the wrapped one.
+  local hinted = isNumber(hint) and hint >= lvl
+  if lvl > s.xpLevel and max == s.max and xp >= s.xp and not hinted then
     return nil
   elseif lvl > s.xpLevel or xp < s.xp or max ~= s.max then
     -- Ding: the rest of the old bar, then the new bar so far. A wrap seen
@@ -193,12 +210,18 @@ function Timer.update(s, db, input)
   input = input or {}
   local first = s.lastNow == nil
   Timer.tick(s, db, input.now, input.afk)
+  if isNumber(input.maxLevel) and input.maxLevel >= 1 then
+    s.cap = input.maxLevel
+  end
+  if input.atMax ~= nil then
+    s.atMax = input.atMax and true or false
+  end
   local level = validLevel(input.level) and input.level or nil
   if level then
     if first or not db.current then
       startLevel(db, level)
     elseif level > db.current.level then
-      Timer.ding(db, level, input.epoch)
+      Timer.ding(db, level, input.epoch, s.cap)
     end
   end
   local xp, max = input.xp, input.max
@@ -209,13 +232,13 @@ function Timer.update(s, db, input)
   if not level and not s.xpLevel then
     return 0
   end
-  local gain = xpGain(s, level, xp, max)
+  local gain = xpGain(s, level, xp, max, input.hint)
   if not gain then
     return 0
   end
   -- A wrap seen before UnitLevel moved is still a ding for the clock.
   if db.current and s.xpLevel > db.current.level then
-    Timer.ding(db, s.xpLevel, input.epoch)
+    Timer.ding(db, s.xpLevel, input.epoch, s.cap)
   end
   addSample(s, gain)
   return gain
@@ -251,10 +274,24 @@ function Timer.sessionRate(s)
   return s.gained / s.active * 3600
 end
 
+-- True at the level cap: Compat said so, else the level reached the cap.
+function Timer.atMaxLevel(s, db)
+  if s.atMax ~= nil then
+    return s.atMax
+  end
+  local cur = db and db.current
+  return cur ~= nil and cur.level >= (s.cap or Timer.DEFAULT_MAX_LEVEL)
+end
+
 -- Seconds to the next level at the window rate, or nil when unknown.
-function Timer.eta(s)
+function Timer.eta(s, db)
   local r = Timer.rate(s)
-  if not r or r <= 0 or not s.xp or not s.max then
+  if not r or r <= 0 or not s.xp or not s.max or Timer.atMaxLevel(s, db) then
+    return nil
+  end
+  -- The stored bar belongs to another level than the clock's: stale.
+  local cur = db and db.current
+  if cur and s.xpLevel ~= cur.level then
     return nil
   end
   local left = s.max - s.xp
@@ -296,12 +333,15 @@ function Timer.footerLine(s, db)
   if not cur then
     return nil
   end
+  if Timer.atMaxLevel(s, db) then
+    return "Lv " .. cur.level .. ": max"
+  end
   local parts = { "Lv " .. cur.level .. ": " .. Timer.formatDuration(cur.seconds or 0) }
   local r = Timer.rate(s)
   if r then
     parts[#parts + 1] = Timer.formatXP(r) .. " XP/h"
   end
-  local eta = Timer.eta(s)
+  local eta = Timer.eta(s, db)
   if eta then
     parts[#parts + 1] = "next in " .. Timer.formatDuration(eta)
   end
@@ -316,7 +356,7 @@ end
 function Timer.report(s, db, afkKnown)
   local lines = { "Time per level (logged in, not AFK; * = partial):" }
   local any = false
-  for level = 1, Timer.MAX_LEVEL do
+  for level = 1, Timer.SANITY_MAX_LEVEL do
     local secs = db.levels[level]
     if secs then
       any = true
@@ -331,7 +371,7 @@ function Timer.report(s, db, afkKnown)
   if not any then
     lines[#lines + 1] = "  (no levels timed yet)"
   end
-  local sr, wr, eta = Timer.sessionRate(s), Timer.rate(s), Timer.eta(s)
+  local sr, wr, eta = Timer.sessionRate(s), Timer.rate(s), Timer.eta(s, db)
   lines[#lines + 1] = "Session: " .. Timer.formatDuration(s.active) .. " active, "
     .. Timer.formatXP(s.gained) .. " XP"
     .. (sr and (", " .. Timer.formatXP(sr) .. " XP/h") or "")
