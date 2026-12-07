@@ -10,22 +10,6 @@ local function size()
   return ns.Display.clampArrowSize(ns.Settings.get("arrowSize"))
 end
 
-local function tilt()
-  local t = ns.Util and ns.Util.ARROW_GROUND_TILT or 0.56
-  if t < 0.35 then
-    t = 0.35
-  end
-  if t > 1 then
-    t = 1
-  end
-  return t
-end
-
-local function texSize()
-  local s = size()
-  return s, math.floor(s * tilt() + 0.5)
-end
-
 function Arrow:captionEnabled()
   return ns.Settings.get("showArrowObjective") ~= false
 end
@@ -39,10 +23,9 @@ function Arrow:applySize()
   if self:captionEnabled() then
     extra = 38
   end
-  local tw, th = texSize()
-  self.frame:SetSize(s, th + extra)
+  self.frame:SetSize(s, s + extra)
   if self.tex then
-    self.tex:SetSize(tw, th)
+    self.tex:SetSize(s, s)
   end
 end
 
@@ -55,9 +38,8 @@ function Arrow:create()
   if ns.Settings.get("showArrowObjective") ~= false then
     extra = 38
   end
-  local tw, th = texSize()
   local f = CreateFrame("Frame", "TrueLevelArrow", UIParent)
-  f:SetSize(s, th + extra)
+  f:SetSize(s, s + extra)
   f:SetPoint("TOP", UIParent, "CENTER", 0, -20)
   f:SetFrameStrata("HIGH")
   f:SetClampedToScreen(true)
@@ -73,18 +55,27 @@ function Arrow:create()
     self:StopMovingOrSizing()
   end)
 
-  -- Ground-tilted gold arrow (Arrow3D.tga). Height is foreshortened so the
-  -- art reads as lying on the ground pointing ahead. Same SetRotation as
-  -- v0.6.3 (bearing - facing). Flat Arrow.tga is the fallback if the 3D
-  -- file is missing. v0.3.0 drew WHITE8X8 behind Rotating-MinimapArrow.
+  -- Sprite-sheet gold 3D arrow (Arrow3D.tga, 8x8 of 64 yaws). Frame from
+  -- bearing - facing via SetTexCoord; no SetRotation. Flat Arrow.tga is
+  -- the fallback if the sheet is missing (then SetRotation is used).
   local tex = f:CreateTexture(nil, "ARTWORK")
   tex:SetPoint("TOP", 0, 0)
-  tex:SetSize(tw, th)
+  tex:SetSize(s, s)
   tex:SetTexture(TEXTURE_3D)
+  self.useSheet = true
   if tex.GetTexture and not tex:GetTexture() then
     tex:SetTexture(TEXTURE_FLAT)
+    self.useSheet = false
   end
-  tex:SetTexCoord(0, 1, 0, 1)
+  if self.useSheet then
+    local u0, u1, v0, v1 = ns.Util.arrowTexCoord(0)
+    tex:SetTexCoord(u0, u1, v0, v1)
+    if tex.SetRotation then
+      tex:SetRotation(0)
+    end
+  else
+    tex:SetTexCoord(0, 1, 0, 1)
+  end
   tex:SetBlendMode("BLEND")
   tex:SetVertexColor(1, 1, 1, 1)
   tex:SetAlpha(1)
@@ -219,7 +210,13 @@ function Arrow:tick()
   local aim = ns.Util.arrowAim(usedMap, x, y, targetMap or usedMap, tx, ty, facing)
   self.lastAim = aim
   if aim.rotation ~= nil then
-    self.tex:SetRotation(aim.rotation)
+    if self.useSheet then
+      local frame = ns.Util.arrowFrame(aim.rotation)
+      local u0, u1, v0, v1 = ns.Util.arrowTexCoord(frame)
+      self.tex:SetTexCoord(u0, u1, v0, v1)
+    else
+      self.tex:SetRotation(aim.rotation)
+    end
     self.tex:SetAlpha(1)
   else
     -- Indoors / loading: GetPlayerFacing can be nil. Do not guess a sign.
@@ -297,5 +294,10 @@ function Arrow:debugLines()
     aim.bearing and string.format("%.4f", aim.bearing) or "nil",
     aim.rotation and string.format("%.4f", aim.rotation) or "nil",
     tostring(ns.Util.ARROW_ART_OFFSET or 0)))
+  if aim.rotation ~= nil then
+    local frame = ns.Util.arrowFrame(aim.rotation)
+    add(string.format("  sheet frame %d / %d  (SetTexCoord, no SetRotation)",
+      frame, ns.Util.ARROW_FRAMES or 64))
+  end
   return lines
 end

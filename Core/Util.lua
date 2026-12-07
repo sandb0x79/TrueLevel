@@ -64,22 +64,22 @@ function Util.normalizeAngle(a)
   return a
 end
 
--- Textures/Arrow3D.tga: gold arrow viewed from above, tip at the top of the
--- image. SetRotation(0) already points up = forward. No extra art offset.
--- GROUND_TILT < 1 foreshortens the texture so it reads as lying on the
--- ground pointing ahead, not as a flat HUD chevron aimed at the top of
--- the screen. Heading math is still atan2(dWest, dNorth) - facing.
+-- Textures/Arrow3D.tga is a 64-frame sprite sheet (8x8 on 1024^2) of a 3D
+-- gold arrow lying on the ground, rendered at a fixed camera tilt. Frame 0
+-- points into the screen (forward). Heading is still atan2(dWest, dNorth)
+-- - facing; the UI picks a cell with SetTexCoord and never SetRotation.
 Util.ARROW_ART_OFFSET = 0
-Util.ARROW_GROUND_TILT = 0.56
+Util.ARROW_FRAMES = 64
+Util.ARROW_COLS = 8
+Util.ARROW_ROWS = 8
 
 -- Continent yards from C_Map.GetWorldPosFromMapPos:
 --   world X points north, world Y points west.
 -- GetPlayerFacing: 0 = north, increasing counterclockwise (pi/2 = west).
 -- Bearing counterclockwise from north: atan2(dWest, dNorth).
--- Texture:SetRotation is CCW-positive on an up-pointing chevron:
---   rotation = bearing - facing.
--- Facing north + target west  → +pi/2 (arrow points left).
--- Facing north + target east  → -pi/2 (arrow points right).
+-- Sprite-sheet yaw (CCW from forward): rotation = bearing - facing.
+-- Facing north + target west  → +pi/2 (frame N/4, arrow points left).
+-- Facing north + target east  → -pi/2 (frame 3N/4, arrow points right).
 -- Facing east (3pi/2) + north → +pi/2 after wrapping (arrow points left).
 function Util.worldBearing(wx1, wy1, wx2, wy2)
   if wx1 == nil or wy1 == nil or wx2 == nil or wy2 == nil then
@@ -93,6 +93,50 @@ end
 -- Alias kept for older call sites; world X is north, Y is west.
 function Util.worldHeading(wx1, wy1, wx2, wy2)
   return Util.worldBearing(wx1, wy1, wx2, wy2)
+end
+
+-- Map a signed heading in radians onto [0, nFrames). Frame 0 is yaw 0
+-- (into the screen). +pi/2 → n/4, pi → n/2, -pi/2 → 3n/4. Lua 5.1 `%`
+-- already wraps negatives (floor division).
+function Util.arrowFrame(rotation, nFrames)
+  nFrames = nFrames or Util.ARROW_FRAMES or 64
+  if rotation == nil then
+    return 0
+  end
+  local tau = math.pi * 2
+  local t = rotation % tau
+  if t < 0 then
+    t = t + tau
+  end
+  local f = math.floor(t / tau * nFrames + 0.5)
+  if f >= nFrames then
+    f = 0
+  elseif f < 0 then
+    f = 0
+  end
+  return f
+end
+
+-- 4-arg SetTexCoord (left, right, top, bottom) for a sheet cell.
+-- (0,0) is the top-left of the TGA as displayed.
+function Util.arrowTexCoord(frame, nFrames, cols, rows)
+  nFrames = nFrames or Util.ARROW_FRAMES or 64
+  cols = cols or Util.ARROW_COLS or 8
+  rows = rows or Util.ARROW_ROWS or 8
+  frame = frame or 0
+  if frame < 0 then
+    frame = 0
+  elseif frame >= nFrames then
+    frame = frame % nFrames
+  end
+  local col = frame % cols
+  local row = math.floor(frame / cols)
+  if row >= rows then
+    row = rows - 1
+  end
+  local u0 = col / cols
+  local v0 = row / rows
+  return u0, (col + 1) / cols, v0, (row + 1) / rows
 end
 
 function Util.arrowRotationWorld(wx1, wy1, wx2, wy2, facing)

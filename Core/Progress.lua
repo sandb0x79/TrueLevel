@@ -37,7 +37,7 @@ function Progress.defaultsAccount()
       point = { "TOPRIGHT", "TOPRIGHT", -280, -20 },
       fontScale = 1,
       backdropAlpha = 0.82,
-      arrowSize = 56,
+      arrowSize = 64,
       showMinimap = true,
       minimapAngle = -140,
       recorder = true,

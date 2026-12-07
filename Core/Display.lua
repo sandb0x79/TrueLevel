@@ -302,7 +302,7 @@ function Display.clampBackdropAlpha(a)
 end
 
 function Display.clampArrowSize(s)
-  return Display.clamp(s, 36, 96, 56)
+  return Display.clamp(s, 36, 96, 64)
 end
 
 function Display.clampOverLevel(n)
