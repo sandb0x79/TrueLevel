@@ -17,6 +17,7 @@ local function freshStatus()
   st.registered, st.disabled, st.notified = true, false, false
   st.seq, st.sent, st.lastBurst, st.lastHello, st.lastSig = 0, 0, nil, nil, nil
   st.replyDue, st.helloDue, st.lastResult, st.refreshDue = false, false, nil, false
+  st.lastAttempt, st.helloed, st.lastKind = nil, {}, nil
 end
 
 -- Swap fields on a table for one test and always restore them.
@@ -260,7 +261,7 @@ H.describe("0.16.0 party sync: sending", function()
     end)
   end)
 
-  H.it("classifySend: throttle is transient, a raised call or false fails", function()
+  H.it("classifySend: throttle or false is transient, a raised call fails", function()
     local enum = { Success = 0, AddonMessageThrottle = 3, NotInGroup = 5, ChannelThrottle = 8, GeneralError = 9 }
     H.eq(P.classifySend(true, 0, enum), "ok")
     H.eq(P.classifySend(true, nil, nil), "ok")
@@ -268,7 +269,7 @@ H.describe("0.16.0 party sync: sending", function()
     H.eq(P.classifySend(true, 3, enum), "transient")
     H.eq(P.classifySend(true, 8, enum), "transient")
     H.eq(P.classifySend(true, 9, enum), "failed")
-    H.eq(P.classifySend(true, false, nil), "failed")
+    H.eq(P.classifySend(true, false, nil), "transient", "older clients return false when throttled")
     H.eq(P.classifySend(false, nil, nil), "failed")
     H.eq(P.classifySend(true, 2, nil), "failed")
   end)
@@ -431,6 +432,228 @@ H.describe("0.16.0 party sync: window lines and route bonus", function()
   end)
 
   H.it("cleanup: no member or send state leaks into later specs", function()
+    P.reset()
+    freshStatus()
+    H.isNil(next(P.members()))
+  end)
+end)
+
+H.describe("0.16.0 party sync: fix round", function()
+  local enum = { Success = 0, AddonMessageThrottle = 3, NotInGroup = 5, ChannelThrottle = 8, GeneralError = 9 }
+  local function world()
+    return ns.Snapshot.fromTest({
+      level = 12, mapID = DUST,
+      onQuest = { [1177] = { objectives = { { numFulfilled = 2, numRequired = 8 } } } },
+    })
+  end
+
+  H.it("a burst that fails midway keeps lastSig and the due flags, and retries", function()
+    local sent, clock, failNext = {}, 0, true
+    patch(ns.Compat, {
+      sendAddonMessage = function(_, text)
+        if failNext and #sent == 1 then
+          failNext = false
+          return true, enum.AddonMessageThrottle, enum
+        end
+        sent[#sent + 1] = text
+        return true, 0, enum
+      end,
+    }, function()
+      patch(P, {
+        now = function() return clock end,
+        groupKind = function() return "party" end,
+        roster = function() return ROSTER end,
+      }, function()
+        patch(ns, { lastWorld = world(), lastResult = { current = { quest = 1177, kind = "complete" } } }, function()
+          freshStatus()
+          P.status.helloDue = true
+          P.tick()
+          H.eq(#sent, 1, "hello went, the state hit the throttle")
+          H.isNil(P.status.lastSig, "not marked sent")
+          H.isNil(P.status.lastHello)
+          H.isTrue(P.status.helloDue, "still due")
+          H.isFalse(P.status.disabled, "a throttle never disables")
+          clock = 1
+          P.tick()
+          H.eq(#sent, 1, "retry waits out the 3 s throttle")
+          clock = 3
+          P.tick()
+          H.eq(#sent, 4, "whole burst resent: hello, S, Q")
+          H.isTrue(P.status.lastSig ~= nil)
+          H.eq(P.status.lastHello, 3)
+          H.isFalse(P.status.helloDue)
+        end)
+      end)
+    end)
+  end)
+
+  H.it("Compat.groupKind asks for the home group so instance groups are not party", function()
+    local seen = {}
+    patch(_G, {
+      LE_PARTY_CATEGORY_HOME = 1,
+      IsInGroup = function(cat) seen.group = cat; return cat == 1 end,
+      IsInRaid = function(cat) seen.raid = cat; return false end,
+    }, function()
+      H.eq(ns.Compat.groupKind(), "party")
+      H.eq(seen.group, 1)
+      H.eq(seen.raid, 1)
+    end)
+    patch(_G, {
+      LE_PARTY_CATEGORY_HOME = 1,
+      IsInGroup = function(cat) return cat ~= 1 end,
+      IsInRaid = function() return false end,
+    }, function()
+      H.eq(ns.Compat.groupKind(), "solo", "in an LFG group only")
+    end)
+  end)
+
+  H.it("disabled and notified clear on a group change and when the setting toggles", function()
+    local kind = "solo"
+    patch(P, { groupKind = function() return kind end, roster = function() return ROSTER end }, function()
+      freshStatus()
+      P.status.lastKind = "solo"
+      P.status.disabled, P.status.notified = true, true
+      P.onRoster()
+      H.isTrue(P.status.disabled, "same kind: still disabled")
+      kind = "party"
+      P.onRoster()
+      H.isFalse(P.status.disabled)
+      H.isFalse(P.status.notified)
+      P.status.disabled, P.status.notified = true, true
+      P.resetDisabled()
+      H.isFalse(P.status.disabled)
+      H.isFalse(P.status.notified)
+    end)
+    freshStatus()
+  end)
+
+  H.it("a hello goes out once per new member, not on every roster update", function()
+    local roster = { BOB }
+    patch(P, { groupKind = function() return "party" end, roster = function() return roster end,
+               now = function() return 5 end }, function()
+      freshStatus()
+      P.onRoster()
+      H.isTrue(P.status.helloDue)
+      P.status.helloDue = false
+      P.onRoster()
+      P.onRoster()
+      H.isFalse(P.status.helloDue, "same member, no new hello")
+      roster = { BOB, ANN }
+      P.onRoster()
+      H.isTrue(P.status.helloDue, "a new member")
+      P.status.helloDue = false
+      roster = { ANN }
+      P.onRoster()
+      roster = { ANN, BOB }
+      P.onRoster()
+      H.isTrue(P.status.helloDue, "Bob left and came back")
+    end)
+    P.reset()
+    freshStatus()
+  end)
+
+  H.it("older seq is ignored; a wrap, a restart or a hello resets", function()
+    P.reset()
+    H.isTrue(recv("S|1|10|1445|0|g|50", "Bob", 1))
+    H.isFalse(recv("S|1|99|1445|0|g|49", "Bob", 2), "older S")
+    H.eq((onlyMember()).level, 10)
+    P.reset()
+    recv("S|1|10|1445|0|g|50", "Bob", 1)
+    H.isFalse(recv("Q|1|49|1/1|1177:2/8", "Bob", 2), "older Q set dropped")
+    H.isNil(next((onlyMember()).quests))
+    H.isTrue(recv("Q|1|50|1/1|1177:2/8", "Bob", 2), "current Q set accepted")
+    recv("S|1|10|1445|0|g|999990", "Bob", 2)
+    H.isTrue(recv("S|1|11|1445|0|g|3", "Bob", 3), "wrap: far lower seq is accepted")
+    H.eq((onlyMember()).level, 11)
+    -- A hello clears the stored seq.
+    recv("S|1|12|1445|0|g|900000", "Bob", 4)
+    H.isTrue(recv("H|1|0.16.0", "Bob", 5))
+    H.isTrue(recv("S|1|13|1445|0|g|2", "Bob", 6))
+    H.eq((onlyMember()).level, 13)
+    P.reset()
+  end)
+
+  H.it("a member keeps one entry when the GUID shows up later; a new GUID is a new player", function()
+    P.reset()
+    local noGuid = { unit = "party1", name = "Bob", realm = "" }
+    P.receive("TrueLevel", "S|1|10|1445|0|g|1", "PARTY", "Bob", 1, { noGuid }, "Elune")
+    P.receive("TrueLevel", "S|1|10|1445|0|g|2", "PARTY", "Bob", 2, { BOB }, "Elune")
+    local _, n = onlyMember()
+    H.eq(n, 1, "GUID appearing later does not re-key")
+    H.isFalse(P.expire(3, { BOB }), "still in the roster")
+    local other = { unit = "party1", name = "Bob", realm = "", guid = "Player-9-0009" }
+    H.isTrue(P.receive("TrueLevel", "S|1|40|1445|0|g|1", "PARTY", "Bob", 4, { other }, "Elune"))
+    local m, n2 = onlyMember()
+    H.eq(n2, 1)
+    H.eq(m.level, 40, "namesake with another GUID starts fresh")
+    P.reset()
+  end)
+
+  H.it("receive reports a change only when a stored field differs", function()
+    P.reset()
+    H.isTrue(recv("S|1|10|1445|0|g|1", "Bob", 1))
+    H.isFalse(recv("S|1|10|1445|0|g|2", "Bob", 20), "same fields, new seq")
+    H.eq((onlyMember()).lastSeen, 20, "lastSeen still moves")
+    H.isTrue(recv("S|1|11|1445|0|g|3", "Bob", 21))
+    H.isTrue(recv("Q|1|3|1/1|1177:2/8", "Bob", 22))
+    H.isFalse(recv("Q|1|3|1/1|1177:2/8", "Bob", 23), "same quests")
+    H.isTrue(recv("Q|1|4|1/1|1177:3/8", "Bob", 24), "progress moved")
+    local ok, action = P.receive("TrueLevel", "H|1|0.16.0", "PARTY", "Bob", 25, ROSTER, "Elune")
+    H.isTrue(ok)
+    H.eq(action, "hello")
+    local again, action2 = P.receive("TrueLevel", "H|1|0.16.0", "PARTY", "Bob", 26, ROSTER, "Elune")
+    H.isFalse(again, "same version")
+    H.eq(action2, "hello", "a repeated hello is still answered by the runtime")
+    P.reset()
+  end)
+
+  H.it("matchSender drops yourself and prefers blank-realm entries for a bare name", function()
+    local me = { unit = "party1", name = "Me", realm = "", guid = "G1" }
+    H.isNil(P.matchSender("Me", { me }, "Elune", "Me"), "your own name, realm blank")
+    H.isNil(P.matchSender("Me-Elune", { me }, "Elune", "Me"), "your own name and realm")
+    local foreign = { unit = "party2", name = "Me", realm = "Stormrage", guid = "G2" }
+    H.eq(P.matchSender("Me-Stormrage", { foreign }, "Elune", "Me"), foreign, "a namesake on another realm is fine")
+    local both = { { unit = "party1", name = "Cal", realm = "Stormrage" }, { unit = "party2", name = "Cal", realm = "" } }
+    H.eq(P.matchSender("Cal", both, "Elune", "Me"), both[2], "bare name prefers the blank realm")
+    local twoBlank = { both[2], { unit = "party3", name = "Cal", realm = "" } }
+    H.isNil(P.matchSender("Cal", twoBlank, "Elune", "Me"), "still ambiguous")
+    H.eq(P.matchSender("Cal-Stormrage", both, "Elune", "Me"), both[1], "named realm still resolves")
+  end)
+
+  H.it("partyBonus reads the member list and each zone once per plan", function()
+    local lists, parents = 0, 0
+    local real = P.members
+    local w = ns.Snapshot.fromTest({
+      level = 12, mapID = DUST, onQuest = { [91002] = { objectives = {} }, [91003] = { objectives = {} } },
+    })
+    P.reset()
+    recv("S|1|12|1445|0|g|1", "Bob", 10)
+    recv("Q|1|1|1/1|91002:0/1,91003:0/1", "Bob", 10)
+    patch(P, { now = function() return 10 end, members = function(now) lists = lists + 1; return real(now) end }, function()
+      patch(ns.Compat, { mapParentID = function() parents = parents + 1; return nil end }, function()
+        local ctx = { partyCache = {} }
+        local a = { kind = "complete", quest = 91002, where = { mapID = DUST } }
+        local b = { kind = "complete", quest = 91003, where = { mapID = DUST } }
+        H.eq(ns.Planner.partyBonus(a, w, 99999, ctx), 0, "member's zone is DUST, step zone differs")
+        ns.Planner.partyBonus(b, w, 99999, ctx)
+        ns.Planner.partyBonus(a, w, 99999, ctx)
+        H.eq(lists, 1, "one member list per plan")
+        H.eq(parents, 1, "each unknown map walked once (member DUST is a known zone)")
+      end)
+    end)
+    P.reset()
+  end)
+
+  H.it("Compat.mapParentID survives an error and a secret", function()
+    patch(_G, { C_Map = { GetMapInfo = function() error("boom") end } }, function()
+      H.isNil(ns.Compat.mapParentID(5))
+    end)
+    patch(_G, { C_Map = { GetMapInfo = function() return { parentMapID = 7 } end } }, function()
+      H.eq(ns.Compat.mapParentID(5), 7)
+    end)
+  end)
+
+  H.it("cleanup after the fix round", function()
     P.reset()
     freshStatus()
     H.isNil(next(P.members()))

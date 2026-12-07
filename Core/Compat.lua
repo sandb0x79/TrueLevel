@@ -337,15 +337,18 @@ end
 
 -- "solo", "party" or "raid"; nil when unknown. Party sync runs only in
 -- "party".
+-- Instance (LFG) groups are not "party": only the home group counts when
+-- the client has LE_PARTY_CATEGORY_HOME.
 function Compat.groupKind()
-  local inGroup = unitFlag(IsInGroup)
+  local home = LE_PARTY_CATEGORY_HOME
+  local inGroup = unitFlag(IsInGroup, home)
   if inGroup == nil then
     return nil
   end
   if not inGroup then
     return "solo"
   end
-  if unitFlag(IsInRaid) then
+  if unitFlag(IsInRaid, home) then
     return "raid"
   end
   return "party"
@@ -1067,6 +1070,22 @@ function Compat.playerXYForStep(stepMapID)
   end
   local x, y = Compat.playerMapXY(best)
   return best, x, y
+end
+
+-- Parent map id of a map, or nil (no API, an error or no parent).
+function Compat.mapParentID(mapID)
+  if not mapID or not (C_Map and C_Map.GetMapInfo) then
+    return nil
+  end
+  local ok, info = pcall(C_Map.GetMapInfo, mapID)
+  if not ok or type(info) ~= "table" then
+    return nil
+  end
+  local p = info.parentMapID
+  if type(p) == "number" and not Compat.isSecret(p) then
+    return p
+  end
+  return nil
 end
 
 function Compat.mapName(mapID)

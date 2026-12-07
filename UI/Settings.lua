@@ -106,6 +106,9 @@ function Settings.set(key, value)
   end
   db.settings[key] = value
   apply(key, value)
+  if key == "partySync" and ns.Party then
+    ns.Party.resetDisabled()
+  end
   if (key == "efficiencyMode" or key == "overLevel" or key == "overMobLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" or key == "trainerReminders" or key == "crowdAutoSwitch" or key == "autoSkipGrey" or key == "includeClassQuests" or key == "partySync" or key == "partyRouting" or VENDOR_PLAN_KEYS[key]) and ns.App then
     ns.App:resolve("settings")
   end

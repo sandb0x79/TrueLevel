@@ -307,7 +307,7 @@ end
 -- The roster entry a sender ("Name" or "Name-Realm") belongs to, or nil.
 -- roster entries come from Compat.partyRoster (your own unit reads). A
 -- sender that matches no member, or more than one, is dropped.
-function Party.matchSender(sender, roster, myRealm)
+function Party.matchSender(sender, roster, myRealm, myName)
   if type(sender) ~= "string" or #sender == 0 or #sender > 80 or type(roster) ~= "table" then
     return nil
   end
@@ -315,7 +315,11 @@ function Party.matchSender(sender, roster, myRealm)
   if not name then
     name, realm = sender, ""
   end
-  local found
+  -- Never accept a message that claims to be from you.
+  if myName and name == myName and (realm == "" or not myRealm or normRealm(realm) == normRealm(myRealm)) then
+    return nil
+  end
+  local matches = {}
   for i = 1, #roster do
     local e = roster[i]
     if e.name == name then
@@ -329,21 +333,36 @@ function Party.matchSender(sender, roster, myRealm)
         okRealm = not myRealm or normRealm(realm) == normRealm(myRealm)
       end
       if okRealm then
-        if found then
-          return nil
-        end
-        found = e
+        matches[#matches + 1] = e
       end
     end
   end
-  return found
+  if #matches > 1 and realm == "" then
+    -- A bare name prefers the same-realm (blank realm) entry.
+    local blank = {}
+    for i = 1, #matches do
+      if not matches[i].realm or matches[i].realm == "" then
+        blank[#blank + 1] = matches[i]
+      end
+    end
+    matches = blank
+  end
+  return #matches == 1 and matches[1] or nil
 end
 
+-- Roster name + realm: stable from the first roster read. The GUID may
+-- appear later, so it is only an extra check (see receive), never the key.
 local function memberKey(e)
-  if e.guid and e.guid ~= "" then
-    return e.guid
+  return "name:" .. e.name .. "-" .. normRealm(e.realm)
+end
+
+-- True when `new` is older than `old`. A drop of more than half the range
+-- is a wrap or a restart, not an old message.
+local function seqStale(old, new)
+  if not old or not new or new >= old then
+    return false
   end
-  return "name:" .. e.name .. "-" .. (e.realm or "")
+  return old - new <= Party.MAX_SEQ / 2
 end
 
 local function memberCount()
@@ -357,11 +376,11 @@ end
 -- Handles one addon message. Returns changed (true when the store moved)
 -- and "hello" when the sender said hello (the runtime decides whether to
 -- answer). Everything not from a party member on PARTY is dropped.
-function Party.receive(prefix, text, channel, sender, now, roster, myRealm)
+function Party.receive(prefix, text, channel, sender, now, roster, myRealm, myName)
   if prefix ~= Party.PREFIX or channel ~= Party.CHANNEL then
     return false
   end
-  local e = Party.matchSender(sender, roster, myRealm)
+  local e = Party.matchSender(sender, roster, myRealm, myName)
   if not e then
     return false
   end
@@ -371,24 +390,42 @@ function Party.receive(prefix, text, channel, sender, now, roster, myRealm)
   end
   local key = memberKey(e)
   local m = members[key]
+  if m and m.guid and e.guid and e.guid ~= "" and m.guid ~= e.guid then
+    -- Same name, different character (left and a namesake joined).
+    m = nil
+  end
   if not m then
-    if memberCount() >= Party.MAX_MEMBERS then
+    if members[key] == nil and memberCount() >= Party.MAX_MEMBERS then
       return false
     end
     m = { quests = {} }
     members[key] = m
+  end
+  if not m.guid and e.guid and e.guid ~= "" then
+    m.guid = e.guid
   end
   m.key = key
   m.name = e.name
   m.unit = e.unit
   m.lastSeen = now or 0
   if msg.type == "H" then
+    -- A hello means the sender (re)started: its seq counter starts over.
+    m.seq, m.questSeq, m.pending = nil, nil, nil
+    local changed = m.version ~= msg.version
     m.version = msg.version
-    return true, "hello"
+    return changed, "hello"
   end
   if msg.type == "S" then
+    if seqStale(m.seq, msg.seq) then
+      return false
+    end
+    local changed = m.level ~= msg.level or m.mapID ~= msg.mapID or m.questId ~= msg.questId
+      or m.kind ~= msg.kind
     m.level, m.mapID, m.questId, m.kind, m.seq = msg.level, msg.mapID, msg.questId, msg.kind, msg.seq
-    return true
+    return changed
+  end
+  if seqStale(m.seq or m.questSeq, msg.seq) or seqStale(m.questSeq, msg.seq) then
+    return false
   end
   -- Q: collect the parts of one seq; a new seq or a new total starts over.
   local p = m.pending
@@ -416,10 +453,22 @@ function Party.receive(prefix, text, channel, sender, now, roster, myRealm)
       quests[list[j].id] = { done = list[j].done, need = list[j].need }
     end
   end
+  local changed = false
+  for id, q in pairs(quests) do
+    local old = m.quests[id]
+    if not old or old.done ~= q.done or old.need ~= q.need then
+      changed = true
+    end
+  end
+  for id in pairs(m.quests) do
+    if not quests[id] then
+      changed = true
+    end
+  end
   m.quests = quests
   m.questSeq = p.seq
   m.pending = nil
-  return true
+  return changed
 end
 
 -- Drops members silent for EXPIRE_SECONDS and members no longer in the
@@ -572,6 +621,9 @@ Party.status = {
   seq = 0,
   sent = 0,
   lastBurst = nil,
+  lastAttempt = nil,
+  helloed = {},
+  lastKind = nil,
   lastHello = nil,
   lastSig = nil,
   replyDue = false,
@@ -605,7 +657,8 @@ function Party.classifySend(callOk, result, enum)
     return "ok"
   end
   if result == false then
-    return "failed"
+    -- Older clients return false when throttled.
+    return "transient"
   end
   if type(result) == "number" then
     if enum then
@@ -626,6 +679,13 @@ local function say(text)
   if ns.print then
     ns.print(text)
   end
+end
+
+-- A new group, or the setting toggled: try sending again and allow the
+-- unavailable notice once more.
+function Party.resetDisabled()
+  local st = Party.status
+  st.disabled, st.notified = false, false
 end
 
 -- Turns sending off for the session and says so once.
@@ -691,28 +751,33 @@ function Party.signature(state, quests)
   return table.concat(bits, ",")
 end
 
+-- True when the whole burst went out. Only then are lastSig, lastHello and
+-- lastBurst marked; a transient failure leaves them so the next tick retries
+-- (lastAttempt keeps the retry inside the 3 s throttle).
 function Party.burst(now, state, quests, withHello)
   local st = Party.status
   st.seq = (st.seq % Party.MAX_SEQ) + 1
-  st.lastBurst = now
-  st.lastSig = Party.signature(state, quests)
-  if withHello then
-    if not Party.send(Party.encodeHello(ns.version)) then
-      return
-    end
-    st.lastHello = now
+  st.lastAttempt = now
+  if withHello and not Party.send(Party.encodeHello(ns.version)) then
+    return false
   end
   state.seq = st.seq
   local s = Party.encodeState(state)
   if s and not Party.send(s) then
-    return
+    return false
   end
   local chunks = Party.encodeQuests(st.seq, quests)
   for i = 1, #chunks do
     if not Party.send(chunks[i]) then
-      return
+      return false
     end
   end
+  st.lastBurst = now
+  st.lastSig = Party.signature(state, quests)
+  if withHello then
+    st.lastHello = now
+  end
+  return true
 end
 
 -- 1 s ticker: expire members, then send when something changed (at most
@@ -726,7 +791,7 @@ function Party.tick()
       Party.reset()
       Party.refresh()
     end
-    st.lastBurst, st.lastSig, st.replyDue, st.helloDue = nil, nil, false, false
+    st.lastBurst, st.lastAttempt, st.lastSig, st.replyDue, st.helloDue = nil, nil, nil, false, false
     return
   end
   if Party.expire(now, Party.roster()) then
@@ -735,7 +800,8 @@ function Party.tick()
   if st.disabled or st.registered == false then
     return
   end
-  if st.lastBurst and now - st.lastBurst < Party.THROTTLE_SECONDS then
+  local recent = math.max(st.lastBurst or -math.huge, st.lastAttempt or -math.huge)
+  if now - recent < Party.THROTTLE_SECONDS then
     return
   end
   local state, quests = Party.ownPayload()
@@ -746,9 +812,8 @@ function Party.tick()
   local hello = first or st.helloDue or st.replyDue
   local due = hello or Party.signature(state, quests) ~= st.lastSig
     or now - st.lastBurst >= Party.HEARTBEAT_SECONDS
-  if due then
+  if due and Party.burst(now, state, quests, hello) then
     st.replyDue, st.helloDue = false, false
-    Party.burst(now, state, quests, hello)
   end
 end
 
@@ -776,7 +841,7 @@ function Party.onAddonMessage(prefix, text, channel, sender)
     return false
   end
   local now = Party.now()
-  local changed, action = Party.receive(prefix, text, channel, sender, now, Party.roster(), C.playerRealm())
+  local changed, action = Party.receive(prefix, text, channel, sender, now, Party.roster(), C.playerRealm(), (C.unitNameRealm("player")))
   if action == "hello" then
     local st = Party.status
     if not st.lastHello or now - st.lastHello >= Party.HELLO_REPLY_SECONDS then
@@ -792,22 +857,35 @@ end
 -- Roster changed: drop members who left, say hello when someone joined.
 function Party.onRoster()
   local st = Party.status
-  if Party.groupKind() ~= "party" then
+  local kind = Party.groupKind()
+  if kind ~= st.lastKind then
+    st.lastKind = kind
+    Party.resetDisabled()
+  end
+  if kind ~= "party" then
     if next(members) then
       Party.reset()
       Party.refresh()
     end
-    st.lastBurst, st.lastSig = nil, nil
+    st.lastBurst, st.lastAttempt, st.lastSig = nil, nil, nil
+    st.helloed = {}
     return
   end
   local roster = Party.roster()
-  local known = {}
-  for _, m in pairs(members) do
-    known[m.key] = true
-  end
+  -- One hello per new member (plus the heartbeat), not one per roster
+  -- update while a member without TrueLevel is present.
+  local now, seen = st.helloed, {}
   for i = 1, #roster do
-    if not known[memberKey(roster[i])] then
+    local key = memberKey(roster[i])
+    seen[key] = true
+    if not now[key] then
+      now[key] = true
       st.helloDue = true
+    end
+  end
+  for key in pairs(now) do
+    if not seen[key] then
+      now[key] = nil
     end
   end
   if Party.expire(Party.now(), roster) then

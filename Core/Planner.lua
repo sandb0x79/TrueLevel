@@ -1601,7 +1601,7 @@ function Planner.score(step, world, focusMapID, index, ctx)
   end
   s = s - yards * distW
   s = s - (index or 0) * 0.05
-  return s + Planner.partyBonus(step, world, mapID)
+  return s + Planner.partyBonus(step, world, mapID, ctx)
 end
 
 -- 0.16.0 party-aware routing (Core/Party.lua): a small score bonus for a
@@ -1610,16 +1610,31 @@ end
 -- sorts by first, is untouched, so the bonus reorders within a band and
 -- never pulls you to another zone (Planner.score already returns early off
 -- the focus zone). No turn-in is held for the party.
-function Planner.partyBonus(step, world, mapID)
+-- ctx.partyCache is one table per plan: the member list and each zone
+-- lookup are worked out once, not once per candidate.
+function Planner.partyBonus(step, world, mapID, ctx)
   local P = ns.Party
   if not P or not step or not step.quest or not questWorkKind(step.kind) or not P.routingOn() then
     return 0
   end
-  local list = P.members(P.now())
+  local cache = ctx and ctx.partyCache or {}
+  if not cache.list then
+    cache.list = P.members(P.now())
+    cache.zones = {}
+  end
+  local list = cache.list
   if #list == 0 then
     return 0
   end
-  return P.routeBonus(step.quest, Planner.zoneMapID(mapID), world, list, Planner.zoneMapID)
+  local function zoneOf(id)
+    local z = cache.zones[id]
+    if z == nil then
+      z = Planner.zoneMapID(id) or false
+      cache.zones[id] = z
+    end
+    return z or nil
+  end
+  return P.routeBonus(step.quest, zoneOf(mapID), world, list, zoneOf)
 end
 
 local function describePick(current, meta, ranked, world)
@@ -1702,20 +1717,18 @@ function Planner.zoneMapID(mapID)
   if names and names[mapID] then
     return mapID
   end
-  if C_Map and C_Map.GetMapInfo then
-    local guard = 0
-    local id = mapID
-    while id and guard < 8 do
-      guard = guard + 1
-      if names and names[id] then
-        return id
-      end
-      local info = C_Map.GetMapInfo(id)
-      if not info or not info.parentMapID or info.parentMapID == id then
-        break
-      end
-      id = info.parentMapID
+  local guard = 0
+  local id = mapID
+  while id and guard < 8 do
+    guard = guard + 1
+    if names and names[id] then
+      return id
     end
+    local parent = ns.Compat.mapParentID(id)
+    if not parent or parent == id then
+      break
+    end
+    id = parent
   end
   return mapID
 end
@@ -2705,11 +2718,13 @@ function Planner.plan(guide, world, progress, reasons)
   local hubBusy = Planner.hubHasWork(ranked, from)
   local legBusy = hubBusy or Planner.legHasWork(ranked, from)
   local headingWhere
+  local partyCache = {}
   local function decorate(fromPos)
     for i = 1, #ranked do
       local e = ranked[i]
       local live = Planner.matchesLiveNpc(e.step, world)
       local ctx = {
+        partyCache = partyCache,
         from = fromPos,
         hubBusy = legBusy,
         clusterSize = e.clusterSize,
