@@ -27,6 +27,7 @@ local files = {
   "Core/Progress.lua",
   "Core/Snapshot.lua",
   "Core/Engine.lua",
+  "Core/Planner.lua",
   "Guides/Format.lua",
   "Guides/Registry.lua",
   "Guides/Alliance_Human_1_10.lua",

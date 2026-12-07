@@ -3,6 +3,7 @@ local Arrow = {}
 ns.Arrow = Arrow
 
 local INTERVAL = 0.08
+local TEXTURE = "Interface\\AddOns\\TrueLevel\\Textures\\Arrow"
 
 local function size()
   return ns.Display.clampArrowSize(ns.Settings.get("arrowSize"))
@@ -14,9 +15,6 @@ function Arrow:applySize()
   end
   local s = size()
   self.frame:SetSize(s, s + 22)
-  if self.glow then
-    self.glow:SetSize(s + 8, s + 8)
-  end
   if self.tex then
     self.tex:SetSize(s, s)
   end
@@ -44,19 +42,18 @@ function Arrow:create()
     self:StopMovingOrSizing()
   end)
 
-  local glow = f:CreateTexture(nil, "BACKGROUND")
-  glow:SetPoint("TOP", 0, 2)
-  glow:SetSize(s + 8, s + 8)
-  glow:SetTexture("Interface\\Buttons\\WHITE8X8")
-  glow:SetVertexColor(0, 0, 0, 0.45)
-  self.glow = glow
-
+  -- Shipped TGA (gold chevron, 64x64, 32-bit alpha). v0.3.0 drew
+  -- Interface\Buttons\WHITE8X8 behind Rotating-MinimapArrow; on Forever
+  -- that glow is an opaque black square and the minimap arrow atlas is
+  -- missing or unclipped, which is the square labeled with the zone name.
   local tex = f:CreateTexture(nil, "ARTWORK")
   tex:SetPoint("TOP", 0, 0)
   tex:SetSize(s, s)
-  -- Gold rotating minimap arrow; visible against terrain. No custom art pack.
-  tex:SetTexture("Interface\\Minimap\\Rotating-MinimapArrow")
+  tex:SetTexture(TEXTURE)
+  tex:SetTexCoord(0, 1, 0, 1)
   tex:SetBlendMode("BLEND")
+  tex:SetVertexColor(1, 1, 1, 1)
+  tex:SetAlpha(1)
   self.tex = tex
 
   local dist = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -145,6 +142,7 @@ function Arrow:tick()
   local tx, ty = ns.Util.toPercent(step.where.x, step.where.y)
   if step.where.mapID and mapID and step.where.mapID ~= mapID then
     -- Off-map: keep the arrow fully visible and name the destination.
+    -- No backdrop square — only the chevron plus the zone label.
     self.tex:SetAlpha(1)
     self.tex:SetRotation(0)
     local label = step.where.map or ns.L["OTHER_ZONE"] or "other zone"

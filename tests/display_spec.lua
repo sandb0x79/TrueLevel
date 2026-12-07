@@ -61,6 +61,21 @@ H.describe("display helpers", function()
   H.it("does not shout OPTIONAL in the kind label", function()
     H.eq(ns.Display.kindLabel({ kind = "complete", optional = true }), "Complete")
   end)
+
+  H.it("lists nearby pickups as a first-class hint", function()
+    local hint = ns.Display.pickupHint({
+      { title = "The Black Shield" },
+      { title = "Soothing Spices" },
+    })
+    H.eq(hint, "Pick up: The Black Shield · Soothing Spices")
+  end)
+
+  H.it("greys distant log leftovers as out of the way", function()
+    local hint = ns.Display.awayHint({
+      { title = "Stromgarde Badges", where = { map = "Arathi Highlands" } },
+    })
+    H.eq(hint, "Out of the way: Stromgarde Badges (Arathi Highlands)")
+  end)
 end)
 
 H.describe("settings defaults", function()

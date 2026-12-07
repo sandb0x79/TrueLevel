@@ -56,10 +56,13 @@
   Mid-route join (level 34 dropping in with a partial log)
   --------------------------------------------------------
     The engine does not rewind to grey quests or earlier brackets the player
-    never picked up. A quest still in the log always wins. A later guide
-    quest already in the log is treated as "already moved on" for earlier
-    accept/complete/turnin steps (completed later quests do not skip earlier
-    unfinished ones — that is still out-of-order protection).
+    never picked up. A quest still in the log always wins for skip/grey
+    logic. The *displayed* current step is not "first unsatisfied on the
+    list": when mapID is known, Planner.lua scores unsatisfied steps with
+    the current zone first (pickups you qualify for, then completes/turn-ins
+    you already have here). Earlier-zone leftovers in the log are tagged
+    away. The curated step order is the zone backbone, not a GPS that
+    yanks you back to Arathi while you stand in Theramore.
 
   Guide selection
   ---------------

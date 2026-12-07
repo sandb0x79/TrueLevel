@@ -169,6 +169,22 @@ function UI:create()
   nextLine:SetTextColor(0.62, 0.60, 0.55)
   self.nextLine = nextLine
 
+  local pickupLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  pickupLine:SetPoint("TOPLEFT", nextLine, "BOTTOMLEFT", 0, -3)
+  pickupLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+  pickupLine:SetJustifyH("LEFT")
+  pickupLine:SetWordWrap(true)
+  pickupLine:SetTextColor(0.85, 0.78, 0.45)
+  self.pickupLine = pickupLine
+
+  local awayLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  awayLine:SetPoint("TOPLEFT", pickupLine, "BOTTOMLEFT", 0, -2)
+  awayLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+  awayLine:SetJustifyH("LEFT")
+  awayLine:SetWordWrap(false)
+  awayLine:SetTextColor(0.55, 0.55, 0.52)
+  self.awayLine = awayLine
+
   local barBg = f:CreateTexture(nil, "ARTWORK")
   barBg:SetTexture("Interface\\Buttons\\WHITE8X8")
   barBg:SetVertexColor(0.05, 0.05, 0.05, 0.7)
@@ -211,7 +227,7 @@ function UI:create()
   end)
   opt:SetPoint("LEFT", sync, "RIGHT", 4, 0)
 
-  local arrowBtn = texButton(f, 20, "Interface\\Minimap\\Rotating-MinimapArrow", "Interface\\Minimap\\Rotating-MinimapArrow", ns.L["ARROW"] or "Toggle waypoint arrow", function()
+  local arrowBtn = texButton(f, 20, "Interface\\AddOns\\TrueLevel\\Textures\\Arrow", "Interface\\AddOns\\TrueLevel\\Textures\\Arrow", ns.L["ARROW"] or "Toggle waypoint arrow", function()
     local on = not ns.Settings.get("showArrow")
     ns.Settings.set("showArrow", on)
     ns.print(on and "Arrow on." or "Arrow off.")
@@ -260,6 +276,8 @@ function UI:create()
     { fs = body, base = 13 },
     { fs = objectives, base = 13 },
     { fs = nextLine, base = 11 },
+    { fs = pickupLine, base = 11 },
+    { fs = awayLine, base = 11 },
   }
   self:createMenu()
   self:applyBackdrop()
@@ -321,6 +339,12 @@ function UI:reflow()
   end
   if self.objectives then
     self.objectives:SetWidth(wrap)
+  end
+  if self.pickupLine then
+    self.pickupLine:SetWidth(wrap)
+  end
+  if self.awayLine then
+    self.awayLine:SetWidth(wrap)
   end
   self:fitHeight()
 end
@@ -486,7 +510,9 @@ function UI:fitHeight()
   h = h + stringHeight(self.where) + 6
   h = h + stringHeight(self.body) + 4
   h = h + stringHeight(self.objectives) + 6
-  h = h + stringHeight(self.nextLine) + 10
+  h = h + stringHeight(self.nextLine) + 4
+  h = h + stringHeight(self.pickupLine) + 2
+  h = h + stringHeight(self.awayLine) + 10
   h = h + 24 + 10
   local _, savedH = ns.Progress.getFrameSize()
   if savedH and savedH > h then
@@ -516,6 +542,12 @@ function UI:showEmpty(msg)
   self.body:SetText(msg or ns.L["NO_GUIDE"] or "No guide loaded.")
   self.objectives:SetText("")
   self.nextLine:SetText("")
+  if self.pickupLine then
+    self.pickupLine:SetText("")
+  end
+  if self.awayLine then
+    self.awayLine:SetText("")
+  end
   self.bar:SetValue(0)
   self:reflow()
 end
@@ -533,6 +565,12 @@ function UI:render(guide, result, world)
     self.body:SetText(ns.L["GUIDE_DONE"] or "This guide is complete.")
     self.objectives:SetText("")
     self.nextLine:SetText("")
+    if self.pickupLine then
+      self.pickupLine:SetText("")
+    end
+    if self.awayLine then
+      self.awayLine:SetText("")
+    end
     self.bar:SetValue(1)
     self:reflow()
     return
@@ -582,6 +620,13 @@ function UI:render(guide, result, world)
     self.nextLine:SetText(ns.Display.nextHint(result.next))
   else
     self.nextLine:SetText("")
+  end
+
+  if self.pickupLine then
+    self.pickupLine:SetText(ns.Display.pickupHint(result.pickups, 3) or "")
+  end
+  if self.awayLine then
+    self.awayLine:SetText(ns.Display.awayHint(result.away) or "")
   end
 
   local frac = ns.Display.progressFraction(result.doneCount, result.totalCount)

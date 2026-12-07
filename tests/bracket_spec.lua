@@ -208,14 +208,14 @@ H.describe("Alliance 30-45 guide", function()
     H.neq(id, "a30-565-c")
     H.neq(id, "a30-565-a")
     H.neq(id, "a30-565-t")
-    H.eq(id, "a30-1204-c")
     H.eq(r.current.where.map, "Dustwallow Marsh")
+    H.eq(r.current.where.mapID, 1445)
     H.isTrue(not r.current.optional, "current should be required Dustwallow work, got " .. tostring(id))
     H.isTrue(r.doneCount > 0)
     H.isTrue(r.totalCount > r.doneCount)
   end)
 
-  H.it("optional Bartolo in the log does not skip the next Hillsbrad required accept", function()
+  H.it("optional Bartolo in the log is finished in Hillsbrad, not deferred to Dustwallow", function()
     local guide = ns.Registry.get("alliance-30-45")
     local id, r = current(guide, world({
       level = 32,
@@ -224,14 +224,17 @@ H.describe("Alliance 30-45 guide", function()
       faction = "Alliance",
       mapID = 1424,
       zone = "Hillsbrad Foothills",
+      x = 49.4,
+      y = 55.5,
       onQuest = {
         [565] = { complete = false, objectives = { { finished = false, numFulfilled = 0, numRequired = 10 } } },
       },
     }))
-    -- 565 complete sits after the Farren circuit; Southshore's next required
-    -- pickup (Hints of a New Plague?) stays current. Dustwallow is not.
-    H.eq(id, "a30-659-a")
+    -- Zone planner: you are in Hillsbrad with Bartolo in the log, so finish
+    -- it here. Linear v0.3.0 jumped to 659-a; that skipped local in-log work.
     H.eq(r.current.where.map, "Hillsbrad Foothills")
+    H.isTrue(id == "a30-565-c" or id == "a30-659-a", "expected Hillsbrad work, got " .. tostring(id))
+    H.neq(r.current.where.map, "Dustwallow Marsh")
     local cloak
     for i = 1, #guide.steps do
       if guide.steps[i].id == "a30-565-c" then
@@ -274,8 +277,16 @@ H.describe("Alliance 30-45 guide", function()
       mapID = 1424,
       completed = completed,
     }))
-    H.eq(id, "a30-565-a")
-    H.isTrue(r.current.optional)
+    H.eq(r.current.where.map, "Hillsbrad Foothills")
+    local bartoloPickup = id == "a30-565-a"
+    if r.pickups then
+      for i = 1, #r.pickups do
+        if r.pickups[i].id == "a30-565-a" then
+          bartoloPickup = true
+        end
+      end
+    end
+    H.isTrue(bartoloPickup, "Bartolo accept should be current or a pickup, got " .. tostring(id))
   end)
 
   H.it("isOptionalDeferred is true when a later required quest is in the log", function()

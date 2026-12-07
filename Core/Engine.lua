@@ -9,6 +9,11 @@
   event rebuilds a snapshot and walks the guide from the top. That is why
   a missed event, a reload, an out-of-order turn-in, or a shared quest
   cannot silently desync the guide.
+
+  When the snapshot has a mapID, Planner.lua then picks the displayed
+  current/next step from the unsatisfied set: current zone first, in-log
+  work here, then pickups, with the curated route as the zone-order
+  backbone. Distant log leftovers are tagged away instead of current.
 ]]
 
 local ns = TrueLevel
@@ -398,6 +403,16 @@ function Engine.resolve(guide, world, progress)
     end
   end
 
+  local planned
+  if world.mapID and ns.Planner then
+    planned = ns.Planner.plan(guide, world, progress, reasons)
+    if planned and planned.current then
+      current = planned.current
+      currentIndex = planned.index
+      nextStep = planned.next
+    end
+  end
+
   local computedId = current and current.id or nil
   local inconsistent = false
   if progress.lastStepId and progress.lastStepId ~= computedId then
@@ -436,6 +451,10 @@ function Engine.resolve(guide, world, progress)
     reasons = reasons,
     doneCount = doneCount,
     totalCount = totalCount,
+    pickups = planned and planned.pickups or nil,
+    away = planned and planned.away or nil,
+    focusMapID = planned and planned.focusMapID or nil,
+    planMode = planned and planned.mode or "linear",
   }
 end
 

@@ -127,6 +127,37 @@ function Display.nextHint(step)
   return prefix .. ": " .. Display.kindLabel(step) .. "  " .. ns.Util.stepTitle(step)
 end
 
+function Display.pickupHint(pickups, maxN)
+  if not pickups or #pickups == 0 then
+    return ""
+  end
+  maxN = maxN or 3
+  local L = ns.L or {}
+  local names = {}
+  local n = #pickups
+  if n > maxN then
+    n = maxN
+  end
+  for i = 1, n do
+    names[#names + 1] = ns.Util.stepTitle(pickups[i])
+  end
+  return (L["PICK_UP"] or "Pick up") .. ": " .. table.concat(names, " · ")
+end
+
+function Display.awayHint(away)
+  if not away or #away == 0 then
+    return ""
+  end
+  local L = ns.L or {}
+  local s = away[1]
+  local title = ns.Util.stepTitle(s)
+  local map = s.where and s.where.map
+  if map and map ~= "" then
+    return (L["OUT_OF_WAY"] or "Out of the way") .. ": " .. title .. " (" .. map .. ")"
+  end
+  return (L["OUT_OF_WAY"] or "Out of the way") .. ": " .. title
+end
+
 local FRAME_MIN_W, FRAME_MAX_W = 240, 520
 local FRAME_MIN_H, FRAME_MAX_H = 96, 420
 
