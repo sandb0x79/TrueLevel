@@ -103,7 +103,7 @@ local QUAE = loc(ARATHI, "Arathi Highlands", 60.2, 53.8, "Quae")
 local FALDIR = loc(ARATHI, "Arathi Highlands", 31.8, 82.7, "Lolo the Lookout")
 local NIJEL = loc(DESO, "Desolace", 66.2, 9.6, "Innkeeper Lyshaerya")
 local KRELDIG = loc(DESO, "Desolace", 66.2, 9.6, "Kreldig Ungor")
-local VAHLAR = loc(DESO, "Desolace", 66.4, 11.8, "Vahlarriel Sunstrider")
+local VAHLAR = loc(DESO, "Desolace", 66.4, 11.8, "Vahlarriel Demonslayer")
 local PENTIGAST = loc(DESO, "Desolace", 66.7, 10.9, "Captain Pentigast")
 local MELKINS = loc(DESO, "Desolace", 66.7, 10.9, "Corporal Melkins")
 local SMEED = loc(DESO, "Desolace", 60.9, 61.9, "Smeed Scrabblescrew")
@@ -638,7 +638,7 @@ ns.Registry.register({
     S("a30-1458-a", "accept", 1458, "Reagents for Reclaimers Inc.",
       "Accept the satyr reagent run from Kreldig if it is open.", KRELDIG, Vq(31, { optional = true })),
     S("a30-1437-a", "accept", 1437, "Vahlarriel's Search",
-      "Accept Vahlarriel's Search from Vahlarriel Sunstrider.", VAHLAR, Vq(30)),
+      "Accept Vahlarriel's Search from Vahlarriel Demonslayer.", VAHLAR, Vq(30)),
     S("a30-1387-a", "accept", 1387, "Centaur Bounty",
       "Accept Centaur Bounty from Corporal Melkins.", MELKINS, Vq(30)),
     S("a30-1382-a", "accept", 1382, "Strange Alliance",

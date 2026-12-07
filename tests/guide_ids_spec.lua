@@ -18,6 +18,8 @@ local GIVER_ALLOW = {
   ["a30-1220-a"] = true,
 }
 
+local REQ_ALLOW = {}
+
 local function normTitle(s)
   s = tostring(s or ""):lower()
   s = s:gsub("%b()", "") -- "(Young)" style suffixes
@@ -51,6 +53,32 @@ local function check(guides)
             problems[#problems + 1] = string.format("%s: title '%s' vs DB '%s' (quest %d)",
               tag, st.title, row[1], st.quest)
           end
+          -- requiresQuest may be a subset of the DB prerequisites (fields 14 and 15).
+          if type(st.requiresQuest) == "table" and not REQ_ALLOW[st.id] then
+            -- Walk the prerequisite chain: a guide may name an earlier quest of the
+            -- chain whose skip makes this step pointless (210 -> 627 -> 622).
+            local pre = {}
+            local function walk(qid)
+              local r = ns._QD.Q[qid]
+              if not r then return end
+              for _, f in ipairs({ 14, 15 }) do
+                if type(r[f]) == "table" then
+                  for _, pq in ipairs(r[f]) do
+                    if not pre[pq] then pre[pq] = true; walk(pq) end
+                  end
+                end
+              end
+            end
+            walk(st.quest)
+            if next(pre) then
+              for _, rq in ipairs(st.requiresQuest) do
+                if rq ~= st.quest and not pre[rq] then
+                  problems[#problems + 1] = string.format("%s: requiresQuest %s not a DB prerequisite of quest %d",
+                    tag, tostring(rq), st.quest)
+                end
+              end
+            end
+          end
           -- Only accept steps name a giver after "from" (other kinds say "from <mob>").
           local rest = st.kind == "accept" and st.text and st.text:match("[Ff]rom (.+)$")
           if rest and not GIVER_ALLOW[st.id] then
@@ -62,13 +90,26 @@ local function check(guides)
             -- Skip sources that are not a named NPC ("from the board", "from it").
             local named = rest:match('^"?%u') ~= nil
             rest = rest:gsub('^"', "")
-            local first = (rest:match("^[%w'%.%-]+") or ""):lower()
-            local firstBare = first:gsub("%.+$", "")
-            local giver = rest:match("^[^%.,;(]+") or rest
+            -- Tightened: the LAST word of the named NPC (or the full name) must
+            -- be a whole word of a DB name, so a shared first name or title
+            -- ("Sir", "Captain") cannot pass.
+            -- The named NPC is the run of capitalised words after "from", ending
+            -- at a lowercase word ("in", "at", "if"), a comma or a sentence period.
+            local PARTICLE = { the = true, of = true, de = true, von = true }
+            local words = {}
+            for w in rest:gmatch("%S+") do
+              local bare = w:gsub('"', ""):gsub("[,;%.]+$", "")
+              if not (w:match('^"?%u') or PARTICLE[w]) then break end
+              words[#words + 1] = bare
+              if w:find("[,;]$") or (w:find("%.$") and #bare > 2) then break end
+            end
+            local giver = table.concat(words, " ")
+            local full = giver:lower():gsub("%.", "")
+            local last = (full:match("([%w'%-]+)$") or "")
             local ok = false
             for _, nm in ipairs(names) do
-              local padded = " " .. nm .. " "
-              if padded:find(" " .. first .. " ", 1, true) or padded:find(" " .. firstBare .. " ", 1, true) then ok = true end
+              local padded = " " .. nm:gsub("%.", "") .. " "
+              if padded:find(" " .. full .. " ", 1, true) or padded:find(" " .. last .. " ", 1, true) then ok = true end
             end
             if named and not ok and #names > 0 then
               problems[#problems + 1] = string.format("%s: giver '%s' not in DB starters/enders {%s} (quest %d)",
