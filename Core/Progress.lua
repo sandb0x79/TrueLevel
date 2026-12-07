@@ -58,6 +58,8 @@ function Progress.defaultsAccount()
       overMobLevel = 2,
       -- 0.11.0
       autoSkipGrey = true,
+      -- 0.12.0 leveling timer line in the window footer
+      showTimer = true,
     },
     -- 0.10.1: lowest UnitLevel seen per objective npc id (bounded).
     mobLevels = {},
@@ -77,6 +79,9 @@ function Progress.defaultsChar()
     -- 0.8.0: flight nodes this character can fly to (Travel.key -> true).
     -- The learned bind (db.bind) has no default; old saves load without it.
     knownTaxi = {},
+    -- 0.12.0 leveling timer (Core/Timer.lua): seconds per level, ding
+    -- timestamps, partial marks, and the level clock that is running.
+    timer = { levels = {}, dings = {}, partial = {} },
   }
 end
 

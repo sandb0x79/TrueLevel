@@ -125,6 +125,37 @@ end
 -- Core/Crowd.lua samples from this view every 2 s.
 Events.liveWorld = liveWorld
 
+-- 0.12.0 leveling timer. Reads the clock, level, XP and AFK flag through
+-- Compat and hands them to the pure Core/Timer.lua. `levelHint` is the
+-- PLAYER_LEVEL_UP argument, which can be ahead of UnitLevel.
+function Events.timerPoll(levelHint)
+  local T, C = ns.Timer, ns.Compat
+  local charDB = ns.charDB or TrueLevelCharDB
+  if not T or not C or not charDB then
+    return
+  end
+  ns.timerSession = ns.timerSession or T.newSession()
+  local level = C.playerLevelOrNil()
+  if type(levelHint) == "number" and (not level or levelHint > level) then
+    level = levelHint
+  end
+  local xp, max = C.playerXP()
+  T.update(ns.timerSession, T.db(charDB), {
+    now = C.time(),
+    epoch = C.epoch(),
+    afk = C.unitIsAFK("player"),
+    level = level,
+    xp = xp,
+    max = max,
+  })
+  if ns.UI and ns.UI.syncTimer then
+    ns.UI:syncTimer()
+  end
+end
+
+-- The footer line refreshes on this beat between XP events.
+Events.TIMER_SECONDS = 10
+
 local handlers = {}
 Events.handlers = handlers
 
@@ -144,6 +175,12 @@ handlers.PLAYER_LOGIN = function()
   end
   if ns.Crowd then
     ns.Crowd.start()
+  end
+  Events.timerPoll()
+  if not Events.timerTicker then
+    Events.timerTicker = ns.Compat.newTicker(Events.TIMER_SECONDS, function()
+      Events.timerPoll()
+    end)
   end
   -- Other addons finish loading after PLAYER_LOGIN; one line, once.
   if ns.Coexist then
@@ -258,6 +295,7 @@ handlers.QUEST_COMPLETE = function()
 end
 handlers.QUEST_AUTOCOMPLETE = questEvent("autocomplete")
 handlers.PLAYER_LEVEL_UP = function(level)
+  Events.timerPoll(not ns.Compat.isSecret(level) and tonumber(level) or nil)
   if ns.Trainer then
     local world = ns.lastWorld
     local text = ns.Trainer.levelUpText(world, tonumber(level) or (world and world.level))
@@ -266,6 +304,23 @@ handlers.PLAYER_LEVEL_UP = function(level)
     end
   end
   return questEvent("level")()
+end
+-- 0.12.0 leveling timer. XP changes only feed the timer; they never
+-- re-plan (quest and level events already do that).
+handlers.PLAYER_XP_UPDATE = function(unit)
+  if unit == nil or ns.Compat.safeString(unit) == "player" then
+    Events.timerPoll()
+  end
+end
+-- AFK on or off: close the interval under the old state right away.
+handlers.PLAYER_FLAGS_CHANGED = function(unit)
+  if unit == nil or ns.Compat.safeString(unit) == "player" then
+    Events.timerPoll()
+  end
+end
+-- Last tick before SavedVariables are written.
+handlers.PLAYER_LOGOUT = function()
+  Events.timerPoll()
 end
 local function onTrainer()
   if ns.Trainer then

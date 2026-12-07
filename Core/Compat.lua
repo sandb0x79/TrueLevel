@@ -293,6 +293,58 @@ function Compat.time()
   return nil
 end
 
+-- 0.12.0 leveling timer reads. Each returns nil for "no signal" (missing
+-- API, secret or non-number value), never an error.
+
+-- Wall-clock seconds (the time() global) for ding timestamps, or nil.
+function Compat.epoch()
+  if type(time) == "function" then
+    local ok, t = pcall(time)
+    if ok and type(t) == "number" and not Compat.isSecret(t) then
+      return t
+    end
+  end
+  return nil
+end
+
+-- The player's level as a plain number, or nil. Unlike playerLevel()
+-- this never guesses 1, so the timer cannot start a wrong level clock.
+function Compat.playerLevelOrNil()
+  if type(UnitLevel) ~= "function" then
+    return nil
+  end
+  local ok, v = pcall(UnitLevel, "player")
+  if not ok or Compat.isSecret(v) or type(v) ~= "number" or v < 1 then
+    return nil
+  end
+  return v
+end
+
+-- Current XP and XP needed for the level, or nil, nil.
+function Compat.playerXP()
+  if type(UnitXP) ~= "function" or type(UnitXPMax) ~= "function" then
+    return nil, nil
+  end
+  local ok1, xp = pcall(UnitXP, "player")
+  local ok2, max = pcall(UnitXPMax, "player")
+  if not ok1 or not ok2 or Compat.isSecret(xp) or Compat.isSecret(max) then
+    return nil, nil
+  end
+  if type(xp) ~= "number" or type(max) ~= "number" or max <= 0 then
+    return nil, nil
+  end
+  return xp, max
+end
+
+-- True / false while UnitIsAFK answers; nil when it is missing or secret.
+function Compat.unitIsAFK(unit)
+  return unitFlag(UnitIsAFK, unit or "player")
+end
+
+function Compat.hasAFKCheck()
+  return type(UnitIsAFK) == "function"
+end
+
 -- A repeating timer (C_Timer.NewTicker). Returns the handle, or nil when
 -- the client has no ticker; never an OnUpdate.
 function Compat.newTicker(seconds, fn)
@@ -1029,6 +1081,11 @@ Compat.API_CHECK = {
   { "UnitInParty", function() return UnitInParty end },
   { "UnitInRaid", function() return UnitInRaid end },
   { "UnitIsTapDenied", function() return UnitIsTapDenied end },
+  -- 0.12.0 leveling timer
+  { "UnitXP", function() return UnitXP end },
+  { "UnitXPMax", function() return UnitXPMax end },
+  { "UnitIsAFK", function() return UnitIsAFK end },
+  { "time", function() return time end },
   { "issecretvalue", function() return issecretvalue end },
 }
 

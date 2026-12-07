@@ -48,6 +48,8 @@ local function apply(key, value)
     else
       ns.UI.frame:Show()
     end
+  elseif key == "showTimer" and ns.UI and ns.UI.syncTimer then
+    ns.UI:syncTimer()
   elseif key == "locked" and ns.UI then
     ns.UI:applyLock()
   end
@@ -258,6 +260,7 @@ function SettingsUI:create()
   widgets[#widgets + 1] = checkbox(panel, "Trainer reminders (new spells, riding at 40)", "trainerReminders", -882)
   widgets[#widgets + 1] = checkbox(panel, "Crowded objective: switch to the alternate for 10 min", "crowdAutoSwitch", -908)
   widgets[#widgets + 1] = checkbox(panel, "Auto-skip grey quests (grey quests in your log are named once)", "autoSkipGrey", -934)
+  widgets[#widgets + 1] = checkbox(panel, "Show leveling timer (time on level, XP/h, next level)", "showTimer", -960)
 
   widgets[#widgets + 1] = cycle(panel, "Efficiency", "efficiencyMode", -440, EFFICIENCY_MODES, ns.Display.efficiencyModeLabel)
   widgets[#widgets + 1] = slider(panel, "Max quest level above you", "overLevel", -468, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)
@@ -289,7 +292,7 @@ function SettingsUI:create()
 
   -- Other addons: built on first show, because addons that load after
   -- TrueLevel are not known when this panel is created.
-  local otherY = -972
+  local otherY = -998
   local function buildOther()
     if panel._otherBuilt or not ns.Coexist then
       return

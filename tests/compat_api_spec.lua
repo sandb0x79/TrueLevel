@@ -255,6 +255,8 @@ local GUARDED = {
   "UnitExists", "UnitIsPlayer", "UnitIsUnit", "UnitIsTapDenied", "UnitInParty", "UnitInRaid",
   -- 0.10.1 mob levels and click-to-map
   "UnitLevel", "OpenWorldMap", "GetQuestLink", "ChatEdit_InsertLink",
+  -- 0.12.0 leveling timer
+  "UnitXP", "UnitXPMax", "UnitIsAFK",
 }
 
 local function stripComments(src)

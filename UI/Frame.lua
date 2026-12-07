@@ -353,6 +353,15 @@ function UI:create()
   tooltip(skippedHit, "Skipped", "Click: list skips and unskip one")
   self.skippedHit = skippedHit
 
+  -- 0.12.0 leveling timer footer: "Lv 34: 41m  |  12.3k XP/h  |  next in 52m".
+  local timerLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  timerLine:SetPoint("TOPLEFT", skippedLine, "BOTTOMLEFT", 0, -2)
+  timerLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+  timerLine:SetJustifyH("LEFT")
+  timerLine:SetWordWrap(false)
+  timerLine:SetTextColor(0.55, 0.72, 0.55)
+  self.timerLine = timerLine
+
   -- 0.11.0 Undo: shown for 10 s after a skip (App.UNDO_SECONDS).
   local undo = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
   undo:SetSize(46, 18)
@@ -450,6 +459,7 @@ function UI:create()
     { fs = pickupLine, base = 11 },
     { fs = laterLine, base = 11 },
     { fs = awayLine, base = 11 },
+    { fs = timerLine, base = 11 },
   }
   self:createMenu()
   self:applyBackdrop()
@@ -641,6 +651,28 @@ function UI:syncUndo()
 end
 
 -- 0.11.0 list of skips (Engine.skipList); clicking a row unskips it.
+-- 0.12.0 leveling timer footer (Options: "Show leveling timer"). Called on
+-- render and on the timer beat; reflows only when the line appears or
+-- disappears, unless the caller reflows anyway.
+function UI:syncTimer(noReflow)
+  local line = self.timerLine
+  if not line then
+    return
+  end
+  local text = ""
+  if ns.Settings.get("showTimer") and ns.Timer and ns.timerSession then
+    local charDB = ns.charDB or TrueLevelCharDB
+    if charDB then
+      text = ns.Timer.footerLine(ns.timerSession, ns.Timer.db(charDB)) or ""
+    end
+  end
+  local had = (line:GetText() or "") ~= ""
+  line:SetText(text)
+  if not noReflow and had ~= (text ~= "") then
+    self:fitHeight()
+  end
+end
+
 function UI:toggleSkipList()
   local m = self.skipMenu
   if m and m:IsShown() then
@@ -797,7 +829,8 @@ function UI:fitHeight()
   h = h + stringHeight(self.laterLine) + 2
   h = h + stringHeight(self.awayLine) + 2
   h = h + stringHeight(self.trainLine) + 2
-  h = h + stringHeight(self.skippedLine) + 8
+  h = h + stringHeight(self.skippedLine) + 2
+  h = h + stringHeight(self.timerLine) + 6
   h = h + 24 + 10
   local _, savedH = ns.Progress.getFrameSize()
   if savedH and savedH > h then
@@ -954,6 +987,7 @@ function UI:render(guide, result, world)
     self.skippedLine:SetText(ns.Display.skippedLine(progress, guide) or "")
   end
   self:syncUndo()
+  self:syncTimer(true)
 
   local frac = ns.Display.progressFraction(result.doneCount, result.totalCount)
   self.bar:SetValue(frac)

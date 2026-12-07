@@ -49,6 +49,7 @@ dofile(root .. "/tests/clarity_spec.lua")
 dofile(root .. "/tests/skip_undo_spec.lua")
 dofile(root .. "/tests/flight_spec.lua")
 dofile(root .. "/tests/standalone_spec.lua")
+dofile(root .. "/tests/timer_spec.lua")
 dofile(root .. "/tests/package_spec.lua")
 
 harness.summary()

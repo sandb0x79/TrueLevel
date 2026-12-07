@@ -27,6 +27,7 @@ local function printHelp()
   ns.print("  /tl reset        clear skip/done overrides for this character")
   ns.print("  /tl debug        toggle debug prints")
   ns.print("  /tl arrowdebug   print arrow facing/bearing/world positions")
+  ns.print("  /tl timer        time per level and session XP/h (reset clears the session)")
   ns.print("  /tl apicheck     which Mainline and classic APIs exist on this client")
   ns.print("  /tl addons       other loaded addons that overlap TrueLevel (off <feature>, on <feature>, mute)")
   ns.print("  /tl why          print the top 5 planner candidates (distance, score, flags)")
@@ -222,6 +223,28 @@ SlashCmdList["TRUELEVEL"] = function(msg)
   elseif cmd == "crowd" then
     local result = ns.App and ns.App:resolve("crowd") or ns.lastResult
     local lines = ns.Crowd.report(result, ns.Events and ns.Events.liveWorld and ns.Events.liveWorld() or ns.lastWorld)
+    for i = 1, #lines do
+      ns.print(lines[i])
+    end
+  elseif cmd == "timer" then
+    -- 0.12.0 leveling timer: per-level table and session stats.
+    if ns.Events and ns.Events.timerPoll then
+      ns.Events.timerPoll()
+    end
+    ns.timerSession = ns.timerSession or ns.Timer.newSession()
+    local verb = string.lower(ns.Util.trim(rest or ""))
+    if verb == "reset" then
+      ns.Timer.resetSession(ns.timerSession)
+      if ns.UI and ns.UI.syncTimer then
+        ns.UI:syncTimer()
+      end
+      ns.print("Session XP and rate cleared. Time per level is kept.")
+      return
+    elseif verb ~= "" then
+      ns.print("Usage: /tl timer [reset]")
+      return
+    end
+    local lines = ns.Timer.report(ns.timerSession, ns.Timer.db(ns.charDB or TrueLevelCharDB), ns.Compat.hasAFKCheck())
     for i = 1, #lines do
       ns.print(lines[i])
     end
