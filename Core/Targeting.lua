@@ -54,21 +54,65 @@ function Targeting.isKillLootStep(step)
   return QD and QD.isKillLootObjective and QD.isKillLootObjective(step.quest) and true or false
 end
 
--- { {name=, level=, npc=}, ... } for every objective creature of a quest
--- that has a name in the DB. level is nil when unknown.
-function Targeting.candidatesForQuest(questId)
+-- Which creature groups still matter, from the live quest log:
+-- { kill = bool, drop = bool }, or nil when the log is unknown (keep all).
+-- An objective with no type counts for both groups. Same finished /
+-- count rule as Engine.objectivesOpen.
+function Targeting.openWant(world, questId)
+  local q = world and world.onQuest and questId and world.onQuest[questId]
+  if not q then
+    return nil
+  end
+  if q.complete then
+    return { kill = false, drop = false }
+  end
+  local objs = q.objectives
+  if type(objs) ~= "table" or #objs == 0 then
+    return nil
+  end
+  local want = { kill = false, drop = false }
+  for i = 1, #objs do
+    local o = objs[i]
+    local open = not o.finished
+    if not open and o.numRequired and o.numFulfilled and o.numFulfilled < o.numRequired then
+      open = true
+    end
+    if open then
+      if o.type == "monster" then
+        want.kill = true
+      elseif o.type == "item" then
+        want.drop = true
+      else
+        want.kill, want.drop = true, true
+      end
+    end
+  end
+  return want
+end
+
+-- { {name=, level=, npc=, far=}, ... } for every creature of a quest's
+-- still-open objectives that has a name in the DB. level is nil when
+-- unknown; far is true when the creature has no spawn on world.mapID (or
+-- in the quest's area circles). world is optional: without it nothing is
+-- filtered and nothing is far.
+function Targeting.candidatesForQuest(questId, world)
   local QD = ns.QuestDB
   local N = ns._QD and ns._QD.N
   local out = {}
   if not questId or not QD or not QD.objectiveCreatures or not N then
     return out
   end
-  local ids = QD.objectiveCreatures(questId)
+  local ids = QD.objectiveCreatures(questId, Targeting.openWant(world, questId))
+  local here = world and world.mapID
   for i = 1, #ids do
     local row = N[ids[i]]
     local name = row and row[1]
     if type(name) == "string" and name ~= "" then
-      out[#out + 1] = { name = name, level = QD.mobLevel and QD.mobLevel(ids[i]) or nil, npc = ids[i] }
+      local far = nil
+      if here and QD.spawnsHere and not QD.spawnsHere(ids[i], questId, here) then
+        far = true
+      end
+      out[#out + 1] = { name = name, level = QD.mobLevel and QD.mobLevel(ids[i]) or nil, npc = ids[i], far = far }
     end
   end
   return out
@@ -78,11 +122,19 @@ local function lowerFirst(a, b)
   return (a.level or 0) < (b.level or 0)
 end
 
--- Stable lowest-level-first sort (insertion sort keeps DB order on ties).
+-- Ranking: creatures spawning on the player's map first, then lowest level.
+local function ranksBefore(a, b)
+  if (a.far and true or false) ~= (b.far and true or false) then
+    return not a.far
+  end
+  return lowerFirst(a, b)
+end
+
+-- Stable sort by ranksBefore (insertion sort keeps DB order on ties).
 local function sortByLevel(list)
   for i = 2, #list do
     local v, j = list[i], i - 1
-    while j >= 1 and lowerFirst(v, list[j]) do
+    while j >= 1 and ranksBefore(v, list[j]) do
       list[j + 1] = list[j]
       j = j - 1
     end
@@ -117,8 +169,8 @@ function Targeting.fitCandidates(cands, cap)
   return { low }
 end
 
--- Merge per-step lists: one entry per name (the lowest level seen), lowest
--- level first, at most maxN.
+-- Merge per-step lists: one entry per name (the lowest level seen), on-map
+-- creatures first, then lowest level first, at most maxN.
 function Targeting.select(stepLists, cap, maxN)
   maxN = maxN or Targeting.MAX_NAMES
   local byName, merged = {}, {}
@@ -128,11 +180,16 @@ function Targeting.select(stepLists, cap, maxN)
       local c = fit[i]
       local have = byName[c.name]
       if not have then
-        local e = { name = c.name, level = c.level, npc = c.npc }
+        local e = { name = c.name, level = c.level, npc = c.npc, far = c.far }
         byName[c.name] = e
         merged[#merged + 1] = e
-      elseif c.level and (not have.level or c.level < have.level) then
-        have.level, have.npc = c.level, c.npc
+      else
+        if c.level and (not have.level or c.level < have.level) then
+          have.level, have.npc = c.level, c.npc
+        end
+        if not c.far then
+          have.far = nil
+        end
       end
     end
   end
@@ -158,14 +215,14 @@ function Targeting.list(result, world)
   local lists = {}
   local cur = result.current
   if Targeting.isKillLootStep(cur) then
-    lists[#lists + 1] = Targeting.candidatesForQuest(cur.quest)
+    lists[#lists + 1] = Targeting.candidatesForQuest(cur.quest, world)
   end
   local nxt = result.next
   if nxt and nxt ~= cur and Targeting.isKillLootStep(nxt) and nxt.quest ~= cur.quest then
     local here = stepMap(cur) or (world and world.mapID)
     local there = stepMap(nxt)
     if here and there and here == there then
-      lists[#lists + 1] = Targeting.candidatesForQuest(nxt.quest)
+      lists[#lists + 1] = Targeting.candidatesForQuest(nxt.quest, world)
     end
   end
   if #lists == 0 then
@@ -192,12 +249,13 @@ function Targeting.line(list)
   return "Targets: " .. table.concat(names, ", ")
 end
 
--- A name safe for one macro line: no line breaks or control characters.
+-- A name safe for one macro line. A name with ";" or "[" (macro syntax) or
+-- a control character such as a line break is skipped, not repaired.
 local function macroSafe(name)
-  if type(name) ~= "string" then
+  if type(name) ~= "string" or name:find("[;%[%c]") then
     return nil
   end
-  name = name:gsub("[%c]", ""):gsub("^%s+", ""):gsub("%s+$", "")
+  name = name:gsub("^%s+", ""):gsub("%s+$", "")
   if name == "" then
     return nil
   end
@@ -297,10 +355,45 @@ function Targeting.readUnit(unit)
   }
 end
 
+-- GUID of the unit we marked last (nil = none). Only one is tracked, so a
+-- second mark never lands while the first is still alive.
+Targeting.markedGUID = nil
+
+function Targeting.resetMarked()
+  Targeting.markedGUID = nil
+end
+
+-- True while the unit we marked is readable on a target / mouseover /
+-- nameplate token, alive, and still wearing an icon. False when it died,
+-- lost the icon or is on no readable token (gone).
+function Targeting.markStillHeld()
+  local C = ns.Compat
+  local guid = Targeting.markedGUID
+  if not guid then
+    return false
+  end
+  local tokens = { "target", "mouseover" }
+  local plates = C.nameplateUnits and C.nameplateUnits() or {}
+  for i = 1, #plates do
+    tokens[#tokens + 1] = plates[i]
+  end
+  for i = 1, #tokens do
+    local t = tokens[i]
+    if C.unitExists(t) == true and C.unitGUID(t) == guid then
+      return C.unitIsDead(t) ~= true and C.raidTargetIndex(t) ~= 0
+    end
+  end
+  return false
+end
+
 -- Event hook (target / mouseover). Returns true when a mark was set.
+-- Mouseover marks only with the "Mark on mouseover" setting (default off).
 function Targeting.markUnit(unit, list)
   local enabled = ns.Settings and ns.Settings.get("markTargets")
   if enabled == false or not list or #list == 0 then
+    return false
+  end
+  if unit == "mouseover" and not (ns.Settings and ns.Settings.get("markMouseover") == true) then
     return false
   end
   local info = Targeting.readUnit(unit)
@@ -308,8 +401,18 @@ function Targeting.markUnit(unit, list)
   if not ok then
     return false
   end
+  if Targeting.markedGUID then
+    if Targeting.markStillHeld() then
+      return false
+    end
+    Targeting.markedGUID = nil
+  end
   local icon = Targeting.clampIcon(ns.Settings and ns.Settings.get("markIcon"))
-  return ns.Compat.setRaidTarget(unit, icon) and true or false
+  if not ns.Compat.setRaidTarget(unit, icon) then
+    return false
+  end
+  Targeting.markedGUID = ns.Compat.unitGUID(unit)
+  return true
 end
 
 --[[
@@ -356,11 +459,12 @@ function Targeting.applied(q, wish)
   q.applied = wish
 end
 
--- Per-character macro plan: "edit" (index known), "create" (a free
--- character slot) or "full". numChar / maxChar from GetNumMacros and
--- MAX_CHARACTER_MACROS.
-function Targeting.macroPlan(index, numChar, maxChar)
-  if index and index > 0 then
+-- Per-character macro plan: "edit" (index known and in the per-character
+-- range, above maxAccount), "create" (a free character slot) or "full". A
+-- same-named account macro is left alone. numChar / maxChar from
+-- GetNumMacros and MAX_CHARACTER_MACROS; maxAccount from MAX_ACCOUNT_MACROS.
+function Targeting.macroPlan(index, numChar, maxChar, maxAccount)
+  if index and index > (maxAccount or 120) then
     return "edit"
   end
   if numChar and maxChar and numChar < maxChar then
@@ -382,7 +486,7 @@ function Targeting.writeMacro(list)
   end
   local index = C.macroIndexByName(Targeting.MACRO_NAME)
   local numChar, maxChar = C.characterMacroSlots()
-  local plan = Targeting.macroPlan(index, numChar, maxChar)
+  local plan = Targeting.macroPlan(index, numChar, maxChar, C.maxAccountMacros())
   if plan == "edit" then
     if C.editMacro(index, Targeting.MACRO_NAME, text) then
       return true, "Updated macro " .. Targeting.MACRO_NAME .. "."

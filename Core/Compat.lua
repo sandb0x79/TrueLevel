@@ -342,7 +342,8 @@ function Compat.setRaidTarget(unit, icon)
   return ok and true or false
 end
 
-Compat.MACRO_ICON = "INV_Misc_QuestionMark"
+-- File id of the INV_Misc_QuestionMark icon.
+Compat.MACRO_ICON = 134400
 
 -- Macro index by name, nil when absent, unknown or secret.
 function Compat.macroIndexByName(name)
@@ -354,6 +355,11 @@ function Compat.macroIndexByName(name)
     return nil
   end
   return v
+end
+
+-- Highest account-wide macro index (MAX_ACCOUNT_MACROS, else 120).
+function Compat.maxAccountMacros()
+  return tonumber(MAX_ACCOUNT_MACROS) or 120
 end
 
 -- Used and maximum per-character macro slots, or nil, nil.
@@ -1561,6 +1567,7 @@ Compat.API_CHECK = {
   { "GetMacroIndexByName", function() return GetMacroIndexByName end },
   { "GetNumMacros", function() return GetNumMacros end },
   { "MAX_CHARACTER_MACROS", function() return MAX_CHARACTER_MACROS end },
+  { "MAX_ACCOUNT_MACROS", function() return MAX_ACCOUNT_MACROS end },
 }
 
 function Compat.apiReport()

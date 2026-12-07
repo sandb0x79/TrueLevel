@@ -41,7 +41,7 @@ function TB:create()
   end
   local b = CreateFrame("Button", TB.NAME, UIParent, "SecureActionButtonTemplate")
   b:SetSize(TB.SIZE, TB.SIZE)
-  b:RegisterForClicks("AnyUp", "AnyDown")
+  b:RegisterForClicks("AnyUp")
   b:SetAttribute("type", "macro")
   b:SetAttribute("macrotext", "")
   local icon = b:CreateTexture(nil, "ARTWORK")
@@ -74,11 +74,11 @@ end
 function TB:place()
   local b, f = self.button, ns.UI and ns.UI.frame
   if not b or not f or not f.GetRight then
-    return
+    return false
   end
   local right, top = f:GetRight(), f:GetTop()
   if not right or not top then
-    return
+    return false
   end
   local s = (f.GetEffectiveScale and f:GetEffectiveScale() or 1) / ((UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1)
   local hearth = (ns.HearthButton and ns.HearthButton.SIZE) or 26
@@ -90,6 +90,7 @@ function TB:place()
   if f.GetFrameLevel then
     b:SetFrameLevel(f:GetFrameLevel() + 10)
   end
+  return true
 end
 
 -- What the button should be for this list (setting + window visibility).
@@ -107,8 +108,7 @@ function TB:applyWish(wish)
     return false
   end
   b:SetAttribute("macrotext", wish.text)
-  if wish.show then
-    self:place()
+  if wish.show and self:place() then
     b:Show()
   else
     b:Hide()

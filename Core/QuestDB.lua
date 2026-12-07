@@ -1012,8 +1012,9 @@ function QuestDB.mobLevel(npcId)
 end
 
 -- Every creature behind a kill/loot objective: direct kill targets and
--- the drop sources of each collected item.
-function QuestDB.objectiveCreatures(id)
+-- the drop sources of each collected item. want (optional) is
+-- { kill = bool, drop = bool }; a false field leaves that group out.
+function QuestDB.objectiveCreatures(id, want)
   local q = QuestDB.row(id)
   local out, seen = {}, {}
   if not q then
@@ -1025,12 +1026,12 @@ function QuestDB.objectiveCreatures(id)
       out[#out + 1] = npcId
     end
   end
-  if type(q[17]) == "table" then
+  if type(q[17]) == "table" and not (want and want.kill == false) then
     for i = 1, #q[17] do
       add(q[17][i])
     end
   end
-  if type(q[19]) == "table" and ns._QD.I then
+  if type(q[19]) == "table" and ns._QD.I and not (want and want.drop == false) then
     for i = 1, #q[19] do
       local drop = ns._QD.I[q[19][i]]
       local npcs = drop and drop[1]
@@ -1072,6 +1073,14 @@ local function spawnsHere(npcId, zoneMap, circles)
     end
   end
   return false
+end
+
+-- True when npcId spawns on mapID or inside the quest's area circles.
+function QuestDB.spawnsHere(npcId, questId, mapID)
+  if not npcId or not ns._QD then
+    return false
+  end
+  return spawnsHere(npcId, mapID, ns._QD.A and questId and ns._QD.A[questId] or nil)
 end
 
 -- Easiest objective mob for a kill/loot quest: the minimum level among

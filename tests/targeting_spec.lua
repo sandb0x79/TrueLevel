@@ -84,6 +84,30 @@ H.describe("0.15.0 targeting: name list", function()
     H.eq(table.concat(T.names(T.list({ current = cur, next = sameZone }, low)), ","), "Kobold Vermin,Young Forest Bear")
   end)
 
+  H.it("a finished kill objective's mob drops out; unknown progress keeps all", function()
+    local step = { id = "q7-c", kind = "complete", quest = 7, where = { mapID = 1429 } }
+    local world = ns.Snapshot.fromTest({ level = 2, mapID = 1429 })
+    world.onQuest[7] = { complete = false, objectives = { { type = "monster", finished = true, numFulfilled = 8, numRequired = 8 } } }
+    H.eq(#T.list({ current = step }, world), 0, "finished kill objective")
+    world.onQuest[7].objectives[1] = { type = "monster", finished = false, numFulfilled = 3, numRequired = 8 }
+    H.eq(#T.list({ current = step }, world), 1, "negative control: still open")
+    world.onQuest[7] = { complete = false, objectives = {} }
+    H.eq(#T.list({ current = step }, world), 1, "unknown (empty) progress keeps all")
+    world.onQuest[7] = nil
+    H.eq(#T.list({ current = step }, world), 1, "quest not in the log keeps all")
+  end)
+
+  H.it("off-map creatures rank after on-map ones", function()
+    local out = T.select({ { { name = "Far", level = 1, far = true }, c("Near", 5) } }, 60, 4)
+    H.eq(table.concat(T.names(out), ","), "Near,Far")
+    -- Negative control: no far flag, plain level order.
+    H.eq(table.concat(T.names(T.select({ { c("Far", 1), c("Near", 5) } }, 60, 4)), ","), "Far,Near")
+    -- Real data: without a world nothing is flagged far.
+    for _, e in ipairs(T.candidatesForQuest(52)) do
+      H.isNil(e.far)
+    end
+  end)
+
   H.it("a non-kill current step has no targets", function()
     local step = { id = "a", kind = "accept", quest = 7, where = { mapID = 1429 } }
     H.eq(#T.list({ current = step }, ns.Snapshot.fromTest({ level = 2 })), 0)
@@ -111,7 +135,13 @@ H.describe("0.15.0 targeting: macrotext", function()
 
   H.it("no names is an empty macro; control characters are stripped", function()
     H.eq(T.macrotext({}), "")
-    H.eq(T.macrotext({ "Bad\nName" }), "/cleartarget [dead]\n/targetexact BadName")
+    H.eq(T.macrotext({ "Bad\nName" }), "", "a name with a line break is skipped")
+  end)
+
+  H.it("names with ; or [ are skipped, the rest kept", function()
+    local text, kept = T.macrotext({ "A;B", "C[1]", "Plain" })
+    H.eq(#kept, 1)
+    H.eq(text, "/cleartarget [dead]\n/targetexact Plain")
   end)
 end)
 
@@ -143,10 +173,62 @@ H.describe("0.15.0 targeting: mark decision", function()
     H.eq(#calls, 1)
     H.eq(calls[1].icon, 8)
     local g2, calls2 = api({})
-    with(g2, { markIcon = 2 }, function()
+    with(g2, { markIcon = 2, markMouseover = true }, function()
       T.markUnit("mouseover", list)
     end)
     H.eq(calls2[1].icon, 2)
+  end)
+
+  H.it("mouseover marks nothing by default", function()
+    local g, calls = api({})
+    with(g, { markTargets = true }, function()
+      H.isFalse(T.markUnit("mouseover", list))
+    end)
+    H.eq(#calls, 0)
+  end)
+
+  H.it("hover B while A holds our skull and is alive: no move; A dead: B gets it", function()
+    -- A is "target" (guid A), B is "mouseover" (guid B); icons live per guid.
+    local g, calls = api({})
+    local dead = false
+    local icons = {}
+    g.UnitGUID = function(u) return u == "target" and "A" or "B" end
+    g.UnitIsDead = function(u) return u == "target" and dead end
+    g.GetRaidTargetIndex = function(u) return icons[u == "target" and "A" or "B"] or 0 end
+    g.SetRaidTarget = function(u, icon)
+      calls[#calls + 1] = u
+      icons[u == "target" and "A" or "B"] = icon
+    end
+    T.resetMarked()
+    with(g, { markTargets = true, markMouseover = true }, function()
+      H.isTrue(T.markUnit("target", list), "A gets the skull")
+      H.isFalse(T.markUnit("mouseover", list), "B hovered while A alive: no move")
+      H.eq(#calls, 1)
+      dead = true
+      H.isTrue(T.markUnit("mouseover", list), "A dead: B gets it")
+      H.eq(#calls, 2)
+      H.eq(calls[2], "mouseover")
+    end)
+    T.resetMarked()
+  end)
+
+  H.it("a marked unit that is gone from every token frees the mark", function()
+    local g, calls = api({})
+    local present = true
+    g.UnitGUID = function(u) return u == "target" and "A" or "B" end
+    g.UnitExists = function(u) return u ~= "target" or present end
+    local icon = 0
+    g.GetRaidTargetIndex = function(u) return u == "target" and icon or 0 end
+    g.SetRaidTarget = function(u, i) calls[#calls + 1] = u icon = i end
+    T.resetMarked()
+    with(g, { markTargets = true, markMouseover = true }, function()
+      H.isTrue(T.markUnit("target", list))
+      H.isFalse(T.markUnit("mouseover", list), "A still seen: held")
+      present = false
+      -- Icon index stays 0 on the stub, so B is markable once A is gone.
+      H.isTrue(T.markUnit("mouseover", list))
+    end)
+    T.resetMarked()
   end)
 
   H.it("a secret name is never compared and never marked", function()
@@ -231,6 +313,8 @@ H.describe("0.15.0 targeting: combat queue and macro", function()
 
   H.it("macro plan: edit when present, create with a free slot, else full", function()
     H.eq(T.macroPlan(125, 30, 30), "edit")
+    H.eq(T.macroPlan(100, 3, 30), "create", "an account-range TLTarget is left alone")
+    H.eq(T.macroPlan(121, 3, 30, 120), "edit")
     H.eq(T.macroPlan(nil, 3, 30), "create")
     H.eq(T.macroPlan(nil, 30, 30), "full")
     H.eq(T.macroPlan(nil, nil, nil), "full")

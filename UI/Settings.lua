@@ -311,6 +311,7 @@ function SettingsUI:create()
   widgets[#widgets + 1] = checkbox(panel, "Show Target button (keybind: Target quest mob)", "showTargetButton", -1272)
   widgets[#widgets + 1] = checkbox(panel, "Mark quest mobs (solo, or group leader / assist)", "markTargets", -1298)
   widgets[#widgets + 1] = cycle(panel, "Mark icon", "markIcon", -1330, MARK_ICONS, ns.Targeting.iconName)
+  widgets[#widgets + 1] = checkbox(panel, "Mark on mouseover (default: only on target)", "markMouseover", -1360)
 
   widgets[#widgets + 1] = cycle(panel, "Efficiency", "efficiencyMode", -440, EFFICIENCY_MODES, ns.Display.efficiencyModeLabel)
   widgets[#widgets + 1] = slider(panel, "Max quest level above you", "overLevel", -468, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)
@@ -342,7 +343,7 @@ function SettingsUI:create()
 
   -- Other addons: built on first show, because addons that load after
   -- TrueLevel are not known when this panel is created.
-  local otherY = -1370
+  local otherY = -1400
   local function buildOther()
     if panel._otherBuilt or not ns.Coexist then
       return

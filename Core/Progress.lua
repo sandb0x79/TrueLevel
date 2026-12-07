@@ -74,6 +74,7 @@ function Progress.defaultsAccount()
       showTargetButton = true,
       markTargets = true,
       markIcon = 8,
+      markMouseover = false,
     },
     -- 0.10.1: lowest UnitLevel seen per objective npc id (bounded).
     mobLevels = {},
