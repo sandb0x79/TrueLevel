@@ -791,6 +791,18 @@ function Compat.trainerServices()
   return out
 end
 
+-- Minimap shape for the rim placement. GetMinimapShape is the shared
+-- convention minimap skins define (no Blizzard API); absent means ROUND.
+function Compat.minimapShape()
+  if type(GetMinimapShape) == "function" then
+    local ok, shape = pcall(GetMinimapShape)
+    if ok and type(shape) == "string" then
+      return shape
+    end
+  end
+  return "ROUND"
+end
+
 -- Is another addon loaded? Name lookup only: TrueLevel never calls into
 -- another addon. C_AddOns first, then the classic global.
 function Compat.addonLoaded(name)

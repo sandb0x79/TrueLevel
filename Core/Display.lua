@@ -498,6 +498,50 @@ function Display.minimapOffset(angleDeg, radius)
   return math.cos(rad) * radius, math.sin(rad) * radius
 end
 
+-- 0.9.0: LibDBIcon's rim placement, natively. Quadrants are numbered
+-- 1 (+x,-y) 2 (-x,-y) 3 (+x,+y) 4 (-x,+y); true = that quadrant is round.
+Display.MINIMAP_SHAPES = {
+  ["ROUND"] = { true, true, true, true },
+  ["SQUARE"] = { false, false, false, false },
+  ["CORNER-TOPLEFT"] = { false, false, false, true },
+  ["CORNER-TOPRIGHT"] = { false, false, true, false },
+  ["CORNER-BOTTOMLEFT"] = { false, true, false, false },
+  ["CORNER-BOTTOMRIGHT"] = { true, false, false, false },
+  ["SIDE-LEFT"] = { false, true, false, true },
+  ["SIDE-RIGHT"] = { true, false, true, false },
+  ["SIDE-TOP"] = { false, false, true, true },
+  ["SIDE-BOTTOM"] = { true, true, false, false },
+  ["TRICORNER-TOPLEFT"] = { false, true, true, true },
+  ["TRICORNER-TOPRIGHT"] = { true, false, true, true },
+  ["TRICORNER-BOTTOMLEFT"] = { true, true, false, true },
+  ["TRICORNER-BOTTOMRIGHT"] = { true, true, true, false },
+}
+Display.MINIMAP_RIM = 5 -- pixels past the edge, as LibDBIcon
+
+-- Offset from the minimap centre for a button at angleDeg on a minimap of
+-- width x height. Round quadrants use the ellipse; square ones push out
+-- along the diagonal and clamp to the square's edge.
+function Display.minimapRimOffset(angleDeg, width, height, shape)
+  local rad = math.rad(tonumber(angleDeg) or -140)
+  local x, y = math.cos(rad), math.sin(rad)
+  local q = 1
+  if x < 0 then
+    q = q + 1
+  end
+  if y > 0 then
+    q = q + 2
+  end
+  local quads = Display.MINIMAP_SHAPES[shape or "ROUND"] or Display.MINIMAP_SHAPES.ROUND
+  local w = (tonumber(width) or 140) / 2 + Display.MINIMAP_RIM
+  local h = (tonumber(height) or tonumber(width) or 140) / 2 + Display.MINIMAP_RIM
+  if quads[q] then
+    return x * w, y * h
+  end
+  local diagW = math.sqrt(2 * w * w) - 10
+  local diagH = math.sqrt(2 * h * h) - 10
+  return math.max(-w, math.min(x * diagW, w)), math.max(-h, math.min(y * diagH, h))
+end
+
 function Display.minimapAngle(dx, dy)
   if not dx or not dy then
     return -140

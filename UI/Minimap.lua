@@ -2,14 +2,14 @@ local ns = TrueLevel
 local MinimapButton = {}
 ns.MinimapButton = MinimapButton
 
-local RADIUS = 80
-
+-- 0.9.0: the rim follows the minimap's real size (the Mainline minimap is
+-- larger than classic's) and shape, recomputed on Minimap OnSizeChanged.
 local function place(btn)
   if not btn or not Minimap then
     return
   end
   local angle = ns.Settings.get("minimapAngle") or -140
-  local x, y = ns.Display.minimapOffset(angle, RADIUS)
+  local x, y = ns.Display.minimapRimOffset(angle, Minimap:GetWidth(), Minimap:GetHeight(), ns.Compat.minimapShape())
   btn:ClearAllPoints()
   btn:SetPoint("CENTER", Minimap, "CENTER", x, y)
 end
@@ -121,10 +121,44 @@ function MinimapButton:create()
 
   self.button = btn
   place(btn)
+  if Minimap.HookScript then
+    Minimap:HookScript("OnSizeChanged", function()
+      place(btn)
+    end)
+  end
   if ns.Settings.get("showMinimap") == false then
     btn:Hide()
   else
     btn:Show()
+  end
+end
+
+-- Mainline addon compartment (the TOC names these globals). Left-click
+-- toggles the window, right-click opens the options.
+function TrueLevel_OnAddonCompartmentClick(_, button)
+  if button == "RightButton" then
+    if ns.SettingsUI then
+      ns.SettingsUI:toggle()
+    end
+  elseif ns.UI then
+    ns.UI:toggle()
+  end
+end
+
+function TrueLevel_OnAddonCompartmentEnter(_, menuButton)
+  if not GameTooltip then
+    return
+  end
+  GameTooltip:SetOwner(menuButton or UIParent, "ANCHOR_LEFT")
+  GameTooltip:SetText("TrueLevel", 1, 0.82, 0)
+  GameTooltip:AddLine("Left-click: toggle window", 0.7, 0.7, 0.7)
+  GameTooltip:AddLine("Right-click: options", 0.7, 0.7, 0.7)
+  GameTooltip:Show()
+end
+
+function TrueLevel_OnAddonCompartmentLeave()
+  if GameTooltip then
+    GameTooltip:Hide()
   end
 end
 

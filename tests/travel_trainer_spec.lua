@@ -594,3 +594,54 @@ H.describe("0.9.0 other addons: detection by name, suggestions only", function()
     end)
   end)
 end)
+
+-- Minimap rim -----------------------------------------------------------
+
+H.describe("0.9.0 minimap button sits on the rim (LibDBIcon geometry)", function()
+  H.it("a 198-wide round minimap puts the button 104 from centre at any angle", function()
+    for _, a in ipairs({ -140, 0, 45, 90, 200 }) do
+      local x, y = ns.Display.minimapRimOffset(a, 198, 198, "ROUND")
+      H.isTrue(math.abs(math.sqrt(x * x + y * y) - 104) < 1e-6, "angle " .. a)
+    end
+  end)
+
+  H.it("square shape: the diagonal pushes toward the corner and clamps to the edge", function()
+    local x, y = ns.Display.minimapRimOffset(45, 198, 198, "SQUARE")
+    local diag = math.sqrt(2 * 104 * 104) - 10
+    H.isTrue(math.abs(x - diag * math.cos(math.rad(45))) < 1e-6 and math.abs(x - y) < 1e-6, x .. "," .. y)
+    H.isTrue(math.sqrt(x * x + y * y) > 104 + 20, "not pushed into the corner")
+    local cx = ns.Display.minimapRimOffset(20, 198, 198, "SQUARE")
+    H.eq(cx, 104, "x clamps to the square edge")
+  end)
+
+  H.it("negative control: the round quadrant of a corner shape stays on the circle", function()
+    -- CORNER-TOPRIGHT: only quadrant 3 (+x,+y) is round.
+    local x, y = ns.Display.minimapRimOffset(45, 198, 198, "CORNER-TOPRIGHT")
+    H.isTrue(math.abs(math.sqrt(x * x + y * y) - 104) < 1e-6)
+    local sx, sy = ns.Display.minimapRimOffset(-45, 198, 198, "CORNER-TOPRIGHT")
+    H.isTrue(math.sqrt(sx * sx + sy * sy) > 104 + 20)
+  end)
+
+  H.it("Compat.minimapShape defaults to ROUND and reads GetMinimapShape", function()
+    with({ GetMinimapShape = NIL }, function()
+      H.eq(ns.Compat.minimapShape(), "ROUND")
+    end)
+    with({ GetMinimapShape = function() return "SQUARE" end }, function()
+      H.eq(ns.Compat.minimapShape(), "SQUARE")
+    end)
+  end)
+
+  H.it("TOC declares the addon compartment functions and Minimap.lua defines them", function()
+    local f = assert(io.open(root .. "/TrueLevel.toc", "rb"))
+    local toc = f:read("*a")
+    f:close()
+    local src = assert(io.open(root .. "/UI/Minimap.lua", "rb"))
+    local lua = src:read("*a")
+    src:close()
+    for _, key in ipairs({ "AddonCompartmentFunc", "AddonCompartmentFuncOnEnter", "AddonCompartmentFuncOnLeave" }) do
+      local fn = toc:match("## " .. key .. ": ([%w_]+)")
+      H.notNil(fn, key)
+      H.isTrue(lua:find("function " .. fn .. "(", 1, true) ~= nil, fn .. " not defined")
+    end
+  end)
+end)
