@@ -198,3 +198,136 @@ H.describe("pin pool cleanup on step change", function()
     H.eq(TrueLevelAccountDB.settings.areaOpacity, 0.35)
   end)
 end)
+
+-- 0.14.1 area circles honour "Max mob level above you". Quest 605 Singing
+-- Blue Shards: Crystal Spine (35) camps in the north, Cold Eye (40),
+-- Thrashtail (42) and Ironjaw (44) further south. Seen live at level 34
+-- standing at 33.5,54.3: "In area" on a giant 37,45 ring with no fitting mobs.
+local function withMobCap(cap, fn)
+  local prevAccount, prevNs = TrueLevelAccountDB, ns.accountDB
+  TrueLevelAccountDB = ns.Progress.defaultsAccount()
+  ns.accountDB = TrueLevelAccountDB
+  if cap then
+    ns.Settings.set("overMobLevel", cap)
+  end
+  local ok, err = pcall(fn)
+  TrueLevelAccountDB = prevAccount
+  ns.accountDB = prevNs
+  if not ok then
+    error(err, 0)
+  end
+end
+
+local function stv(level)
+  return world({ level = level, mapID = 1434, zone = "Stranglethorn Vale", x = 33.5, y = 54.3 })
+end
+
+local function shards()
+  return { id = "q605c", kind = "complete", quest = 605, kill = true, title = "Singing Blue Shards",
+    where = { mapID = 1434, map = "Stranglethorn Vale" } }
+end
+
+H.describe("0.14.1 area circles fit the mob level cap", function()
+  H.it("DB rows carry creature levels and no circle mixes 35 with 44", function()
+    local all = ns.Areas.allClustersForQuest(605, stv(34))
+    H.isTrue(#all >= 3, "circles=" .. #all)
+    for i = 1, #all do
+      local c = all[i]
+      H.isTrue(c.minL ~= nil and c.maxL ~= nil, "untagged circle " .. i)
+      H.isTrue(c.maxL - c.minL <= ns.Areas.LEVEL_BAND, tostring(c.minL) .. "-" .. tostring(c.maxL))
+      H.isFalse(c.x == 37.2 and c.y == 44.9, "the giant 37,45 ring is gone")
+    end
+  end)
+
+  H.it("level 34 aims at a Crystal Spine circle, not the southern basilisks", function()
+    withMobCap(nil, function()
+      local cs, note = ns.Areas.clustersForQuest(605, stv(34))
+      H.isTrue(#cs >= 1)
+      H.isNil(note)
+      for i = 1, #cs do
+        H.eq(cs[i].minL, 35)
+      end
+      local st = ns.Areas.applyToStep(shards(), stv(34))
+      H.eq(st.areaKind, "area")
+      H.isFalse(st.inArea, "33.5,54.3 is not in a level 35 camp")
+      H.isTrue(st.where.y < 25, "arrow aims north at Crystal Spine, y=" .. tostring(st.where.y))
+      local ov = ns.Areas.overlayFor(st, stv(34))
+      H.isTrue(#ov.areas >= 1)
+      for i = 1, #ov.areas do
+        H.eq(ov.areas[i].minL, 35)
+      end
+      local dest = ns.Display.mapDestination(st, stv(34))
+      H.isTrue(dest.y < 25, "map click goes north, y=" .. tostring(dest.y))
+      H.isFalse(ns.Crowd.inside(st, stv(34)), "crowd check uses the fit circles too")
+    end)
+  end)
+
+  H.it("with the cap raised to +10 the nearest circle wins", function()
+    withMobCap(10, function()
+      local w = stv(34)
+      local cs = ns.Areas.clustersForQuest(605, w)
+      H.eq(#cs, #ns.Areas.allClustersForQuest(605, w))
+      local best, bestEdge
+      for i = 1, #cs do
+        local e = math.sqrt((w.x - cs[i].x) ^ 2 + (w.y - cs[i].y) ^ 2) - cs[i].r
+        if not bestEdge or e < bestEdge then
+          best, bestEdge = cs[i], e
+        end
+      end
+      local chosen = ns.Areas.chooseCluster(cs, w.x, w.y, w.mapID)
+      H.isTrue(chosen == best, "nearest circle")
+      H.isTrue(chosen.minL > 35, "nearest is a southern camp, minL=" .. tostring(chosen.minL))
+      local st = ns.Areas.applyToStep(shards(), w)
+      H.isTrue(st.where.y > 40, "arrow aims at the near southern camp, y=" .. tostring(st.where.y))
+    end)
+  end)
+
+  H.it("none fit: the lowest-level circle plus a (mobs level N+) note", function()
+    withMobCap(nil, function()
+      local cs, note = ns.Areas.clustersForQuest(605, stv(20))
+      H.eq(#cs, 1)
+      H.eq(cs[1].minL, 35)
+      H.eq(note, "(mobs level 35+)")
+      local st = ns.Areas.applyToStep(shards(), stv(20))
+      H.eq(st.areaNote, "(mobs level 35+)")
+      local hint = ns.Display.whereHint(st, stv(20))
+      H.isTrue(hint:find("(mobs level 35+)", 1, true) ~= nil, hint)
+    end)
+  end)
+
+  H.it("old 4-field rows still load and always fit", function()
+    local cs = ns.Areas.decodeRow({ { 1434, 30, 40, 5 }, { 1434, 60, 40, 5, 50, 52 } })
+    H.eq(#cs, 2)
+    H.isNil(cs[1].minL)
+    H.eq(cs[2].minL, 50)
+    withMobCap(nil, function()
+      local fit, note = ns.Areas.fitClusters(cs, { level = 10 })
+      H.eq(#fit, 1)
+      H.eq(fit[1].x, 30)
+      H.isNil(note)
+    end)
+  end)
+
+  H.it("builder: close camps of different levels stay separate circles", function()
+    local pts = {}
+    for i = 1, 5 do
+      pts[#pts + 1] = { x = 50 + i * 0.3, y = 50, lv = 35 }
+      pts[#pts + 1] = { x = 52 + i * 0.3, y = 51, lv = 44 }
+    end
+    local cs = ns.Areas.clusterByLevel(pts, 1434)
+    H.eq(#cs, 2)
+    H.isTrue(cs[1].minL ~= cs[2].minL)
+    -- negative control: level-blind clustering puts them in one circle
+    H.eq(#ns.Areas.clusterPoints(pts, 3, 1434), 1)
+  end)
+
+  H.it("builder: a big circle with no spawn near its middle is hollow", function()
+    local ring = { x = 35, y = 30, r = 9, _pts = { { x = 27, y = 30 }, { x = 43, y = 30 } } }
+    H.isTrue(ns.Areas.isHollow(ring))
+    -- negative controls: a spawn in the middle, or a small circle
+    local filled = { x = 35, y = 30, r = 9, _pts = { { x = 27, y = 30 }, { x = 35.5, y = 30 } } }
+    H.isFalse(ns.Areas.isHollow(filled))
+    local small = { x = 35, y = 30, r = 7, _pts = { { x = 29, y = 30 }, { x = 41, y = 30 } } }
+    H.isFalse(ns.Areas.isHollow(small))
+  end)
+end)

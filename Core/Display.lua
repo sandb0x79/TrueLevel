@@ -219,6 +219,10 @@ function Display.whereHint(step, world)
   if w.x and w.y then
     parts[#parts + 1] = string.format("%.1f, %.1f", w.x, w.y)
   end
+  -- 0.14.1: no circle fits the mob-level cap; we aim at the easiest one.
+  if step.areaNote then
+    parts[#parts + 1] = step.areaNote
+  end
   if step.inArea then
     parts[#parts + 1] = (ns.L and ns.L["IN_AREA"]) or "In area"
   elseif step.locationUnverified and (not w.x or not w.y) then

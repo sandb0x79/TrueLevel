@@ -5,7 +5,15 @@
   coords already packed in DB/Spawns.lua (cMaNGOS primary, Questie gap-fill,
   recorded when present) and stores 1–3 compact circles per zone:
 
-    A[questId] = { {uiMapID, x, y, r}, ... }   -- x,y,r are map percents
+    A[questId] = { {uiMapID, x, y, r, minL, maxL}, ... }   -- x,y,r map %
+
+  0.14.1: each circle carries the min and max level of the creatures it
+  was built from (DB/MobLevels.lua), creatures more than LEVEL_BAND levels
+  apart never share a circle, and a circle past MAX_R with no spawn near
+  its middle (a hollow ring around two camps) splits instead.
+  Old 4-field rows still load; their circles simply carry no level.
+  At runtime Areas.fitClusters keeps only circles the player can fight
+  (the "Max mob level above you" setting).
 
   Runtime: nearest-edge arrow target, in-area detection, and a pooled pin
   / area list that UI/MapOverlay.lua draws. Pins stay on single points
@@ -22,6 +30,9 @@ Areas.MIN_AREA_R = 2.4
 Areas.MAX_CLUSTERS = 3
 Areas.MERGE_DIST = 8
 Areas.ONE_CLUSTER_R = 7
+Areas.MAX_R = 8 -- 0.14.1: past this radius a circle needs a spawn near its middle
+Areas.CORE = 0.4 -- 0.14.1: "near its middle" = within CORE * r of the center
+Areas.LEVEL_BAND = 3 -- 0.14.1: creatures further apart in level get separate circles
 Areas.DEFAULT_OPACITY = 0.35
 
 local function round1(n)
@@ -54,8 +65,15 @@ local function clusterFields(c)
   return ui, x, y, r
 end
 
-function Areas.packCluster(ui, x, y, r)
-  return { mapID = ui, x = round1(x), y = round1(y), r = round1(r) }
+function Areas.packCluster(ui, x, y, r, minL, maxL)
+  return {
+    mapID = ui,
+    x = round1(x),
+    y = round1(y),
+    r = round1(r),
+    minL = tonumber(minL),
+    maxL = tonumber(maxL),
+  }
 end
 
 function Areas.isSpread(clusters)
@@ -91,15 +109,63 @@ local function groupRadius(group, cx, cy)
   return r + Areas.PAD
 end
 
+-- Lowest and highest creature level among a group of points (nil when
+-- none of them carry a level, e.g. gameobjects).
+local function groupLevels(group)
+  local lo, hi
+  for i = 1, #group do
+    local lv = group[i].lv
+    if lv then
+      if not lo or lv < lo then
+        lo = lv
+      end
+      if not hi or lv > hi then
+        hi = lv
+      end
+    end
+  end
+  return lo, hi
+end
+
 local function asCluster(group, ui)
   local cx, cy = centroid(group)
   local r = groupRadius(group, cx, cy)
   if r < Areas.PAD then
     r = Areas.PAD
   end
-  local c = Areas.packCluster(ui, cx, cy, r)
+  local lo, hi = groupLevels(group)
+  local c = Areas.packCluster(ui, cx, cy, r, lo, hi)
   c._n = #group
+  c._pts = group
   return c
+end
+
+-- 0.14.1: a big circle with no spawn near its center is a centroid ring
+-- drawn around separate camps; the player standing in its middle sees
+-- "In area" with nothing to kill. Such a circle splits instead.
+function Areas.isHollow(c)
+  if not c or not c._pts or (c.r or 0) <= Areas.MAX_R then
+    return false
+  end
+  local core = c.r * Areas.CORE
+  for i = 1, #c._pts do
+    local x, y = ptXY(c._pts[i])
+    if hypot(x - c.x, y - c.y) <= core then
+      return false
+    end
+  end
+  return true
+end
+
+local function concat(a, b)
+  local out = {}
+  for i = 1, #a do
+    out[#out + 1] = a[i]
+  end
+  for i = 1, #b do
+    out[#out + 1] = b[i]
+  end
+  return out
 end
 
 local function dist2(a, b)
@@ -111,7 +177,7 @@ end
 
 -- Deterministic k-means. Points are sorted first so the same spawn set
 -- always yields the same 1–3 circles.
-function Areas.clusterPoints(pts, maxK, ui)
+function Areas.clusterPoints(pts, maxK, ui, depth)
   maxK = maxK or Areas.MAX_CLUSTERS
   if type(pts) ~= "table" or #pts == 0 then
     return {}
@@ -120,7 +186,7 @@ function Areas.clusterPoints(pts, maxK, ui)
   for i = 1, #pts do
     local x, y = ptXY(pts[i])
     if x and y then
-      list[#list + 1] = { x = x, y = y }
+      list[#list + 1] = { x = x, y = y, lv = pts[i].lv }
     end
   end
   if #list == 0 then
@@ -197,14 +263,12 @@ function Areas.clusterPoints(pts, maxK, ui)
         while j <= #clusters do
           local d = hypot(clusters[i].x - clusters[j].x, clusters[i].y - clusters[j].y)
           local overlap = (clusters[i].r + clusters[j].r) * 0.5
-          if d < Areas.MERGE_DIST or d < overlap then
-            local ni = clusters[i]._n or 1
-            local nj = clusters[j]._n or 1
-            local wx = (clusters[i].x * ni + clusters[j].x * nj) / (ni + nj)
-            local wy = (clusters[i].y * ni + clusters[j].y * nj) / (ni + nj)
-            local r = math.max(clusters[i].r, clusters[j].r) + d * 0.5
-            clusters[i] = Areas.packCluster(ui, wx, wy, r)
-            clusters[i]._n = ni + nj
+          local union = (d < Areas.MERGE_DIST or d < overlap)
+            and asCluster(concat(clusters[i]._pts, clusters[j]._pts), ui)
+          -- 0.14.1: never merge into a giant circle whose middle has no
+          -- spawns; two honest circles beat one that swallows a road.
+          if union and not Areas.isHollow(union) then
+            clusters[i] = union
             table.remove(clusters, j)
             merged = true
           else
@@ -220,22 +284,151 @@ function Areas.clusterPoints(pts, maxK, ui)
     return clusters
   end
 
-  local one = kmeans(1)
-  if n == 1 or (one[1] and one[1].r <= Areas.ONE_CLUSTER_R) then
-    return one
+  local function pick()
+    local one = kmeans(1)
+    if n == 1 or (one[1] and one[1].r <= Areas.ONE_CLUSTER_R) then
+      return one
+    end
+    local two = kmeans(2)
+    if #two <= 1 then
+      return one
+    end
+    local split = hypot(two[1].x - two[2].x, two[1].y - two[2].y)
+    if split < 10 and not Areas.isHollow(one[1]) then
+      return one
+    end
+    if n <= 4 or (one[1] and one[1].r <= 12) then
+      return two
+    end
+    return kmeans(3)
   end
-  local two = kmeans(2)
-  if #two <= 1 then
-    return one
+
+  -- 0.14.1: a hollow circle is re-clustered on its own points
+  -- (depth-limited) instead of drawing one giant centroid ring.
+  local out = {}
+  local result = pick()
+  depth = depth or 0
+  for i = 1, #result do
+    local c = result[i]
+    if Areas.isHollow(c) and #c._pts >= 2 and #c._pts < n and depth < 3 then
+      local parts = Areas.clusterPoints(c._pts, maxK, ui, depth + 1)
+      for j = 1, #parts do
+        out[#out + 1] = parts[j]
+      end
+    else
+      out[#out + 1] = c
+    end
   end
-  local split = hypot(two[1].x - two[2].x, two[1].y - two[2].y)
-  if split < 10 then
-    return one
+  return out
+end
+
+-- 0.14.1: split a spawn set into level bands (creatures within LEVEL_BAND
+-- levels of the band's lowest share a band; points without a level form
+-- their own band), then cluster each band on its own so a circle never
+-- mixes a level 35 camp with a level 44 one.
+function Areas.levelBands(pts)
+  local byLevel, noLevel, levels = {}, {}, {}
+  for i = 1, #pts do
+    local lv = pts[i].lv
+    if lv then
+      if not byLevel[lv] then
+        byLevel[lv] = {}
+        levels[#levels + 1] = lv
+      end
+      local b = byLevel[lv]
+      b[#b + 1] = pts[i]
+    else
+      noLevel[#noLevel + 1] = pts[i]
+    end
   end
-  if n <= 4 or (one[1] and one[1].r <= 12) then
-    return two
+  table.sort(levels)
+  local bands, cur, floorLv = {}, nil, nil
+  for i = 1, #levels do
+    local lv = levels[i]
+    if not cur or lv - floorLv > Areas.LEVEL_BAND then
+      cur = {}
+      bands[#bands + 1] = cur
+      floorLv = lv
+    end
+    for j = 1, #byLevel[lv] do
+      cur[#cur + 1] = byLevel[lv][j]
+    end
   end
-  return kmeans(3)
+  if #noLevel > 0 then
+    bands[#bands + 1] = noLevel
+  end
+  return bands
+end
+
+function Areas.clusterByLevel(pts, ui)
+  local out = {}
+  local bands = Areas.levelBands(pts)
+  for b = 1, #bands do
+    local cs = Areas.clusterPoints(bands[b], Areas.MAX_CLUSTERS, ui)
+    for i = 1, #cs do
+      out[#out + 1] = cs[i]
+    end
+  end
+  return out
+end
+
+-- 0.14.1 level fit. Highest mob level the player should take on: player
+-- level plus the "Max mob level above you" setting. Nil without a level.
+function Areas.levelCap(world)
+  local level = world and tonumber(world.level)
+  if not level then
+    return nil
+  end
+  local over = 2
+  if ns.Planner and ns.Planner.overMobLevelLimit then
+    over = ns.Planner.overMobLevelLimit()
+  end
+  return level + over
+end
+
+-- The one place that decides which of an objective's circles count.
+-- Keeps circles whose lowest mob fits (minL <= cap; a circle with no level
+-- always fits), lowest level first so a tie or an off-map pick lands on
+-- the easiest camp. When none fit: only the lowest-level circle, plus a
+-- note "(mobs level N+)". Returns clusters, note.
+function Areas.fitClusters(clusters, world)
+  if type(clusters) ~= "table" or #clusters == 0 then
+    return clusters, nil
+  end
+  local cap = Areas.levelCap(world)
+  if not cap then
+    return clusters, nil
+  end
+  local fit = {}
+  for i = 1, #clusters do
+    local m = clusters[i].minL
+    if not m or m <= cap then
+      fit[#fit + 1] = clusters[i]
+    end
+  end
+  local function lower(a, b)
+    return (a.minL or 0) < (b.minL or 0)
+  end
+  if #fit > 0 then
+    -- Stable lowest-first: insertion sort keeps the stored order on ties.
+    for i = 2, #fit do
+      local v, j = fit[i], i - 1
+      while j >= 1 and lower(v, fit[j]) do
+        fit[j + 1] = fit[j]
+        j = j - 1
+      end
+      fit[j + 1] = v
+    end
+    return fit, nil
+  end
+  local low = clusters[1]
+  for i = 2, #clusters do
+    if lower(clusters[i], low) then
+      low = clusters[i]
+    end
+  end
+  local fmt = (ns.L and ns.L["MOBS_LEVEL_UP"]) or "(mobs level %d+)"
+  return { low }, string.format(fmt, low.minL)
 end
 
 -- Point on the circle closest to the player. Inside: the player, marked.
@@ -328,7 +521,7 @@ function Areas.chooseCluster(clusters, px, py, mapID, heading)
   return clusters[1]
 end
 
-local function addPacked(packed, byMap)
+local function addPacked(packed, byMap, lv)
   if type(packed) ~= "table" then
     return
   end
@@ -344,30 +537,32 @@ local function addPacked(packed, byMap)
       for j = 1, #pts do
         local x, y = pts[j][1], pts[j][2]
         if x and y then
-          bucket[#bucket + 1] = { x = x, y = y }
+          bucket[#bucket + 1] = { x = x, y = y, lv = lv }
         end
       end
     end
   end
 end
 
-local function addEntities(ids, lookup, byMap)
+-- levels: DB/MobLevels.lua (Lv[npcId]=level) for creatures, nil for objects.
+local function addEntities(ids, lookup, byMap, levels)
   if type(ids) ~= "table" or not lookup then
     return
   end
   for i = 1, #ids do
     local row = lookup[ids[i]]
     if row and row[2] then
-      addPacked(row[2], byMap)
+      addPacked(row[2], byMap, levels and tonumber(levels[ids[i]]) or nil)
     end
   end
 end
 
-function Areas.pointsByMapForQuest(id, Q, N, O, I)
+function Areas.pointsByMapForQuest(id, Q, N, O, I, Lv)
   Q = Q or (ns._QD and ns._QD.Q)
   N = N or (ns._QD and ns._QD.N)
   O = O or (ns._QD and ns._QD.O)
   I = I or (ns._QD and ns._QD.I)
+  Lv = Lv or (ns._QD and ns._QD.Lv)
   if not Q or not id then
     return {}
   end
@@ -376,7 +571,7 @@ function Areas.pointsByMapForQuest(id, Q, N, O, I)
     return {}
   end
   local byMap = {}
-  addEntities(q[17], N, byMap)
+  addEntities(q[17], N, byMap, Lv)
   addEntities(q[18], O, byMap)
   if type(q[19]) == "table" and I then
     local npcIds, objIds = {}, {}
@@ -396,7 +591,7 @@ function Areas.pointsByMapForQuest(id, Q, N, O, I)
         end
       end
     end
-    addEntities(npcIds, N, byMap)
+    addEntities(npcIds, N, byMap, Lv)
     addEntities(objIds, O, byMap)
   end
   return byMap
@@ -431,22 +626,31 @@ local function pickMaps(byMap, zone)
   return keep
 end
 
-function Areas.computeAreas(Q, N, O, I)
+-- Is this spawn set spread at all? Decided level-blind (as before 0.14.1)
+-- so a tight camp of mixed levels stays a precise pin, not an area.
+local function mapClusters(pts, ui)
+  if not Areas.isSpread(Areas.clusterPoints(pts, Areas.MAX_CLUSTERS, ui)) then
+    return nil
+  end
+  return Areas.clusterByLevel(pts, ui)
+end
+
+function Areas.computeAreas(Q, N, O, I, Lv)
   Q = Q or (ns._QD and ns._QD.Q)
   local A = {}
   if type(Q) ~= "table" then
     return A
   end
   for id, q in pairs(Q) do
-    local byMap = pickMaps(Areas.pointsByMapForQuest(id, Q, N, O, I), q and q[6])
+    local byMap = pickMaps(Areas.pointsByMapForQuest(id, Q, N, O, I, Lv), q and q[6])
     local row
     for ui, pts in pairs(byMap) do
-      local clusters = Areas.clusterPoints(pts, Areas.MAX_CLUSTERS, ui)
-      if Areas.isSpread(clusters) then
+      local clusters = mapClusters(pts, ui)
+      if clusters then
         row = row or {}
         for i = 1, #clusters do
           local c = clusters[i]
-          row[#row + 1] = { c.mapID, c.x, c.y, c.r }
+          row[#row + 1] = { c.mapID, c.x, c.y, c.r, c.minL, c.maxL }
         end
       end
     end
@@ -465,7 +669,9 @@ function Areas.decodeRow(row)
   for i = 1, #row do
     local c = row[i]
     if type(c) == "table" then
-      out[#out + 1] = Areas.packCluster(c[1] or c.mapID, c[2] or c.x, c[3] or c.y, c[4] or c.r)
+      -- 0.14.1 rows add minL, maxL; old 4-field rows load with no level.
+      out[#out + 1] = Areas.packCluster(c[1] or c.mapID, c[2] or c.x, c[3] or c.y, c[4] or c.r,
+        c[5] or c.minL, c[6] or c.maxL)
     end
   end
   return out
@@ -490,7 +696,9 @@ function Areas.spawnPointsForQuest(id, world)
   return list
 end
 
-function Areas.clustersForQuest(id, world)
+-- Every circle of the objective (on the player's map when it has any),
+-- before the level fit. Only for "is this objective spread at all".
+function Areas.allClustersForQuest(id, world)
   if not id then
     return {}
   end
@@ -505,7 +713,7 @@ function Areas.clustersForQuest(id, world)
     local byMap = Areas.pointsByMapForQuest(id)
     clusters = {}
     for ui, pts in pairs(byMap) do
-      local cs = Areas.clusterPoints(pts, Areas.MAX_CLUSTERS, ui)
+      local cs = mapClusters(pts, ui) or Areas.clusterPoints(pts, Areas.MAX_CLUSTERS, ui)
       for i = 1, #cs do
         clusters[#clusters + 1] = cs[i]
       end
@@ -525,11 +733,19 @@ function Areas.clustersForQuest(id, world)
   return clusters
 end
 
+-- The circles every surface uses (arrow, "In area", map highlight, crowd
+-- check, map click): the level-fit subset. Returns clusters, note.
+function Areas.clustersForQuest(id, world)
+  return Areas.fitClusters(Areas.allClustersForQuest(id, world), world)
+end
+
 function Areas.isAreaObjective(step, world)
   if not step then
     return false
   end
-  if step.areaKind == "area" and step.area and Areas.isSpread(step.area) then
+  -- applyToStep already judged the full set spread; the fit subset may be
+  -- a single small circle and still is an area.
+  if step.areaKind == "area" and type(step.area) == "table" and #step.area > 0 then
     return true
   end
   local kind = step.kind
@@ -539,7 +755,7 @@ function Areas.isAreaObjective(step, world)
   if step.quest and ns.QuestDB and ns.QuestDB.talkToOtherNpc and ns.QuestDB.talkToOtherNpc(step.quest) then
     return false
   end
-  local clusters = step.area or (step.quest and Areas.clustersForQuest(step.quest, world))
+  local clusters = step.area or (step.quest and Areas.allClustersForQuest(step.quest, world))
   return Areas.isSpread(clusters)
 end
 
@@ -615,7 +831,8 @@ function Areas.applyToStep(step, world, headingWhere)
   end
 
   local pts = Areas.spawnPointsForQuest(step.quest, world)
-  local clusters = Areas.clustersForQuest(step.quest, world)
+  local allClusters = Areas.allClustersForQuest(step.quest, world)
+  local clusters, levelNote = Areas.clustersForQuest(step.quest, world)
 
   if #pts == 0 then
     local kill = step.kill
@@ -664,7 +881,7 @@ function Areas.applyToStep(step, world, headingWhere)
     return copy
   end
 
-  if not Areas.isSpread(clusters) then
+  if not Areas.isSpread(allClusters) then
     -- Tight multi-spawn: centroid of the spawn set, not the guide pin.
     local p = pts[1]
     local sx, sy, n = 0, 0, 0
@@ -698,6 +915,7 @@ function Areas.applyToStep(step, world, headingWhere)
   local copy = copyStep(step)
   copy.area = clusters
   copy.areaKind = "area"
+  copy.areaNote = levelNote
   copy.locationUnverified = false
   local px = world and world.x
   local py = world and world.y
