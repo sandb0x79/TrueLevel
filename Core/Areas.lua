@@ -471,6 +471,25 @@ function Areas.decodeRow(row)
   return out
 end
 
+function Areas.spawnPointsForQuest(id, world)
+  local byMap = Areas.pointsByMapForQuest(id)
+  local list = {}
+  local prefer = world and world.mapID
+  if prefer and byMap[prefer] then
+    for i = 1, #byMap[prefer] do
+      local p = byMap[prefer][i]
+      list[#list + 1] = { mapID = prefer, x = p.x, y = p.y }
+    end
+    return list
+  end
+  for ui, pts in pairs(byMap) do
+    for i = 1, #pts do
+      list[#list + 1] = { mapID = ui, x = pts[i].x, y = pts[i].y }
+    end
+  end
+  return list
+end
+
 function Areas.clustersForQuest(id, world)
   if not id then
     return {}
@@ -532,7 +551,31 @@ local function copyStep(st)
   return n
 end
 
--- Attach area circles and aim `where` at the nearest cluster edge.
+local function cloneWhere(src)
+  local where = {}
+  if src then
+    for k, v in pairs(src) do
+      where[k] = v
+    end
+  end
+  return where
+end
+
+local function leakedMap(step, world, targetMap)
+  local mapID = world and world.mapID
+  local playerMap = mapID
+  if ns.Planner and ns.Planner.zoneMapID then
+    playerMap = ns.Planner.zoneMapID(mapID) or mapID
+  end
+  local curatedMap = step.where and step.where.mapID
+  return targetMap and playerMap and targetMap ~= playerMap
+    and curatedMap and curatedMap == playerMap
+end
+
+-- Attach area circles and aim `where` at the nearest spawn / cluster edge.
+-- Hand-entered complete pins are replaced with cMaNGOS creature/object
+-- spawns when those exist. No-spawn completes are marked unverified so
+-- they cannot drive a precise 0-yd arrow.
 function Areas.applyToStep(step, world, headingWhere)
   if not step then
     return step
@@ -543,39 +586,132 @@ function Areas.applyToStep(step, world, headingWhere)
   if step.quest and ns.QuestDB and ns.QuestDB.talkToOtherNpc and ns.QuestDB.talkToOtherNpc(step.quest) then
     return step
   end
-  local clusters = Areas.clustersForQuest(step.quest, world)
-  if not Areas.isSpread(clusters) then
-    return step
+
+  if step.quest and ns.QuestDB and ns.QuestDB.isCraftedObjective and ns.QuestDB.isCraftedObjective(step.quest) then
+    local copy = copyStep(step)
+    copy.crafted = true
+    copy.optional = true
+    copy.locationUnverified = false
+    copy.preciseArrow = false
+    local itemId = ns.QuestDB.craftedObjectiveItem(step.quest)
+    copy.itemId = itemId or copy.itemId
+    if itemId then
+      copy.text = ns.QuestDB.craftText(itemId)
+    end
+    local ah = ns.QuestDB.pickAuctioneer and ns.QuestDB.pickAuctioneer(world)
+    if ah and ah.where then
+      copy.where = ah.where
+    else
+      local where = cloneWhere(copy.where)
+      where.x = nil
+      where.y = nil
+      where.npc = nil
+      copy.where = where
+      copy.locationUnverified = true
+    end
+    copy.area = nil
+    copy.areaKind = nil
+    return copy
   end
+
+  local pts = Areas.spawnPointsForQuest(step.quest, world)
+  local clusters = Areas.clustersForQuest(step.quest, world)
+
+  if #pts == 0 then
+    local kill = step.kill
+      or (ns.QuestDB and ns.QuestDB.isKillLootObjective
+        and ns.QuestDB.isKillLootObjective(step.quest))
+    if not kill then
+      -- Vendor / talk / hand-in-at-giver completes keep the curated pin.
+      return step
+    end
+    local copy = copyStep(step)
+    copy.locationUnverified = true
+    copy.preciseArrow = false
+    copy.area = nil
+    copy.areaKind = nil
+    local where = cloneWhere(copy.where)
+    -- Keep the zone name; drop a fake kill pin so the arrow cannot sit at 0 yd.
+    where.x = nil
+    where.y = nil
+    if where.coordsVerified ~= true then
+      where.npc = nil
+    end
+    copy.where = where
+    return copy
+  end
+
+  if #pts == 1 then
+    local p = pts[1]
+    if leakedMap(step, world, p.mapID) then
+      return step
+    end
+    local copy = copyStep(step)
+    local where = cloneWhere(copy.where)
+    where.mapID = p.mapID or where.mapID
+    where.x = p.x
+    where.y = p.y
+    where.coordsVerified = true
+    if (not where.map or where.map == "") and ns.QuestDB then
+      where.map = ns.QuestDB.mapName(where.mapID)
+    end
+    copy.where = where
+    copy.singleSpawn = true
+    copy.locationUnverified = false
+    copy.preciseArrow = true
+    copy.area = nil
+    copy.areaKind = nil
+    return copy
+  end
+
+  if not Areas.isSpread(clusters) then
+    -- Tight multi-spawn: centroid of the spawn set, not the guide pin.
+    local p = pts[1]
+    local sx, sy, n = 0, 0, 0
+    local ui = p and p.mapID
+    for i = 1, #pts do
+      if pts[i].x then
+        sx = sx + pts[i].x
+        sy = sy + pts[i].y
+        n = n + 1
+        ui = pts[i].mapID or ui
+      end
+    end
+    if n == 0 or leakedMap(step, world, ui) then
+      return step
+    end
+    local copy = copyStep(step)
+    local where = cloneWhere(copy.where)
+    where.mapID = ui or where.mapID
+    where.x = math.floor((sx / n) * 10 + 0.5) / 10
+    where.y = math.floor((sy / n) * 10 + 0.5) / 10
+    where.coordsVerified = true
+    if (not where.map or where.map == "") and ns.QuestDB then
+      where.map = ns.QuestDB.mapName(where.mapID)
+    end
+    copy.where = where
+    copy.locationUnverified = false
+    copy.preciseArrow = true
+    return copy
+  end
+
   local copy = copyStep(step)
   copy.area = clusters
   copy.areaKind = "area"
+  copy.locationUnverified = false
   local px = world and world.x
   local py = world and world.y
   local mapID = world and world.mapID
   local edge = Areas.nearestEdge(clusters, px, py, mapID, headingWhere)
   if edge then
-    local playerMap = mapID
-    if ns.Planner and ns.Planner.zoneMapID then
-      playerMap = ns.Planner.zoneMapID(mapID) or mapID
-    end
-    local curatedMap = step.where and step.where.mapID
-    -- Darkmist spiders (and similar) dump onto Barrens 1413 while the
-    -- quest and curated step are Dustwallow. Do not retarget the arrow
-    -- onto the leaked uiMap while the player is in the real zone.
-    if edge.mapID and playerMap and edge.mapID ~= playerMap
-      and curatedMap and curatedMap == playerMap then
+    if leakedMap(step, world, edge.mapID) then
       return step
     end
-    local where = {}
-    if copy.where then
-      for k, v in pairs(copy.where) do
-        where[k] = v
-      end
-    end
+    local where = cloneWhere(copy.where)
     where.mapID = edge.mapID or where.mapID
     where.x = edge.x
     where.y = edge.y
+    where.coordsVerified = true
     if (not where.map or where.map == "") and ns.QuestDB then
       where.map = ns.QuestDB.mapName(where.mapID)
     end

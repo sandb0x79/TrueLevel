@@ -8,7 +8,8 @@ local function printHelp()
   ns.print("  /tl              toggle the window (right-click the frame for a menu)")
   ns.print("  /tl next         mark current step done")
   ns.print("  /tl prev         previous step")
-  ns.print("  /tl skip         skip current step (and its quest chain)")
+  ns.print("  /tl skip         skip the current quest (pickup, objectives, turn-in)")
+  ns.print("  /tl skipstep     skip only this step (old behavior)")
   ns.print("  /tl unskip       undo the last skip / unavailable mark")
   ns.print("  /tl done         same as next")
   ns.print("  /tl resync       recompute from quest log + zone + level")
@@ -45,6 +46,8 @@ SlashCmdList["TRUELEVEL"] = function(msg)
     ns.App:previous()
   elseif cmd == "skip" then
     ns.App:skip()
+  elseif cmd == "skipstep" then
+    ns.App:skipStep()
   elseif cmd == "unskip" then
     ns.App:unskip()
   elseif cmd == "resync" or cmd == "sync" then

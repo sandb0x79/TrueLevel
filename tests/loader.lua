@@ -14,7 +14,7 @@ end
 
 TrueLevel = {
   addonName = "TrueLevel",
-  version = "0.7.7",
+  version = "0.7.8",
   debug = false,
   L = {},
 }
@@ -26,6 +26,7 @@ local files = {
   "DB/Quest.lua",
   "DB/Spawns.lua",
   "DB/Vendors.lua",
+  "DB/Crafted.lua",
   "DB/MobLevels.lua",
   "DB/Index.lua",
   "DB/Chains.lua",

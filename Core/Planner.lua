@@ -482,6 +482,11 @@ function Planner.objectiveSeconds(step, world)
         sec = sec * (1.55 + 0.45 * (diff - 2))
       end
     end
+    if step.singleSpawn then
+      -- Named / rare single spawns often need a wait. Do not beat on-level
+      -- verified camp work on XP/min.
+      sec = sec * 4
+    end
     return sec
   end
   return 20
@@ -836,8 +841,34 @@ end
 -- your feet; optional only joins the tour when it is within WHILE_HERE
 -- (or anywhere in the hub under Complete everything). Far work shares
 -- weight 50 and is ordered by score instead.
+-- Crafted/AH complete: never the main step until the item is in bags.
+function Planner.isCraftedHold(step, world)
+  if not step or step.kind ~= "complete" then
+    return false
+  end
+  if not step.quest or not ns.QuestDB or not ns.QuestDB.isCraftedObjective then
+    return false
+  end
+  if not ns.QuestDB.isCraftedObjective(step.quest) then
+    return false
+  end
+  if ns.Engine and ns.Engine.questReady and ns.Engine.questReady(world, step.quest) then
+    return false
+  end
+  if ns.QuestDB.craftedHaveItem and ns.QuestDB.craftedHaveItem(step.quest, world) then
+    return false
+  end
+  return true
+end
+
 function Planner.isLowConfidence(step, world)
-  if not step or step.kind ~= "accept" then
+  if not step then
+    return false
+  end
+  if (step.kind == "complete" or step.kind == "use") and step.locationUnverified then
+    return true
+  end
+  if step.kind ~= "accept" then
     return false
   end
   if not step.optional then
@@ -879,6 +910,9 @@ function Planner.nearbyWeight(step, yards, world)
   if Planner.shouldDeprioritize(step, world) or Planner.isGrey(step, world) then
     return 60
   end
+  if Planner.isCraftedHold(step, world) then
+    return 70
+  end
   if Planner.isLowConfidence(step, world) then
     if yards <= Planner.WHILE_HERE_YARDS then
       return 28 + yards / 1000
@@ -887,6 +921,9 @@ function Planner.nearbyWeight(step, yards, world)
       return 40 + yards / 1000
     end
     return 55
+  end
+  if step.singleSpawn then
+    return 45 + yards / 1000
   end
   if yards <= Planner.WHILE_HERE_YARDS then
     local opt = step.optional and 1 or 0
@@ -1391,7 +1428,9 @@ local function zoneHasStayWork(cands, world)
     end
     if (kind == "complete" or kind == "use")
       and not Planner.isDeferred(st, world)
-      and not Planner.isGrey(st, world) then
+      and not Planner.isGrey(st, world)
+      and not Planner.isCraftedHold(st, world)
+      and not st.locationUnverified then
       return true
     end
   end
@@ -1882,8 +1921,10 @@ function Planner.plan(guide, world, progress, reasons)
       local st = e.step
       if Planner.isDeferred(st, from) then
         -- keep in-log, never current
+      elseif Planner.isCraftedHold(st, from) then
+        -- crafted/AH: never the main step until the item is in bags
       elseif Planner.isLowConfidence(st, from) and not e.live then
-        -- skip unverified optionals
+        -- skip unverified optionals / unverified complete pins
       elseif e.held and not e.live then
         -- Far delivery, but keep as a fallback so a leftover optional
         -- cannot empty the zone and inject cross-zone travel.
@@ -1919,6 +1960,8 @@ function Planner.plan(guide, world, progress, reasons)
         keep = false
       elseif sticky.held or Planner.holdFarTurnin(sticky.step, from, legBusy) then
         -- A newly accepted far delivery must not stick over local objectives.
+        keep = false
+      elseif Planner.isCraftedHold(sticky.step, from) then
         keep = false
       elseif Planner.isLowConfidence(sticky.step, from) and not sticky.live then
         keep = false
@@ -2062,7 +2105,10 @@ function Planner.plan(guide, world, progress, reasons)
     local step = cands[i].step
     local m = stepMap(step)
     local q = step.quest
-    if q and m and focus and m ~= focus and ns.Engine.questOn(world, q) and not seenAway[q] then
+    if q and Planner.isCraftedHold(step, world) and not seenAway[q] then
+      seenAway[q] = true
+      away[#away + 1] = step
+    elseif q and m and focus and m ~= focus and ns.Engine.questOn(world, q) and not seenAway[q] then
       seenAway[q] = true
       away[#away + 1] = step
     end

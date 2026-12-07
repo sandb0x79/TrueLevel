@@ -224,8 +224,18 @@ function Arrow:tick()
   end
   local yards = ns.Compat.worldDistance(usedMap or targetMap, x, y, targetMap or usedMap, tx, ty)
   local sameMap = not targetMap or not usedMap or targetMap == usedMap
+  if step.locationUnverified or step.preciseArrow == false then
+    self.tex:SetAlpha(0.22)
+    self.dist:SetText((ns.L and ns.L["LOCATION_UNVERIFIED"]) or "location unverified")
+    self:setCaption(caption)
+    return
+  end
   if yards then
-    self.dist:SetText(ns.Display.formatYards(yards))
+    local distText = ns.Display.arrowDistance(step, yards, self.world)
+    self.dist:SetText(distText)
+    if distText and distText:find("/tl skip", 1, true) then
+      self.tex:SetAlpha(0.35)
+    end
   elseif not sameMap then
     self.dist:SetText(step.where.map or ns.L["OTHER_ZONE"] or "other zone")
   else

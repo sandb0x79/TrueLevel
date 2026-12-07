@@ -820,6 +820,124 @@ function QuestDB.objectiveMobLevel(id)
   return best
 end
 
+function QuestDB.itemHasDrops(itemId)
+  if not itemId or not ns._QD or not ns._QD.I then
+    return false
+  end
+  local drop = ns._QD.I[itemId]
+  if not drop then
+    return false
+  end
+  return nonemptyIds(drop[1]) or nonemptyIds(drop[2])
+end
+
+-- Profession-crafted quest item (cMaNGOS CREATE_ITEM spell, no loot, not vendored).
+function QuestDB.craftedRow(itemId)
+  return ns._QD and ns._QD.R and ns._QD.R[itemId] or nil
+end
+
+function QuestDB.isCraftedItem(itemId)
+  local row = QuestDB.craftedRow(itemId)
+  if not row then
+    return false
+  end
+  local skill = row[2]
+  return type(skill) == "string" and skill ~= ""
+end
+
+function QuestDB.craftedObjectiveItem(id)
+  local q = QuestDB.row(id)
+  if not q or not nonemptyIds(q[19]) then
+    return nil
+  end
+  if nonemptyIds(q[17]) or nonemptyIds(q[18]) then
+    return nil
+  end
+  for i = 1, #q[19] do
+    local itemId = q[19][i]
+    if QuestDB.isCraftedItem(itemId) and not QuestDB.itemHasDrops(itemId) and not QuestDB.vendorRow(itemId) then
+      return itemId
+    end
+  end
+  return nil
+end
+
+function QuestDB.isCraftedObjective(id)
+  return QuestDB.craftedObjectiveItem(id) ~= nil
+end
+
+function QuestDB.craftText(itemId)
+  local row = QuestDB.craftedRow(itemId)
+  local skill = row and row[2] or ""
+  local L = ns.L or {}
+  if skill == "Blacksmithing" then
+    return L["CRAFT_AH"] or "Buy on the Auction House or have a Blacksmith craft it."
+  end
+  if skill ~= "" then
+    return "Buy on the Auction House or have a " .. skill .. " crafter make it."
+  end
+  return "Buy on the Auction House or obtain it from another player."
+end
+
+function QuestDB.craftedHaveItem(id, world)
+  local itemId = QuestDB.craftedObjectiveItem(id)
+  if not itemId then
+    return false
+  end
+  local need = 1
+  local qinfo = world and world.onQuest and world.onQuest[id]
+  local objs = qinfo and qinfo.objectives
+  if type(objs) == "table" then
+    for i = 1, #objs do
+      if objs[i].numRequired and objs[i].numRequired > 0 then
+        need = objs[i].numRequired
+        break
+      end
+    end
+  end
+  return QuestDB.itemCount(world, itemId) >= need
+end
+
+function QuestDB.pickAuctioneer(world)
+  local list = ns._QD and ns._QD.AH
+  if type(list) ~= "table" or #list == 0 then
+    return nil
+  end
+  local faction = world and world.faction
+  local best, bestScore
+  for i = 1, #list do
+    local rec = list[i]
+    local mapID, x, y, name, fac, npcId = rec[1], rec[2], rec[3], rec[4], rec[5], rec[6]
+    if mapID and x and QuestDB.vendorFactionOk(fac, faction) then
+      -- Skip extra-flagged NPCs (e.g. Master Smith Burninate) unless they
+      -- are actually named Auctioneer.
+      if type(name) == "string" and name:find("Auctioneer", 1, true) then
+        local where = {
+          mapID = mapID,
+          map = QuestDB.mapName(mapID),
+          x = x,
+          y = y,
+          npc = name,
+          coordsVerified = true,
+        }
+        local yards = 4000
+        if ns.Planner and ns.Planner.stepYards then
+          yards = ns.Planner.stepYards({ where = where }, world) or 4000
+        end
+        local score = -yards
+        if world and world.mapID and mapID == world.mapID then
+          score = score + 4000
+        end
+        if not bestScore or score > bestScore then
+          bestScore = score
+          best = { where = where, npcId = npcId, name = name }
+        end
+      end
+    end
+  end
+  return best
+end
+
 function QuestDB.isKillLootObjective(id)
   local q = QuestDB.row(id)
   if not q then
@@ -828,7 +946,20 @@ function QuestDB.isKillLootObjective(id)
   if QuestDB.talkToOtherNpc(id) then
     return false
   end
-  return nonemptyIds(q[17]) or nonemptyIds(q[19])
+  if QuestDB.isCraftedObjective(id) then
+    return false
+  end
+  if nonemptyIds(q[17]) or nonemptyIds(q[18]) then
+    return true
+  end
+  if nonemptyIds(q[19]) then
+    for i = 1, #q[19] do
+      if QuestDB.itemHasDrops(q[19][i]) then
+        return true
+      end
+    end
+  end
+  return false
 end
 
 function QuestDB.starterNpcId(id)
@@ -879,6 +1010,13 @@ function QuestDB.objectiveWhere(id, world)
     or itemDropWhere(q[19], world)
   if fromObj then
     return fromObj
+  end
+  if QuestDB.isCraftedObjective(id) then
+    local ah = QuestDB.pickAuctioneer(world)
+    if ah and ah.where then
+      return ah.where
+    end
+    return nil
   end
   -- No kill/collect list: "complete" means talk to the ender when the
   -- giver and ender differ. Falling back to the starter pointed Deserters
@@ -1002,6 +1140,17 @@ function QuestDB.makeStep(kind, id, world)
       end
     else
       step.text = "Loot the item that starts " .. q[1] .. "."
+    end
+  end
+  if QuestDB.isCraftedObjective(id) and kind == "complete" then
+    local itemId = QuestDB.craftedObjectiveItem(id)
+    step.optional = true
+    step.crafted = true
+    step.itemId = itemId
+    step.text = QuestDB.craftText(itemId)
+    local ah = QuestDB.pickAuctioneer(world)
+    if ah and ah.where then
+      step.where = ah.where
     end
   end
   if ns.Areas and ns.Areas.applyToStep then

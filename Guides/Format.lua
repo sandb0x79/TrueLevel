@@ -56,8 +56,9 @@
   Mid-route join (level 34 dropping in with a partial log)
   --------------------------------------------------------
     The engine does not rewind to grey quests or earlier brackets the player
-    never picked up. A quest still in the log always wins for skip/grey
-    logic. The *displayed* current step is not "first unsatisfied on the
+    never picked up. A quest still in the log always wins for grey logic.
+    /tl skip hides the whole quest until /tl unskip, even if it stays in
+    the log. The *displayed* current step is not "first unsatisfied on the
     list": when mapID is known, Planner.lua scores unsatisfied steps with
     the current zone first (pickups you qualify for, then completes/turn-ins
     you already have here). Earlier-zone leftovers in the log are tagged
@@ -85,10 +86,11 @@
               OR a later quest step is already in the log / completed
     use       done if the related quest is ready/completed, or passed
 
-  Skip: skipping an accept/complete/turnin records that quest as skipped so
-  later steps of the SAME quest, and follow-ups listed in requiresQuest,
-  do not trap the player. If they pick the quest up anyway, the live log
-  wins and the skip is ignored.
+  Skip: /tl skip records the whole quest (accept, complete, turn-in) in
+  per-character skippedQuests. Follow-ups listed in requiresQuest also
+  drop. /tl unskip restores the last skip. /tl skipstep hides only the
+  current step. A turn-in is never current unless the live log says the
+  quest is complete (IsComplete / finished objectives).
 
   Do not copy route text from OpenXP, RestedXP, or other incompatible
   licenses. Quest names, IDs, NPC names, and map coordinates are facts.

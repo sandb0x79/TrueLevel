@@ -60,6 +60,12 @@ gameobject loot row. Those compact rows live in `DB/Vendors.lua`
 (`ns._QD.V`). Items that also drop from mobs stay on the kill/loot
 route.
 
+`tools/extract_crafted.py` keeps quest `objItems` with a `spell_template`
+CREATE_ITEM effect (24), no creature/object loot, and no vendor row.
+Profession skill comes from `npc_trainer.reqskill`. Compact rows live in
+`DB/Crafted.lua` (`ns._QD.R` recipes, `ns._QD.AH` outdoor Auctioneer
+spawns from `creature_template.NpcFlags & 0x1000`).
+
 ### Why not VMaNGOS as the primary dump
 
 VMaNGOS core is GPL-2.0-or-later. The companion `vmangos/database`

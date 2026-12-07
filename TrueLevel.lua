@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.7.7"
+ns.version = "0.7.8"
 ns.debug = false
 
 local function printMsg(msg)
@@ -151,10 +151,24 @@ function App:skip()
   local progress = ns.Progress.forGuide(guide.id)
   local result = ns.Engine.resolve(guide, world, progress)
   if result.current then
-    ns.Engine.skip(progress, result.current)
+    ns.Engine.skip(progress, result.current, guide)
     ns.Progress.saveGuide(guide.id, progress)
   end
   return self:resolve("skip")
+end
+
+function App:skipStep()
+  local world, guide = self:capture()
+  if not guide then
+    return
+  end
+  local progress = ns.Progress.forGuide(guide.id)
+  local result = ns.Engine.resolve(guide, world, progress)
+  if result.current then
+    ns.Engine.skipStep(progress, result.current)
+    ns.Progress.saveGuide(guide.id, progress)
+  end
+  return self:resolve("skipstep")
 end
 
 function App:unskip()

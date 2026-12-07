@@ -167,9 +167,13 @@ function Snapshot.capture(guide)
       if type(oi) == "table" then
         for i = 1, #oi do
           local itemId = oi[i]
-          if itemId and not seen[itemId] and ns.QuestDB.vendorRow(itemId) then
-            seen[itemId] = true
-            world.itemCount[itemId] = C.itemCount(itemId)
+          if itemId and not seen[itemId] then
+            local track = ns.QuestDB.vendorRow(itemId)
+              or (ns.QuestDB.isCraftedItem and ns.QuestDB.isCraftedItem(itemId))
+            if track then
+              seen[itemId] = true
+              world.itemCount[itemId] = C.itemCount(itemId)
+            end
           end
         end
       end

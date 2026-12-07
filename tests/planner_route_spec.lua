@@ -92,7 +92,7 @@ H.describe("Theramore hub-first vs Lost Point (0.6.2 screenshot)", function()
   H.it("sends the player to Lost Point once Theramore pickups are done", function()
     local g = ns.Registry.get("alliance-30-45")
     local p = progress()
-    skipDustAccepts(g, p)
+    skipDustAccepts(g, p, { [1286] = true })
     local w = theramoreInn({
       [1286] = { complete = true, objectives = {} },
     })

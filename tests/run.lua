@@ -37,6 +37,7 @@ dofile(root .. "/tests/level_fit_spec.lua")
 dofile(root .. "/tests/orcreport_spec.lua")
 dofile(root .. "/tests/inzone_spec.lua")
 dofile(root .. "/tests/avail_spec.lua")
+dofile(root .. "/tests/crafted_spec.lua")
 dofile(root .. "/tests/package_spec.lua")
 
 harness.summary()

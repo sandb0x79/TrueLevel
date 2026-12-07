@@ -88,6 +88,47 @@ function Engine.questOn(world, questID)
   return questID and world.onQuest[questID] ~= nil
 end
 
+-- True when the live log still has unfinished objective counts. Empty
+-- GetQuestObjectives is not "open" by itself (Forever speak-with).
+function Engine.objectivesOpen(world, questID)
+  local q = questID and world.onQuest and world.onQuest[questID]
+  if not q or q.complete then
+    return false
+  end
+  local objs = q.objectives
+  if objs then
+    for i = 1, #objs do
+      local o = objs[i]
+      if not o.finished then
+        return true
+      end
+      local need, have = o.numRequired, o.numFulfilled
+      if need and have and have < need then
+        return true
+      end
+    end
+    -- Explicit empty {} is Forever speak-with / a fixture, not 0/N.
+    return false
+  end
+  if ns.QuestDB and ns.QuestDB.hasListedObjectives and ns.QuestDB.hasListedObjectives(questID) then
+    return true
+  end
+  return false
+end
+
+local function guideHasKind(guide, quest, kind)
+  if not guide or not quest or not guide.steps then
+    return false
+  end
+  for i = 1, #guide.steps do
+    local s = guide.steps[i]
+    if s.quest == quest and s.kind == kind then
+      return true
+    end
+  end
+  return false
+end
+
 -- Live C_QuestLog wins. A turn-in is ready only when the quest is in the
 -- log AND (ReadyForTurnIn / IsComplete, or every listed objective is done).
 -- Empty GetQuestObjectives is NOT automatically ready: Forever often
@@ -99,6 +140,9 @@ function Engine.questReady(world, questID)
     return false
   end
   if q.complete then
+    return true
+  end
+  if ns.QuestDB and ns.QuestDB.craftedHaveItem and ns.QuestDB.craftedHaveItem(questID, world) then
     return true
   end
   local objs = q.objectives
@@ -247,8 +291,9 @@ local function questOverrideSkip(step, world, progress)
   if not q or not progress.skippedQuests[q] then
     return false
   end
-  -- Live log always wins: if they accepted or turned it in anyway, unsink.
-  if Engine.questOn(world, q) or Engine.questDone(world, q) then
+  -- /tl skip hides the whole quest until /tl unskip, even if it stays in
+  -- the log. Live completion (turned in) still drops it from the route.
+  if Engine.questDone(world, q) then
     return false
   end
   return true
@@ -342,12 +387,27 @@ function Engine.stepSatisfied(step, world, progress, guide)
     if Engine.questDone(world, q) or Engine.questReady(world, q) then
       return true, "objectives-done"
     end
+    if ns.QuestDB and ns.QuestDB.craftedHaveItem and ns.QuestDB.craftedHaveItem(q, world) then
+      return true, "in-bags"
+    end
     return false, "need-complete"
   end
 
   if kind == "turnin" then
     if Engine.questDone(world, q) then
       return true, "turned-in"
+    end
+    if not Engine.questOn(world, q) then
+      return true, "not-in-log"
+    end
+    if not Engine.questReady(world, q) then
+      -- Never generate a turn-in while listed objectives are still open,
+      -- even if the matching complete was skipstep'd. Speak-with quests
+      -- with empty objectives and no complete step still use this row as
+      -- the "go talk" action (Mathias, Simple Request).
+      if Engine.objectivesOpen(world, q) or guideHasKind(guide, q, "complete") then
+        return true, "objectives-open"
+      end
     end
     return false, "need-turnin"
   end
@@ -394,8 +454,10 @@ function Engine.stepSatisfied(step, world, progress, guide)
 end
 
 local function clearStaleQuestSkips(world, progress)
+  -- Only drop a skip after the quest is actually turned in. Staying in the
+  -- log used to unsink /tl skip, which then offered the unready turn-in.
   for q, _ in pairs(progress.skippedQuests) do
-    if Engine.questOn(world, q) or Engine.questDone(world, q) then
+    if Engine.questDone(world, q) then
       progress.skippedQuests[q] = nil
     end
   end
@@ -490,17 +552,62 @@ function Engine.resolve(guide, world, progress)
   }
 end
 
-function Engine.skip(progress, step)
+local function markQuestSteps(progress, guide, quest)
+  local ids = {}
+  if not quest then
+    return ids
+  end
+  if guide and guide.steps then
+    for i = 1, #guide.steps do
+      local s = guide.steps[i]
+      if s.quest == quest and s.id then
+        progress.skipped[s.id] = true
+        ids[#ids + 1] = s.id
+      end
+    end
+  end
+  return ids
+end
+
+-- Skip the whole quest (pickup, objectives, turn-in). Persisted per character.
+function Engine.skip(progress, step, guide)
+  if not step then
+    return
+  end
+  progress.pinnedStepId = nil
+  progress.skipOrder = progress.skipOrder or {}
+  if not step.quest then
+    progress.skipped[step.id] = true
+    progress.skipOrder[#progress.skipOrder + 1] = { id = step.id, scope = "step" }
+    return
+  end
+  local ids = markQuestSteps(progress, guide, step.quest)
+  if step.id then
+    progress.skipped[step.id] = true
+  end
+  progress.skippedQuests[step.quest] = true
+  progress.skipOrder[#progress.skipOrder + 1] = {
+    id = step.id,
+    quest = step.quest,
+    scope = "quest",
+    stepIds = ids,
+  }
+end
+
+-- Old single-step skip: hide this step only. Turn-ins still require
+-- IsComplete / finished objectives (see stepSatisfied).
+function Engine.skipStep(progress, step)
   if not step then
     return
   end
   progress.skipped[step.id] = true
   progress.pinnedStepId = nil
-  if step.quest then
-    progress.skippedQuests[step.quest] = true
-  end
   progress.skipOrder = progress.skipOrder or {}
-  progress.skipOrder[#progress.skipOrder + 1] = { id = step.id, quest = step.quest }
+  progress.skipOrder[#progress.skipOrder + 1] = {
+    id = step.id,
+    quest = step.quest,
+    scope = "step",
+  }
 end
 
 function Engine.unskip(progress, guide)
@@ -513,10 +620,27 @@ function Engine.unskip(progress, guide)
     return nil
   end
   progress.skipOrder[#progress.skipOrder] = nil
+  local scope = rec.scope
+  if not scope then
+    -- Legacy records set both skipped[id] and skippedQuests[quest].
+    scope = rec.quest and "quest" or "step"
+  end
   if rec.id then
     progress.skipped[rec.id] = nil
   end
-  if rec.quest then
+  if rec.stepIds then
+    for i = 1, #rec.stepIds do
+      progress.skipped[rec.stepIds[i]] = nil
+    end
+  elseif scope == "quest" and rec.quest and guide and guide.steps then
+    for i = 1, #guide.steps do
+      local s = guide.steps[i]
+      if s.quest == rec.quest and s.id then
+        progress.skipped[s.id] = nil
+      end
+    end
+  end
+  if scope == "quest" and rec.quest then
     progress.skippedQuests[rec.quest] = nil
     if ns.Availability and ns.Availability.unmark then
       ns.Availability.unmark(rec.quest)
@@ -572,8 +696,8 @@ function Engine.previous(guide, world, progress)
         return
       end
       local ok, why = Engine.stepSatisfied(step, world, progress, guide)
-      if ok and (why == "quest-skipped" or why == "prereq-skipped" or why == "grey" or why == "later-progress" or why == "out-of-bracket") then
-        -- Cascade from an earlier skip or a mid-route join; keep walking.
+      if ok and (why == "quest-skipped" or why == "prereq-skipped" or why == "grey" or why == "later-progress" or why == "out-of-bracket" or why == "objectives-open" or why == "not-in-log") then
+        -- Cascade from an earlier skip, unready turn-in, or a mid-route join.
       else
         -- World already satisfies it (turned in, etc.). Pin for display only.
         progress.pinnedStepId = step.id

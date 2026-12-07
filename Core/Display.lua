@@ -11,7 +11,12 @@ function Display.kindLabel(step)
   if not step then
     return ""
   end
-  return ns.Util.kindVerb(step.kind)
+  local v = ns.Util.kindVerb(step.kind)
+  if step.singleSpawn then
+    local rare = (ns.L and ns.L["RARE_SPAWN"]) or "rare/single spawn, may need to wait"
+    return v .. "  ·  " .. rare
+  end
+  return v
 end
 
 function Display.kindIcon(kind)
@@ -34,6 +39,54 @@ function Display.formatYards(yards)
   return string.format("%.0f yd", yards)
 end
 
+function Display.objectiveRemaining(step, world)
+  if not step or step.kind ~= "complete" or not world or not step.quest then
+    return false
+  end
+  local q = world.onQuest and world.onQuest[step.quest]
+  local objs = q and q.objectives
+  if not objs or #objs == 0 then
+    return not (q and q.complete)
+  end
+  for i = 1, #objs do
+    if not objs[i].finished then
+      return true
+    end
+  end
+  return false
+end
+
+-- Empty kill/loot pin: once the player is inside ~30 yd and the objective
+-- is still unfinished, point them at /tl skip instead of sitting at 0 yd.
+function Display.notHereHint(step, yards, world)
+  if not step or step.inArea then
+    return nil
+  end
+  local limit = (ns.Planner and ns.Planner.WHILE_HERE_YARDS) or 30
+  if not yards or yards > limit then
+    return nil
+  end
+  if step.locationUnverified or step.preciseArrow == false then
+    return (ns.L and ns.L["LOCATION_UNVERIFIED"]) or "location unverified"
+  end
+  local kill = ns.Planner and ns.Planner.isKillObjective and ns.Planner.isKillObjective(step)
+  if kill and Display.objectiveRemaining(step, world) then
+    return (ns.L and ns.L["NOT_HERE"]) or "Not here? /tl skip"
+  end
+  return nil
+end
+
+function Display.arrowDistance(step, yards, world)
+  if step and step.inArea then
+    return (ns.L and ns.L["IN_AREA"]) or "In area"
+  end
+  local skip = Display.notHereHint(step, yards, world)
+  if skip then
+    return skip
+  end
+  return Display.formatYards(yards)
+end
+
 -- One line: "Hillsbrad Foothills  ·  46.0, 31.0  ·  82 yd"
 function Display.whereHint(step, world)
   local w = step and step.where
@@ -49,6 +102,8 @@ function Display.whereHint(step, world)
   end
   if step.inArea then
     parts[#parts + 1] = (ns.L and ns.L["IN_AREA"]) or "In area"
+  elseif step.locationUnverified and (not w.x or not w.y) then
+    parts[#parts + 1] = (ns.L and ns.L["LOCATION_UNVERIFIED"]) or "location unverified"
   elseif world and w.x and world.x and world.y then
     local yards
     if ns.Compat and ns.Compat.worldDistance then
@@ -57,7 +112,7 @@ function Display.whereHint(step, world)
       yards = ns.Compat.worldDistance(fromMap, world.x, world.y, toMap, w.x, w.y)
     end
     if yards then
-      parts[#parts + 1] = Display.formatYards(yards)
+      parts[#parts + 1] = Display.arrowDistance(step, yards, world)
     end
   end
   return table.concat(parts, "  ·  ")
@@ -254,7 +309,28 @@ function Display.awayHint(away)
   end
   local L = ns.L or {}
   local s = away[1]
+  for i = 1, #away do
+    local cand = away[i]
+    if cand.kind == "complete" and ns.QuestDB and ns.QuestDB.isCraftedObjective
+      and ns.QuestDB.isCraftedObjective(cand.quest) then
+      s = cand
+      break
+    end
+  end
   local title = ns.Util.stepTitle(s)
+  if s.kind == "complete" and ns.QuestDB and ns.QuestDB.isCraftedObjective
+    and ns.QuestDB.isCraftedObjective(s.quest) then
+    local bit = (L["NEEDS_CRAFTED"] or "Needs crafted item") .. ": " .. title
+    local npc = s.where and s.where.npc
+    local map = s.where and s.where.map
+    if npc and npc ~= "" and map and map ~= "" then
+      return bit .. " (" .. npc .. ", " .. map .. ")"
+    end
+    if map and map ~= "" then
+      return bit .. " (" .. map .. ")"
+    end
+    return bit
+  end
   local map = s.where and s.where.map
   if map and map ~= "" then
     return (L["OUT_OF_WAY"] or "Out of the way") .. ": " .. title .. " (" .. map .. ")"

@@ -249,7 +249,7 @@ function UI:create()
   nxt:SetPoint("LEFT", prev, "RIGHT", 2, 0)
   self.nextBtn = nxt
 
-  local skip = texButton(f, 20, "Interface\\Buttons\\UI-GroupLoot-Pass-Up", "Interface\\Buttons\\UI-GroupLoot-Pass-Down", ns.L["SKIP"] or "Skip this step", function()
+  local skip = texButton(f, 20, "Interface\\Buttons\\UI-GroupLoot-Pass-Up", "Interface\\Buttons\\UI-GroupLoot-Pass-Down", ns.L["SKIP"] or "Skip this quest", function()
     ns.App:skip()
   end)
   skip:SetPoint("LEFT", nxt, "RIGHT", 8, 0)
@@ -438,10 +438,10 @@ function UI:createMenu()
     return b
   end
 
-  row(ns.L["SKIP"] or "Skip this step", -10, function()
+  row(ns.L["SKIP"] or "Skip this quest", -10, function()
     ns.App:skip()
   end)
-  row(ns.L["UNSKIP"] or "Unskip last step", -30, function()
+  row(ns.L["UNSKIP"] or "Unskip last skip", -30, function()
     ns.App:unskip()
   end)
   row(ns.L["SYNC"] or "Resync from quest log", -50, function()
@@ -652,6 +652,10 @@ function UI:render(guide, result, world)
   local body = step.text or ""
   if step.note then
     body = body .. "  " .. colorize("9a9488", step.note)
+  elseif step.singleSpawn then
+    body = body .. "  " .. colorize("9a9488", ns.L["RARE_SPAWN"] or "rare/single spawn, may need to wait")
+  elseif step.locationUnverified then
+    body = body .. "  " .. colorize("9a9488", ns.L["LOCATION_UNVERIFIED"] or "location unverified")
   elseif step.where and step.where.coordsVerified == false then
     body = body .. "  " .. colorize("9a9488", ns.L["UNVERIFIED"] or "coords unverified")
   end

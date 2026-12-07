@@ -134,13 +134,56 @@ H.describe("skip and previous", function()
     H.eq(F.currentId(g, w, p), "q3-a")
   end)
 
-  H.it("picking up a skipped quest anyway lets the live log win", function()
+  H.it("skipping a quest hides complete and turn-in even if it stays in the log", function()
     local g, p = F.guide(), F.progress()
-    ns.Engine.skip(p, g.steps[1])
     local w = F.world({
-      onQuest = { [1] = { complete = false, objectives = { { finished = false } } } },
+      onQuest = { [1] = { complete = false, objectives = { { finished = false, numFulfilled = 0, numRequired = 10 } } } },
     })
     H.eq(F.currentId(g, w, p), "q1-c")
+    ns.Engine.skip(p, g.steps[2], g) -- complete of quest 1
+    local id = F.currentId(g, w, p)
+    H.neq(id, "q1-c")
+    H.neq(id, "q1-t")
+    H.isTrue(p.skippedQuests[1], "skip must survive resolve while the quest is still in the log")
+    ns.Engine.unskip(p, g)
+    H.eq(F.currentId(g, w, p), "q1-c")
+  end)
+
+  H.it("skipstep hides only that step and still refuses an unready turn-in", function()
+    local g, p = F.guide(), F.progress()
+    local w = F.world({
+      onQuest = { [1] = { complete = false, objectives = { { finished = false, numFulfilled = 0, numRequired = 10 } } } },
+    })
+    ns.Engine.skipStep(p, g.steps[2]) -- complete only
+    H.isTrue(p.skipped["q1-c"])
+    H.isTrue(not p.skippedQuests[1])
+    local id, r = F.currentId(g, w, p)
+    H.neq(id, "q1-t", "unready turn-in must not become current")
+    if r.current then
+      H.neq(r.current.kind, "turnin")
+    end
+    local ok, why = ns.Engine.stepSatisfied(g.steps[3], w, p, g)
+    H.isTrue(ok)
+    H.eq(why, "objectives-open")
+  end)
+
+  H.it("an unready turn-in is never current even if every other step is force-done", function()
+    local g, p = F.guide(), F.progress()
+    local w = F.world({
+      onQuest = { [1] = { complete = false, objectives = { { finished = false, numFulfilled = 0, numRequired = 10 } } } },
+    })
+    for i = 1, #g.steps do
+      if g.steps[i].id ~= "q1-t" then
+        p.forceDone[g.steps[i].id] = true
+      end
+    end
+    local id, r = F.currentId(g, w, p)
+    H.neq(id, "q1-t")
+    if r.current then
+      H.neq(r.current.kind, "turnin")
+    end
+    H.isFalse(ns.Engine.questReady(w, 1))
+    H.isFalse(ns.Planner.isActionable(g.steps[3], w, "need-turnin"))
   end)
 
   H.it("previous undoes a skip", function()
