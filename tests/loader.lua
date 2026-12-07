@@ -31,6 +31,7 @@ local files = {
   "DB/Index.lua",
   "DB/Chains.lua",
   "DB/Areas.lua",
+  "DB/Escorts.lua",
   "Core/Util.lua",
   "Core/Display.lua",
   "Core/Compat.lua",

@@ -318,6 +318,89 @@ H.describe("0.7.9 events: registration, churn, one capture per resolve", functio
     ns.App.resolve = savedResolve
   end)
 
+  H.it("players and other non-NPC units read as no change", function()
+    ns.App.resolve = function()
+      resolves = resolves + 1
+    end
+    local savedOnUnit, savedNpc, savedName = ns.Recorder.onUnit, ns.Compat.unitNpcId, ns.Compat.unitName
+    local savedGUID, savedIsPlayer = _G.UnitGUID, _G.UnitIsPlayer
+    ns.Recorder.onUnit = function() end
+    ns.Compat.unitNpcId = function()
+      return nil
+    end
+    local name = "Alice"
+    ns.Compat.unitName = function()
+      return name
+    end
+    _G.UnitGUID = function()
+      return "Player-1-0000ABCD"
+    end
+    fire("UPDATE_MOUSEOVER_UNIT")
+    resolves = 0
+    for _, who in ipairs({ "Bob", "Carol", "Dave" }) do
+      name = who
+      fire("UPDATE_MOUSEOVER_UNIT")
+    end
+    H.eq(resolves, 0, "distinct players under the cursor must not resolve")
+    -- Negative control: a client with no UnitGUID falls back to the name.
+    _G.UnitGUID = nil
+    _G.UnitIsPlayer = function()
+      return false
+    end
+    name = "Stinky"
+    fire("UPDATE_MOUSEOVER_UNIT")
+    H.eq(resolves, 1, "name fallback should resolve when UnitGUID is missing")
+    -- Even then a player is no change.
+    _G.UnitIsPlayer = function()
+      return true
+    end
+    name = "Erin"
+    fire("UPDATE_MOUSEOVER_UNIT")
+    name = "Frank"
+    fire("UPDATE_MOUSEOVER_UNIT")
+    H.eq(resolves, 2, "players read as no NPC without UnitGUID too")
+    _G.UnitGUID, _G.UnitIsPlayer = savedGUID, savedIsPlayer
+    ns.Recorder.onUnit, ns.Compat.unitNpcId, ns.Compat.unitName = savedOnUnit, savedNpc, savedName
+    ns.App.resolve = savedResolve
+  end)
+
+  H.it("BAG_UPDATE_DELAYED failing to register falls back to a gated BAG_UPDATE", function()
+    local handlers = ns.Events.handlers
+    -- Negative control: a client that knows BAG_UPDATE_DELAYED gets no BAG_UPDATE.
+    local okTarget = { RegisterEvent = function() end }
+    ns.Events.registerAll(okTarget)
+    H.isNil(handlers.BAG_UPDATE)
+    local got = {}
+    local target = {
+      RegisterEvent = function(_, ev)
+        if ev == "BAG_UPDATE_DELAYED" then
+          error("unknown event " .. ev)
+        end
+        got[ev] = true
+      end,
+    }
+    local failed = ns.Events.registerAll(target)
+    H.isTrue(got.BAG_UPDATE, "BAG_UPDATE should be registered as the fallback")
+    H.notNil(handlers.BAG_UPDATE)
+    H.eq(failed[1], "BAG_UPDATE_DELAYED")
+    ns.App.resolve = function()
+      resolves = resolves + 1
+    end
+    local savedWorld = ns.lastWorld
+    _G.MockPlayer.itemCount = { [3713] = 0 }
+    ns.lastWorld = ns.Snapshot.fromTest({ itemCount = { [3713] = 0 } })
+    resolves = 0
+    fire("BAG_UPDATE")
+    fire("BAG_UPDATE")
+    H.eq(resolves, 0, "untracked bag churn must not resolve")
+    _G.MockPlayer.itemCount = { [3713] = 3 }
+    fire("BAG_UPDATE")
+    H.eq(resolves, 1)
+    handlers.BAG_UPDATE = nil
+    ns.lastWorld = savedWorld
+    ns.App.resolve = savedResolve
+  end)
+
   H.it("App:capture does one full snapshot once a previous world exists", function()
     resetChar()
     wowapi.reset()
@@ -346,17 +429,17 @@ H.describe("0.7.9 events: registration, churn, one capture per resolve", functio
 end)
 
 H.describe("0.7.9 escort quests stay current (Stinky's Escape 1222)", function()
-  local function escortWorld(fields)
+  local function escortWorld(fields, questID)
     fields = fields or {}
     local w = {
       level = 34, class = "ROGUE", race = "Human", faction = "Alliance",
       mapID = DUST, zone = "Dustwallow Marsh", x = 46.9, y = 17.5,
       onQuest = {
-        [1222] = {
+        [questID or 1222] = {
           complete = fields.complete or false,
           failed = fields.failed,
           objectives = {
-            { text = "Help Stinky find Bogbean Leaves", type = "event",
+            { text = fields.text or "Help Stinky find Bogbean Leaves", type = fields.otype or "event",
               finished = fields.complete or false, numFulfilled = 0, numRequired = 1 },
           },
         },
@@ -370,13 +453,25 @@ H.describe("0.7.9 escort quests stay current (Stinky's Escape 1222)", function()
     return ns.Engine.resolve(g, w, ns.Progress.newEmpty())
   end
 
-  H.it("an escort in progress is the current step and follows the player", function()
+  H.it("the allowlist holds both Stinky quests and only DB quests with no listed objectives", function()
+    H.isTrue(ns.Escorts[1222])
+    H.isTrue(ns.Escorts[1270])
+    local n = 0
+    for id, flag in pairs(ns.Escorts) do
+      n = n + 1
+      H.isTrue(flag == true, "entry " .. id .. " must be true")
+      H.notNil(ns._QD.Q[id], "escort " .. id .. " missing from DB/Quest.lua")
+      H.isFalse(ns.QuestDB.hasListedObjectives(id), "escort " .. id .. " lists kill/object/item objectives")
+    end
+    H.isTrue(n >= 2)
+    -- Negative control: the same check does fail on a kill quest.
+    H.isTrue(ns.QuestDB.hasListedObjectives(7), "Kobold Camp Cleanup should list kills")
+  end)
+
+  H.it("an allowlisted escort in progress is the current step and follows the player", function()
     resetChar()
-    _G.MockNow = 1000
-    ns.Planner.noteAccepted(1222, 1000)
     local w = escortWorld()
     local r = resolve(w)
-    _G.MockNow = nil
     H.notNil(r.current)
     H.eq(r.current.quest, 1222, "current quest " .. tostring(r.current.quest) .. " " .. tostring(r.current.text))
     H.isTrue(r.current.escort)
@@ -386,40 +481,47 @@ H.describe("0.7.9 escort quests stay current (Stinky's Escape 1222)", function()
     H.isFalse(ns.Planner.isLowConfidence(r.current, w))
   end)
 
-  H.it("once complete, the turn-in routes normally (not the escort step)", function()
+  H.it("the Horde Stinky's Escape (1270) pins too", function()
     resetChar()
-    _G.MockNow = 1000
-    ns.Planner.noteAccepted(1222, 1000)
-    local w = escortWorld({ complete = true })
-    local r = resolve(w)
-    _G.MockNow = nil
+    H.notNil(ns.Planner.escortStep(escortWorld(nil, 1270), ns.Progress.newEmpty()))
+  end)
+
+  H.it("an exploration quest with an event objective does not pin", function()
+    resetChar()
+    local explore = escortWorld({ text = "Scout through the Fargodeep Mine" }, 62)
+    H.isNil(ns.Planner.escortStep(explore, ns.Progress.newEmpty()))
+    local r = resolve(explore)
     H.isFalse(r.current and r.current.escort or false)
+    -- Negative control: the identical objective on an allowlisted ID pins.
+    H.notNil(ns.Planner.escortStep(escortWorld({ text = "Scout through the Fargodeep Mine" }), ns.Progress.newEmpty()))
   end)
 
-  H.it("a failed escort, or an old event quest with no accept record, does not pin", function()
+  H.it("an untyped objective on an unlisted quest does not pin, even with its starter targeted", function()
     resetChar()
-    _G.MockNow = 1000
-    ns.Planner.noteAccepted(1222, 1000)
-    H.isNil(ns.Planner.escortStep(escortWorld({ failed = true }), ns.Progress.newEmpty()))
-    resetChar()
-    H.isNil(ns.Planner.escortStep(escortWorld(), ns.Progress.newEmpty()))
-    ns.Planner.noteAccepted(1222, 0)
-    H.isNil(ns.Planner.escortStep(escortWorld(), ns.Progress.newEmpty(), 0 + ns.Planner.ESCORT_SECONDS + 1))
-    _G.MockNow = nil
+    local w = escortWorld({ otype = false }, 1448)
+    w.onQuest[1448].objectives[1].type = nil
+    w.targetNpcId = ns.QuestDB.starterNpcId(1448)
+    w.mouseoverNpcId = w.targetNpcId
+    H.isNil(ns.Planner.escortStep(w, ns.Progress.newEmpty()))
   end)
 
-  H.it("targeting the escorted NPC re-arms it after a restart", function()
+  H.it("complete, failed or abandoned releases the pin", function()
     resetChar()
-    local w = escortWorld()
-    w.targetNpcId = 4880
-    H.notNil(ns.Planner.escortStep(w, ns.Progress.newEmpty()))
+    local p = ns.Progress.newEmpty()
+    H.notNil(ns.Planner.escortStep(escortWorld(), p))
+    H.isNil(ns.Planner.escortStep(escortWorld({ complete = true }), p))
+    H.isNil(ns.Planner.escortStep(escortWorld({ failed = true }), p))
+    local abandoned = escortWorld()
+    abandoned.onQuest[1222] = nil
+    H.isNil(ns.Planner.escortStep(abandoned, p))
+    local r = resolve(escortWorld({ complete = true }))
+    H.isFalse(r.current and r.current.escort or false)
   end)
 
   H.it("/tl skip on the quest still hides the escort", function()
     resetChar()
-    ns.Planner.noteAccepted(1222, 0)
     local p = ns.Progress.newEmpty()
     p.skippedQuests[1222] = true
-    H.isNil(ns.Planner.escortStep(escortWorld(), p, 10))
+    H.isNil(ns.Planner.escortStep(escortWorld(), p))
   end)
 end)

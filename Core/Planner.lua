@@ -891,88 +891,47 @@ function Planner.isLowConfidence(step, world)
   return true
 end
 
--- Escort / event quests (Stinky's Escape 1222). The objective is an event
+-- Escort quests (Stinky's Escape 1222 / 1270). The objective is an event
 -- ("Help Stinky find Bogbean Leaves"), not a kill, item or object, so the
 -- DB has no objective list and the generic complete step aims at the ender
 -- in town. While the escort runs it must stay the current step and follow
 -- the player, never be held as a far delivery or handed to another target.
-Planner.ESCORT_SECONDS = 15 * 60
-
-local function acceptLog()
-  local db = ns.charDB or TrueLevelCharDB
-  if db then
-    db.acceptedAt = db.acceptedAt or {}
-    return db.acceptedAt
-  end
-  Planner.sessionAccepts = Planner.sessionAccepts or {}
-  return Planner.sessionAccepts
+--
+-- Exploration quests also carry live "event" objectives, so the objective
+-- type cannot mark an escort. Only quests in the curated DB/Escorts.lua
+-- allowlist pin, and only while they are in the log, not complete and not
+-- failed: abandoning, failing or finishing the escort releases the pin.
+function Planner.isEscortQuest(questID)
+  return questID ~= nil and ns.Escorts ~= nil and ns.Escorts[questID] == true
 end
 
--- QUEST_ACCEPTED. GetTime() survives /reload, so an escort accepted just
--- before a reload is still recognised as running.
-function Planner.noteAccepted(questID, now)
-  if not questID then
-    return
-  end
-  now = now or (GetTime and GetTime()) or 0
-  local log = acceptLog()
-  for id, t in pairs(log) do
-    if now - t > Planner.ESCORT_SECONDS or now < t then
-      log[id] = nil
-    end
-  end
-  log[questID] = now
-end
-
--- The open event objective of an in-log, not complete, not failed quest
--- whose every unfinished objective is an event. A live objective with no
--- type counts only when the DB lists no kill / object / item either, so a
--- kill quest with a missing type still routes to its mobs. Explicit empty
--- objectives ({} on Forever speak-with quests) are not an escort.
+-- The open objective of an allowlisted escort in progress, or nil. An
+-- escort whose objectives the client has not filled in yet still pins
+-- (an empty placeholder is returned); one whose every objective is
+-- finished does not, since the turn-in routes normally.
 function Planner.escortObjective(world, questID)
-  local q = world and world.onQuest and world.onQuest[questID]
-  if not q or q.complete or q.failed or type(q.objectives) ~= "table" then
+  if not Planner.isEscortQuest(questID) then
     return nil
   end
-  local dbLists = ns.QuestDB and ns.QuestDB.hasListedObjectives and ns.QuestDB.hasListedObjectives(questID)
-  local open
+  local q = world and world.onQuest and world.onQuest[questID]
+  if not q or q.complete or q.failed then
+    return nil
+  end
+  if type(q.objectives) ~= "table" or #q.objectives == 0 then
+    return {}
+  end
   for i = 1, #q.objectives do
     local o = q.objectives[i]
     if type(o) == "table" and not o.finished then
-      if o.type == "event" then
-        open = open or o
-      elseif o.type == nil and not dbLists then
-        open = open or o
-      else
-        return nil
-      end
+      return o
     end
   end
-  return open
-end
-
--- An event objective is only treated as a running escort for
--- ESCORT_SECONDS after the accept (exploration quests also use event
--- objectives and must not pin the step forever), or while the escorted
--- NPC is the live target / mouseover after a client restart.
-function Planner.escortActive(world, questID, now)
-  now = now or (GetTime and GetTime()) or 0
-  local t = acceptLog()[questID]
-  if t and now >= t and now - t <= Planner.ESCORT_SECONDS then
-    return true
-  end
-  local starter = ns.QuestDB and ns.QuestDB.starterNpcId and ns.QuestDB.starterNpcId(questID)
-  if starter and world then
-    if world.targetNpcId == starter or world.mouseoverNpcId == starter or world.talkNpcId == starter then
-      return true
-    end
-  end
-  return false
+  return nil
 end
 
 -- The step to show while an escort runs, or nil. Follows the player: the
 -- arrow sits on the player's own position, so it never points elsewhere.
-function Planner.escortStep(world, progress, now)
+function Planner.escortStep(world, progress)
   if not world or not world.onQuest then
     return nil
   end
@@ -985,7 +944,7 @@ function Planner.escortStep(world, progress, now)
     local id = ids[i]
     local skipped = progress and progress.skippedQuests and progress.skippedQuests[id]
     local obj = not skipped and Planner.escortObjective(world, id)
-    if obj and Planner.escortActive(world, id, now) then
+    if obj then
       local Q = ns.QuestDB
       local row = Q and Q.row and Q.row(id)
       local title = (row and row[1]) or obj.text or ("Quest " .. id)

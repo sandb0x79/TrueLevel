@@ -50,11 +50,17 @@ local lastUnitNpc = {}
 function Events.unitChanged(unit)
   local C = ns.Compat
   local id = C and C.unitNpcId and C.unitNpcId(unit) or nil
-  local name = id == nil and C and C.unitName and C.unitName(unit) or nil
-  -- Without an NPC ID (stubbed client), fall back to the name so the
-  -- name-matched pickups still react; players have no ID either, which is
-  -- why the ID wins whenever it exists.
-  local key = id or (name and ("name:" .. name)) or false
+  local key = id or false
+  -- Players, objects and empty space have no NPC ID and all read as
+  -- "no NPC", so sweeping the cursor over a crowd of players resolves
+  -- nothing. Only a client without UnitGUID (a stub that cannot report
+  -- NPC IDs at all) falls back to the unit name, so the name-matched
+  -- pickups still react there; players are excluded even then.
+  if id == nil and not UnitGUID then
+    local isPlayer = UnitIsPlayer and UnitIsPlayer(unit)
+    local name = not isPlayer and C and C.unitName and C.unitName(unit) or nil
+    key = name and ("name:" .. name) or false
+  end
   local before = lastUnitNpc[unit]
   if before == nil then
     before = false
@@ -157,9 +163,6 @@ end
 handlers.QUEST_ACCEPTED = function(a, b)
   if ns.Recorder then
     ns.Recorder.onQuestAccepted(a, b or a)
-  end
-  if ns.Planner and ns.Planner.noteAccepted then
-    ns.Planner.noteAccepted(b or a)
   end
   return resolveNow("accept")
 end
@@ -327,14 +330,35 @@ frame:SetScript("OnEvent", function(_, event, ...)
   end
 end)
 
+-- An event that fails to register falls back to an older event with the
+-- same handler. BAG_UPDATE fires per bag slot, but the handler is gated by
+-- bagsChanged and queueResolve coalesces the burst, so vendor and crafted
+-- item counts still update on a client without BAG_UPDATE_DELAYED.
+Events.fallbacks = {
+  BAG_UPDATE_DELAYED = "BAG_UPDATE",
+}
+
 -- One event the client does not know (renamed or missing on Forever) must
 -- not abort registration of the rest. Returns the events that failed.
 function Events.registerAll(target)
   local failed = {}
+  local events = {}
   for event in pairs(handlers) do
+    events[#events + 1] = event
+  end
+  table.sort(events)
+  for _, event in ipairs(events) do
     local ok = pcall(target.RegisterEvent, target, event)
     if not ok then
       failed[#failed + 1] = event
+      local alt = Events.fallbacks[event]
+      if alt and handlers[alt] == nil then
+        handlers[alt] = handlers[event]
+        if not pcall(target.RegisterEvent, target, alt) then
+          handlers[alt] = nil
+          failed[#failed + 1] = alt
+        end
+      end
     end
   end
   table.sort(failed)
