@@ -32,13 +32,70 @@ function Engine.isTravelKind(kind)
   return TRAVEL[kind] and true or false
 end
 
+-- Per-guide lookup tables, built once per guide and reused by every resolve.
+-- isBehind / isOptionalDeferred run for each step, and each used to rescan
+-- the guide for a step index and a quest's first index (O(n^3) per resolve).
+-- The cache is keyed weakly by the guide table and rebuilt when its steps
+-- table or step count changes, so a regenerated DB guide never reads stale
+-- indexes.
+local indexCache = setmetatable({}, { __mode = "k" })
+
+function Engine.guideIndex(guide)
+  if not guide or not guide.steps then
+    return nil
+  end
+  local steps = guide.steps
+  local n = #steps
+  local idx = indexCache[guide]
+  if idx and idx.steps == steps and idx.n == n then
+    return idx
+  end
+  idx = { steps = steps, n = n, byId = {}, firstOfQuest = {}, kinds = {}, acceptsOf = {} }
+  for i = 1, n do
+    local s = steps[i]
+    if s.id ~= nil and idx.byId[s.id] == nil then
+      idx.byId[s.id] = i
+    end
+    local q = s.quest
+    if q then
+      if idx.firstOfQuest[q] == nil then
+        idx.firstOfQuest[q] = i
+      end
+      local k = idx.kinds[q]
+      if not k then
+        k = {}
+        idx.kinds[q] = k
+      end
+      if s.kind then
+        k[s.kind] = true
+      end
+      if s.kind == "accept" then
+        local list = idx.acceptsOf[q]
+        if not list then
+          list = {}
+          idx.acceptsOf[q] = list
+        end
+        list[#list + 1] = s
+      end
+    end
+  end
+  indexCache[guide] = idx
+  return idx
+end
+
 function Engine.findStep(guide, id)
   if not guide or not id then
     return nil, nil
   end
-  for i = 1, #guide.steps do
-    if guide.steps[i].id == id then
-      return guide.steps[i], i
+  local idx = Engine.guideIndex(guide)
+  local i = idx and idx.byId[id]
+  if i and guide.steps[i] and guide.steps[i].id == id then
+    return guide.steps[i], i
+  end
+  -- Cache miss or a step edited in place: fall back to the scan.
+  for j = 1, #guide.steps do
+    if guide.steps[j].id == id then
+      return guide.steps[j], j
     end
   end
   return nil, nil
@@ -120,13 +177,9 @@ local function guideHasKind(guide, quest, kind)
   if not guide or not quest or not guide.steps then
     return false
   end
-  for i = 1, #guide.steps do
-    local s = guide.steps[i]
-    if s.quest == quest and s.kind == kind then
-      return true
-    end
-  end
-  return false
+  local idx = Engine.guideIndex(guide)
+  local k = idx and idx.kinds[quest]
+  return k and k[kind] and true or false
 end
 
 -- Live C_QuestLog wins. A turn-in is ready only when the quest is in the
@@ -173,12 +226,8 @@ local function firstIndexOfQuest(guide, quest)
   if not guide or not quest then
     return nil
   end
-  for i = 1, #guide.steps do
-    if guide.steps[i].quest == quest then
-      return i
-    end
-  end
-  return nil
+  local idx = Engine.guideIndex(guide)
+  return idx and idx.firstOfQuest[quest] or nil
 end
 
 local function laterQuestEvidence(step, world, guide, logOnly, newQuestOnly)
@@ -311,15 +360,15 @@ local function sameQuestAcceptSkipped(step, world, progress, guide)
   if Engine.questOn(world, step.quest) or Engine.questDone(world, step.quest) then
     return false
   end
-  for i = 1, #guide.steps do
-    local s = guide.steps[i]
-    if s.kind == "accept" and s.quest == step.quest then
-      if progress.skipped[s.id] then
-        return true
-      end
-      if requiredQuestsSkipped(s, world, progress) then
-        return true
-      end
+  local idx = Engine.guideIndex(guide)
+  local accepts = idx and idx.acceptsOf[step.quest] or {}
+  for i = 1, #accepts do
+    local s = accepts[i]
+    if progress.skipped[s.id] then
+      return true
+    end
+    if requiredQuestsSkipped(s, world, progress) then
+      return true
     end
   end
   return false

@@ -231,6 +231,26 @@ function MapOverlay:hideAll()
   hidePool(self.miniTicks)
 end
 
+-- Minimap pixel offset (+x east, +y north) from the player to a cluster
+-- centre. Map-percent deltas are not square in yards, so world positions
+-- (Compat.worldPosFromMap: continent, world X = north, world Y = west) are
+-- used whenever both ends convert; the percent guess is only a fallback.
+function MapOverlay.minimapOffset(pMap, px, py, ui, x, y, scale)
+  local ox = (x - px) * scale * 4
+  local oy = -(y - py) * scale * 4
+  if ns.Compat and ns.Compat.worldPosFromMap then
+    local _, wx1, wy1 = ns.Compat.worldPosFromMap(pMap, px, py)
+    local _, wx2, wy2 = ns.Compat.worldPosFromMap(ui or pMap, x, y)
+    if wx1 and wy1 and wx2 and wy2 then
+      local dNorth = wx2 - wx1
+      local dWest = wy2 - wy1
+      ox = (-dWest) * scale
+      oy = dNorth * scale
+    end
+  end
+  return ox, oy
+end
+
 function MapOverlay:layout()
   local p = self.pool or (ns.Areas and ns.Areas.pool)
   if not p then
@@ -294,21 +314,7 @@ function MapOverlay:layout()
             local minimapW = Minimap.GetWidth and Minimap:GetWidth() or 140
             local scale = (minimapW * 0.5) / math.max(view, 1)
             -- Map % delta is not square in yards; use world axes when we can.
-            local dxPct, dyPct = x - px, y - py
-            ox = dxPct * scale * 4
-            oy = -dyPct * scale * 4
-            if ns.Compat and ns.Compat.worldPosition then
-              local wx1, wy1 = ns.Compat.worldPosition(pMap, px, py)
-              local wx2, wy2 = ns.Compat.worldPosition(ui or pMap, x, y)
-              if wx1 and wx2 then
-                -- world X = north, Y = west. Minimap: +x east, +y north.
-                -- east = -dWest, north = dNorth
-                local dNorth = wx2 - wx1
-                local dWest = wy2 - wy1
-                ox = (-dWest) * scale
-                oy = dNorth * scale
-              end
-            end
+            ox, oy = MapOverlay.minimapOffset(pMap, px, py, ui or pMap, x, y, scale)
             msize = math.max(16, math.min(minimapW * 0.9, (rYards * 2) * scale))
             local distPx = math.sqrt(ox * ox + oy * oy)
             local half = minimapW * 0.5 - 6

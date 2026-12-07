@@ -14,7 +14,7 @@ end
 
 TrueLevel = {
   addonName = "TrueLevel",
-  version = "0.7.8",
+  version = "0.7.9",
   debug = false,
   L = {},
 }

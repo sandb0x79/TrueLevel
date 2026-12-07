@@ -138,8 +138,9 @@ end
 function Arrow:update(step, world)
   self.step = step
   self.world = world
-  -- Area objectives use clustered overlays, not a Blizzard pin. Always
-  -- drop a leftover user waypoint so a previous pickup does not stick.
+  -- Area objectives use clustered overlays, not a Blizzard pin. Drop a
+  -- leftover waypoint TrueLevel placed so a previous pickup does not stick.
+  -- clearWaypoint never touches a waypoint the player set themselves.
   if ns.Compat and ns.Compat.clearWaypoint then
     ns.Compat.clearWaypoint()
   end
@@ -193,6 +194,14 @@ function Arrow:tick()
     ns.Areas.aimStep(step, live)
   end
   local caption = ns.Display.arrowObjective(step, self.world)
+  if step.follow then
+    -- Escort: the target walks with you, so there is nowhere to point.
+    local who = step.where.npc and ("Follow " .. step.where.npc) or "Follow the escort"
+    self.tex:SetAlpha(0.22)
+    self.dist:SetText(who)
+    self:setCaption(caption)
+    return
+  end
   if step.inArea then
     self.tex:SetAlpha(0.22)
     self.dist:SetText(ns.L["IN_AREA"] or "In area")

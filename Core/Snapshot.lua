@@ -59,13 +59,15 @@ local function collectQuestIds(guide)
   return list
 end
 
-function Snapshot.capture(guide)
+-- Player identity and position only: no completed-quest or quest-log scan.
+-- Enough for Registry.pickDefault (level, faction) without paying for a
+-- second full capture on every resolve.
+function Snapshot.captureIdentity()
   local world = Snapshot.empty()
   local C = ns.Compat
   if not C then
     return world
   end
-
   world.level = C.playerLevel()
   world.class = C.playerClass()
   world.race = C.playerRace()
@@ -85,6 +87,15 @@ function Snapshot.capture(guide)
     if x and y then
       world.x, world.y = ns.Util.toPercent(x, y)
     end
+  end
+  return world
+end
+
+function Snapshot.capture(guide)
+  local world = Snapshot.captureIdentity()
+  local C = ns.Compat
+  if not C then
+    return world
   end
 
   local ids = collectQuestIds(guide)
@@ -120,6 +131,7 @@ function Snapshot.capture(guide)
     if C.isOnQuest(q) then
       world.onQuest[q] = {
         complete = C.isQuestCompleteInLog(q),
+        failed = C.isQuestFailed and C.isQuestFailed(q) or nil,
         objectives = C.getQuestObjectives(q),
       }
     end
@@ -152,6 +164,7 @@ function Snapshot.capture(guide)
       if not world.onQuest[q] then
         world.onQuest[q] = {
           complete = C.isQuestCompleteInLog(q),
+          failed = C.isQuestFailed and C.isQuestFailed(q) or nil,
           objectives = C.getQuestObjectives(q),
         }
       end

@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.7.8"
+ns.version = "0.7.9"
 ns.debug = false
 
 local function printMsg(msg)
@@ -69,11 +69,19 @@ function App:activeGuide(world)
   return ns.Registry.get(ns.Progress.getGuideId())
 end
 
+-- One full capture per resolve. Picking the guide only needs level, faction
+-- and the last known quest state, so the pre-pick world is an identity
+-- capture plus the previous snapshot's completed / onQuest tables. Only the
+-- very first capture of a session, with no previous snapshot, pays for a
+-- second full scan.
 function App:capture()
-  local lite = ns.Snapshot.capture(nil)
+  local lite
   if ns.lastWorld then
+    lite = ns.Snapshot.captureIdentity()
     lite.completed = ns.lastWorld.completed or lite.completed
     lite.onQuest = ns.lastWorld.onQuest or lite.onQuest
+  else
+    lite = ns.Snapshot.capture(nil)
   end
   local guide = self:activeGuide(lite)
   ns.lastWorld = ns.Snapshot.capture(guide)

@@ -55,7 +55,9 @@ H.describe("pickup availability", function()
       return guide
     end
     local world = { level = 34, completed = {}, onQuest = {} }
-    local marked = ns.Availability.onDialogue(world, {}, 4921, "Guard Byron", nil)
+    -- 0.7.9: only a full, non-empty offer list (gossip / greeting) marks.
+    local offers = { { questID = 1260, title = "Morgan Stern" } }
+    local marked = ns.Availability.onDialogue(world, offers, 4921, "Guard Byron", nil, true)
     H.isTrue(marked)
     H.eq(ns.Availability.getMark(1282).reason, "not-offered")
     H.notNil(ns.accountDB.recorder.notOffered[1282])

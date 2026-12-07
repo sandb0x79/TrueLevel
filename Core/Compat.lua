@@ -48,6 +48,14 @@ function Compat.isOnQuest(questID)
   return false
 end
 
+-- Failed escort / timed quest still in the log (C_QuestLog.IsFailed).
+function Compat.isQuestFailed(questID)
+  if questID and has(C_QuestLog, "IsFailed") then
+    return C_QuestLog.IsFailed(questID) and true or false
+  end
+  return false
+end
+
 function Compat.isQuestCompleteInLog(questID)
   if not questID then
     return false
@@ -227,15 +235,35 @@ function Compat.availableQuests()
     end
   end
   if GetGossipAvailableQuests then
-    local raw = { GetGossipAvailableQuests() }
-    -- title, level, isTrivial, frequency, isRepeatable, isLegendary, isIgnored, questID
-    local i = 1
-    local idx = 1
-    while raw[i] do
-      out[#out + 1] = { title = raw[i], questID = raw[i + 7], index = idx }
-      i = i + 8
-      idx = idx + 1
+    return Compat.packGossipValues(GetGossipAvailableQuests())
+  end
+  return out
+end
+
+-- Flat GetGossipAvailableQuests() returns. The values per quest differ by
+-- client (2 on 1.12, 7 or 8 on later builds), and booleans such as
+-- isTrivial = false sit between titles, so neither a fixed stride nor a
+-- "stop at the first false" loop is safe. Titles are the only strings, so
+-- each string starts a quest; the questID is the 8th value of a block only
+-- when the block is that long and the value is a number.
+function Compat.packGossipValues(...)
+  local out = {}
+  local n = select("#", ...)
+  local raw = { ... }
+  local starts = {}
+  for i = 1, n do
+    if type(raw[i]) == "string" then
+      starts[#starts + 1] = i
     end
+  end
+  for k = 1, #starts do
+    local first = starts[k]
+    local nextStart = starts[k + 1] or (n + 1)
+    local questID
+    if nextStart - first >= 8 and type(raw[first + 7]) == "number" then
+      questID = raw[first + 7]
+    end
+    out[#out + 1] = { title = raw[first], questID = questID, index = k }
   end
   return out
 end
@@ -545,6 +573,33 @@ function Compat.after(seconds, fn)
   end
 end
 
+-- The user waypoint TrueLevel itself placed, or nil. clearWaypoint only
+-- removes a waypoint while it is still ours, so a pin the player set by hand
+-- (or another addon set) survives every resolve.
+local ownWaypoint = nil
+
+local function sameWaypoint(point, own)
+  if not point or not own then
+    return false
+  end
+  local px, py
+  if point.position then
+    px, py = vecXY(point.position)
+  end
+  if px == nil then
+    px, py = point.x, point.y
+  end
+  local mapID = point.uiMapID or point.mapID
+  if mapID ~= own.mapID or not px or not py then
+    return false
+  end
+  return math.abs(px - own.x) < 0.0005 and math.abs(py - own.y) < 0.0005
+end
+
+function Compat.ownsWaypoint()
+  return ownWaypoint ~= nil
+end
+
 -- Best-effort user waypoint. Arrow rendering does not depend on this.
 function Compat.setWaypoint(mapID, x, y)
   if not mapID or not x or not y then
@@ -568,16 +623,32 @@ function Compat.setWaypoint(mapID, x, y)
     return false
   end
   C_Map.SetUserWaypoint(point)
+  ownWaypoint = { mapID = mapID, x = px, y = py }
   if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
     C_SuperTrack.SetSuperTrackedUserWaypoint(true)
   end
   return true
 end
 
+-- Clear only a waypoint TrueLevel set. If the player has since replaced it
+-- with their own, forget ours and leave theirs alone.
 function Compat.clearWaypoint()
-  if C_Map and C_Map.ClearUserWaypoint then
-    C_Map.ClearUserWaypoint()
+  if not ownWaypoint then
+    return false
   end
+  local own = ownWaypoint
+  ownWaypoint = nil
+  if not (C_Map and C_Map.ClearUserWaypoint) then
+    return false
+  end
+  if C_Map.GetUserWaypoint then
+    local current = C_Map.GetUserWaypoint()
+    if not current or not sameWaypoint(current, own) then
+      return false
+    end
+  end
+  C_Map.ClearUserWaypoint()
+  return true
 end
 
 -- Bag count for vendor-bought quest reagents (GetItemCount, not including bank).

@@ -159,6 +159,13 @@ function Availability.pickupBlocked(questID, world, _progress)
   end
   local mark = Availability.getMark(questID)
   if mark then
+    -- A "not-offered" mark is a snapshot of one conversation at one level.
+    -- Levelling past it can unlock the offer, so the mark lapses on level-up.
+    if (mark.reason or "not-offered") == "not-offered" and mark.level and world.level
+      and world.level > mark.level then
+      Availability.unmark(questID)
+      return nil
+    end
     return mark.reason or "not-offered"
   end
   return nil
@@ -173,6 +180,8 @@ function Availability.pickupGone(questID, world, progress)
   return nil
 end
 
+-- Accepts this NPC should be offering. A quest already marked "not-offered"
+-- is still listed, so a later offer can confirm it and clear the mark.
 local function pendingAcceptsForNpc(npcId, npcName, guide, world, progress)
   local out = {}
   if not guide or not guide.steps then
@@ -182,7 +191,7 @@ local function pendingAcceptsForNpc(npcId, npcName, guide, world, progress)
     local step = guide.steps[i]
     if step.kind == "accept" and step.quest then
       local blocked = Availability.pickupBlocked(step.quest, world, progress)
-      if not blocked then
+      if not blocked or blocked == "not-offered" then
         local match = false
         if npcId and ns.Planner and ns.Planner.npcIdsForStep then
           local ids = ns.Planner.npcIdsForStep(step)
@@ -209,7 +218,13 @@ end
 
 -- Gossip / greeting / detail: confirm offered pickups, mark missing ones.
 -- Returns true if anything was newly marked unavailable.
-function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID)
+--
+-- fullList is true only for GOSSIP_SHOW / QUEST_GREETING, where `available`
+-- is the NPC's whole offer list. A QUEST_DETAIL view shows one quest, so it
+-- can confirm that quest but never mark the others. An empty list is not
+-- evidence either (stale API, or the list had not populated yet): it only
+-- remembers the NPC for proximityMiss.
+function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID, fullList)
   world = world or ns.lastWorld or {}
   available = available or {}
   local guide = ns.App and ns.App.activeGuide and ns.App:activeGuide(world)
@@ -220,6 +235,7 @@ function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID
   end
   local marked = false
   local anyOffered = false
+  local canMark = fullList and #available > 0
   for i = 1, #pending do
     local step = pending[i]
     local offered = Availability.gossipHasQuest(available, step.quest, step.title)
@@ -227,7 +243,7 @@ function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID
     if offered then
       Availability.confirm(step.quest)
       anyOffered = true
-    else
+    elseif canMark then
       if Availability.mark(step.quest, "not-offered", {
         level = world.level,
         npc = npcId,
@@ -236,7 +252,7 @@ function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID
       end
     end
   end
-  if npcId and not anyOffered and #pending > 0 then
+  if fullList and npcId and not anyOffered and #pending > 0 then
     emptyGossip[npcId] = true
   end
   return marked
