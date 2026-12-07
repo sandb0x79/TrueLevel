@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Pre-render a TomTom-style 3D ground-arrow sprite sheet.
 
-The arrow is an extruded chevron lying on the XY plane (Y forward, X right,
-Z up). A fixed camera looks down at ~50 degrees. Each frame is that mesh
-yawed about Z. Frame 0 points straight into the screen (away from camera).
+The arrow is an extruded mesh lying on the XY plane (Y forward, X right, Z up):
+a wide triangular head plus a shorter, slimmer shaft. A fixed camera looks
+down at ~52 degrees. Each frame is that mesh yawed about Z. Frame 0 points
+straight into the screen (away from camera).
+
+Every heading's projected bounding box is scaled to sit inside ~80% of the
+cell, leaving a transparent margin of at least 10% on all sides. Cell
+corners and edge rows/columns are fully transparent (alpha 0).
 
 Output: Textures/Arrow3D.tga — 1024x1024, 8x8 grid, 64 frames of 128px.
-Optional PNG preview of eight compass headings.
+Optional PNG preview of eight compass headings on a checkerboard.
 
 Usage:
   python3 tools/build_arrow_sheet.py
@@ -27,19 +32,23 @@ COLS = 8
 ROWS = 8
 SHEET = 1024
 CELL = SHEET // COLS  # 128
+MARGIN_FRAC = 0.10
 ELEVATION_DEG = 52.0
 # Camera sits south of origin, looking north (+Y). Yaw 0 = +Y = into the screen.
-CAM_DIST = 3.15
-FOCAL = 2.35
-# Gold (linear-ish). Top face is lit; sides are a darker bevel.
-GOLD = np.array([1.00, 0.84, 0.22], dtype=np.float64)
-GOLD_DARK = np.array([0.42, 0.24, 0.04], dtype=np.float64)
-AMBIENT = 0.36
-DIFFUSE = 0.82
-LIGHT = np.array([-0.38, -0.42, 0.82], dtype=np.float64)
+CAM_DIST = 3.7
+FOCAL = 1.85
+# Gold. Top face is lit; sides are a darker bevel so the tilt reads in 3D.
+GOLD = np.array([1.00, 0.86, 0.22], dtype=np.float64)
+GOLD_MID = np.array([0.78, 0.52, 0.10], dtype=np.float64)
+GOLD_DARK = np.array([0.32, 0.16, 0.03], dtype=np.float64)
+AMBIENT = 0.28
+DIFFUSE = 0.90
+LIGHT = np.array([-0.42, -0.28, 0.86], dtype=np.float64)
 LIGHT = LIGHT / np.linalg.norm(LIGHT)
-OUTLINE = np.array([0.12, 0.07, 0.02, 0.92], dtype=np.float64)
+OUTLINE = np.array([0.10, 0.05, 0.01, 0.95], dtype=np.float64)
 SS = 2  # supersample
+OPAQUE = 0.04  # alpha treated as solid for bbox / clip checks
+RENDER_SIZE = 320  # overscan; must not clip before we fit into the cell
 
 
 def _norm(v: np.ndarray) -> np.ndarray:
@@ -49,54 +58,60 @@ def _norm(v: np.ndarray) -> np.ndarray:
     return v / n
 
 
-def chevron_ring(scale: float) -> np.ndarray:
-    """6-vertex chevron in XY, Y-forward. Not convex — triangulate by hand."""
-    # tip, right wing, right notch, tail, left notch, left wing
+def arrow_ring(scale: float) -> np.ndarray:
+    """7-vertex arrow in XY, Y-forward: wide head, short slim shaft."""
+    # tip, r wing, r neck, r tail, l tail, l neck, l wing
     pts = np.array(
         [
-            [0.00, 1.12],
-            [0.82, -0.20],
-            [0.30, -0.02],
-            [0.00, -0.78],
-            [-0.30, -0.02],
-            [-0.82, -0.20],
+            [0.00, 1.02],
+            [0.98, 0.02],
+            [0.18, 0.22],
+            [0.18, -0.58],
+            [-0.18, -0.58],
+            [-0.18, 0.22],
+            [-0.98, 0.02],
         ],
         dtype=np.float64,
     )
     c = pts.mean(axis=0)
-    pts = (pts - c) * scale
-    return pts
+    return (pts - c) * scale
 
 
-# Top-face triangles (CCW from +Z) into the 6-ring.
-TOP_TRIS = ((0, 1, 2), (0, 2, 4), (0, 4, 5), (2, 3, 4))
-RING_EDGES = ((0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 0))
+N_RING = 7
+# Top-face triangles (CCW from +Z). Head is 0-1-2 / 0-2-5 / 0-5-6; shaft 2-3-4 / 2-4-5.
+TOP_TRIS = ((0, 1, 2), (0, 2, 5), (0, 5, 6), (2, 3, 4), (2, 4, 5))
+RING_EDGES = ((0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 0))
 
 
-def build_mesh() -> tuple[np.ndarray, list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]]:
-    """Return (vertices Nx3, triangles as (i0,i1,i2,base_rgb) wait — return faces.
+def _stack_ring(xy: np.ndarray, z: float) -> np.ndarray:
+    return np.column_stack([xy, np.full(len(xy), z)])
 
-    Faces: list of (v0, v1, v2) world-space triangles + a face kind:
-      'top' | 'side' | 'bottom'
-    """
-    top_xy = chevron_ring(1.00)
-    bot_xy = chevron_ring(1.10)  # slightly larger bottom = bevel
-    top_z = 0.34
-    bot_z = 0.0
-    top = np.column_stack([top_xy, np.full(6, top_z)])
-    bot = np.column_stack([bot_xy, np.full(6, bot_z)])
-    verts = np.vstack([top, bot])  # 0-5 top, 6-11 bottom
+
+def build_mesh() -> tuple[np.ndarray, list[tuple[int, int, int, str]]]:
+    """Three rings: bottom, chamfer lip, inset top. Strong extrusion."""
+    bot_xy = arrow_ring(1.12)
+    lip_xy = arrow_ring(1.16)
+    top_xy = arrow_ring(0.90)
+    bot = _stack_ring(bot_xy, 0.00)
+    lip = _stack_ring(lip_xy, 0.16)
+    top = _stack_ring(top_xy, 0.62)
+    verts = np.vstack([top, lip, bot])  # 0-6 top, 7-13 lip, 14-20 bottom
+
+    def ring(level: int, i: int) -> int:
+        return level * N_RING + i
 
     faces: list[tuple[int, int, int, str]] = []
     for a, b, c in TOP_TRIS:
-        faces.append((a, b, c, "top"))
-    # Bottom, CW when viewed from +Z so the underside faces -Z.
+        faces.append((ring(0, a), ring(0, b), ring(0, c), "top"))
     for a, b, c in TOP_TRIS:
-        faces.append((c + 6, b + 6, a + 6, "bottom"))
+        faces.append((ring(2, c), ring(2, b), ring(2, a), "bottom"))
     for a, b in RING_EDGES:
-        # outward side quad: top a-b, bottom b-a
-        faces.append((a, b, b + 6, "side"))
-        faces.append((a, b + 6, a + 6, "side"))
+        # Upper bevel: top → lip (outward chamfer).
+        faces.append((ring(0, a), ring(0, b), ring(1, b), "bevel"))
+        faces.append((ring(0, a), ring(1, b), ring(1, a), "bevel"))
+        # Lower wall: lip → bottom.
+        faces.append((ring(1, a), ring(1, b), ring(2, b), "side"))
+        faces.append((ring(1, a), ring(2, b), ring(2, a), "side"))
     return verts, faces
 
 
@@ -112,7 +127,7 @@ def camera() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         [0.0, -CAM_DIST * math.cos(elev), CAM_DIST * math.sin(elev)],
         dtype=np.float64,
     )
-    target = np.array([0.0, 0.02, 0.10], dtype=np.float64)
+    target = np.array([0.0, 0.00, 0.22], dtype=np.float64)
     forward = _norm(target - eye)
     right = _norm(np.cross(forward, np.array([0.0, 0.0, 1.0])))
     up = np.cross(right, forward)
@@ -138,20 +153,26 @@ def shade(normal: np.ndarray, kind: str) -> np.ndarray:
     ndotl = float(max(0.0, n @ LIGHT))
     if kind == "top":
         base = GOLD
-        wrap = 0.18
-        spec = (max(0.0, n @ LIGHT) ** 12) * 0.35
+        wrap = 0.22
+        spec = (ndotl ** 10) * 0.42
+    elif kind == "bevel":
+        lift = max(0.0, n[2])
+        base = GOLD_MID * (0.55 + 0.45 * lift) + GOLD_DARK * (0.45 - 0.25 * lift)
+        wrap = 0.06
+        spec = (ndotl ** 16) * 0.12
     elif kind == "bottom":
-        base = GOLD_DARK * 0.55
+        base = GOLD_DARK * 0.45
         wrap = 0.0
         spec = 0.0
-        ndotl *= 0.35
+        ndotl *= 0.25
     else:
-        # Side bevel: mix toward dark gold; faces more horizontal stay brighter.
         lift = max(0.0, n[2])
-        base = GOLD * (0.35 + 0.45 * lift) + GOLD_DARK * (0.65 - 0.45 * lift)
-        wrap = 0.08
+        base = GOLD_DARK * (0.85 - 0.35 * lift) + GOLD_MID * (0.15 + 0.40 * lift)
+        wrap = 0.04
         spec = 0.0
-    rgb = base * (AMBIENT + wrap + DIFFUSE * ndotl) + spec * np.array([1.0, 0.95, 0.7])
+    rgb = base * (AMBIENT + wrap + DIFFUSE * ndotl) + spec * np.array(
+        [1.0, 0.95, 0.65]
+    )
     return np.clip(rgb, 0.0, 1.0)
 
 
@@ -175,8 +196,6 @@ def raster_triangle(
     area = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0])
     if abs(area) < 1e-6:
         return
-    # Back-face cull in screen space (positive area = CCW = toward camera
-    # after Y-down). Keep both sides of the extrusion; skip only degenerates.
     X, Y = np.meshgrid(
         np.arange(minx, maxx + 1, dtype=np.float64),
         np.arange(miny, maxy + 1, dtype=np.float64),
@@ -194,7 +213,6 @@ def raster_triangle(
     a0 = w0 * inv
     a1 = w1 * inv
     a2 = w2 * inv
-    # Perspective-ish z: interpolate 1/z then invert.
     iz = a0 / p0[2] + a1 / p1[2] + a2 / p2[2]
     z = 1.0 / np.maximum(iz, 1e-8)
     sl = zbuf[miny : maxy + 1, minx : maxx + 1]
@@ -215,10 +233,8 @@ def outline(color: np.ndarray, radii: tuple[int, ...] = (1, 2, 3)) -> np.ndarray
     filled = alpha > 0.15
     out = color.copy()
     h, w = alpha.shape
-    # Cheaper than a full convolution: max-filter via shifts.
     dilated = filled.copy()
-    prev = filled
-    fade = {1: 0.95, 2: 0.62, 3: 0.28}
+    fade = {1: 0.95, 2: 0.55, 3: 0.22}
     for r in range(1, max(radii) + 1):
         nxt = dilated.copy()
         for dy in (-1, 0, 1):
@@ -241,7 +257,6 @@ def outline(color: np.ndarray, radii: tuple[int, ...] = (1, 2, 3)) -> np.ndarray
             out[paint, 2] = OUTLINE[2]
             out[paint, 3] = np.maximum(out[paint, 3], a)
         dilated = nxt
-        prev = nxt
     return out
 
 
@@ -268,31 +283,98 @@ def render_yaw(verts: np.ndarray, faces, yaw: float, size: int) -> np.ndarray:
     return np.clip(color, 0.0, 1.0)
 
 
-def center_on_cell(frame: np.ndarray, cell: int) -> np.ndarray:
-    """Place the opaque blob in the middle of a cell x cell canvas."""
-    alpha = frame[:, :, 3]
-    ys, xs = np.where(alpha > 0.08)
-    out = np.zeros((cell, cell, 4), dtype=np.float64)
+def opaque_bbox(frame: np.ndarray, thresh: float = OPAQUE):
+    ys, xs = np.where(frame[:, :, 3] > thresh)
     if len(xs) == 0:
-        return out
-    cx = 0.5 * (xs.min() + xs.max())
-    cy = 0.5 * (ys.min() + ys.max())
-    h, w = frame.shape[:2]
-    # Paste frame so (cx,cy) lands on cell center.
-    dest_cx = (cell - 1) / 2.0
-    dest_cy = (cell - 1) / 2.0
-    ox = int(round(dest_cx - cx))
-    oy = int(round(dest_cy - cy))
-    x0 = max(0, ox)
-    y0 = max(0, oy)
-    x1 = min(cell, ox + w)
-    y1 = min(cell, oy + h)
-    sx0 = x0 - ox
-    sy0 = y0 - oy
-    sx1 = sx0 + (x1 - x0)
-    sy1 = sy0 + (y1 - y0)
-    out[y0:y1, x0:x1] = frame[sy0:sy1, sx0:sx1]
+        return None
+    return int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
+
+
+def assert_overscan_not_clipped(frames: list[np.ndarray]) -> None:
+    """Raw renders must not touch the canvas edge, or we already lost pixels."""
+    bad = []
+    for i, fr in enumerate(frames):
+        a = fr[:, :, 3]
+        if (
+            a[0, :].max() > OPAQUE
+            or a[-1, :].max() > OPAQUE
+            or a[:, 0].max() > OPAQUE
+            or a[:, -1].max() > OPAQUE
+        ):
+            bad.append(i)
+    if bad:
+        raise SystemExit(
+            f"overscan canvas clipped frames {bad[:8]} — pull camera back or enlarge RENDER_SIZE"
+        )
+
+
+def fit_frames_to_cells(
+    frames: list[np.ndarray], cell: int, margin_frac: float = MARGIN_FRAC
+) -> list[np.ndarray]:
+    """Uniformly scale every heading so the largest bbox fits in the inner 80%."""
+    from PIL import Image
+
+    bboxes = []
+    for fr in frames:
+        bb = opaque_bbox(fr)
+        if bb is None:
+            raise SystemExit("empty arrow frame")
+        bboxes.append(bb)
+    max_w = max(x1 - x0 + 1 for x0, x1, _, _ in bboxes)
+    max_h = max(y1 - y0 + 1 for _, _, y0, y1 in bboxes)
+    margin = int(math.ceil(margin_frac * cell))
+    inner = cell - 2 * margin
+    scale = min(inner / max_w, inner / max_h)
+    out: list[np.ndarray] = []
+    for fr, (x0, x1, y0, y1) in zip(frames, bboxes):
+        crop = fr[y0 : y1 + 1, x0 : x1 + 1]
+        nw = max(1, int(round(crop.shape[1] * scale)))
+        nh = max(1, int(round(crop.shape[0] * scale)))
+        im = Image.fromarray(
+            np.clip(np.round(crop * 255.0), 0, 255).astype(np.uint8), "RGBA"
+        )
+        im = im.resize((nw, nh), Image.Resampling.LANCZOS)
+        cell_im = Image.new("RGBA", (cell, cell), (0, 0, 0, 0))
+        ox = (cell - nw) // 2
+        oy = (cell - nh) // 2
+        cell_im.paste(im, (ox, oy), im)
+        arr = np.asarray(cell_im).astype(np.float64) / 255.0
+        # LANCZOS can smear a hair of alpha; keep the margin strictly empty.
+        tiny = arr[:, :, 3] < (1.0 / 255.0 * 1.5)
+        arr[tiny] = 0.0
+        out.append(arr)
     return out
+
+
+def assert_cell_margins(
+    frames: list[np.ndarray], cell: int, margin_frac: float = MARGIN_FRAC
+) -> None:
+    margin = int(math.ceil(margin_frac * cell))
+    fails: list[str] = []
+    for i, fr in enumerate(frames):
+        if fr.shape[0] != cell or fr.shape[1] != cell:
+            fails.append(f"{i}: size {fr.shape[:2]}")
+            continue
+        a = fr[:, :, 3]
+        if (
+            a[:margin, :].max() > 0
+            or a[-margin:, :].max() > 0
+            or a[:, :margin].max() > 0
+            or a[:, -margin:].max() > 0
+        ):
+            bb = opaque_bbox(fr, 0.0)
+            fails.append(f"{i}: opaque in {margin}px margin bbox={bb}")
+        corners = (a[0, 0], a[0, -1], a[-1, 0], a[-1, -1])
+        if max(corners) > 0:
+            fails.append(f"{i}: corner alpha {corners}")
+        inner = a[margin : cell - margin, margin : cell - margin]
+        if inner.max() <= 0:
+            fails.append(f"{i}: empty inner region")
+    if fails:
+        raise SystemExit("cell margin check failed:\n  " + "\n  ".join(fails[:16]))
+    print(
+        f"margin ok: {len(frames)} frames, {margin}px ({margin_frac:.0%}) transparent edge"
+    )
 
 
 def write_tga(path: Path, rgba: np.ndarray) -> None:
@@ -307,10 +389,25 @@ def write_tga(path: Path, rgba: np.ndarray) -> None:
     path.write_bytes(header + bgra)
 
 
+def checkerboard(h: int, w: int, square: int = 8) -> np.ndarray:
+    yy, xx = np.indices((h, w))
+    c = ((xx // square) + (yy // square)) % 2
+    dark = np.array([0.22, 0.22, 0.24, 1.0])
+    lit = np.array([0.40, 0.40, 0.42, 1.0])
+    out = np.empty((h, w, 4), dtype=np.float64)
+    out[c == 0] = lit
+    out[c == 1] = dark
+    return out
+
+
+def composite_rgba(dst: np.ndarray, src: np.ndarray) -> np.ndarray:
+    a = src[:, :, 3:4]
+    return dst * (1.0 - a) + src * a
+
+
 def write_preview_png(path: Path, frames: list[np.ndarray]) -> None:
     from PIL import Image, ImageDraw, ImageFont
 
-    # Eight headings at 45°: frames 0,8,16,24,32,40,48,56
     labels = [
         "0  fwd",
         "45",
@@ -328,11 +425,18 @@ def write_preview_png(path: Path, frames: list[np.ndarray]) -> None:
     W = pad + 8 * (cell + pad)
     H = pad + cell + label_h + pad
     canvas = np.zeros((H, W, 4), dtype=np.float64)
-    canvas[:, :] = (0.12, 0.12, 0.12, 1.0)
+    canvas[:, :] = (0.14, 0.14, 0.15, 1.0)
+    chk = checkerboard(cell, cell, square=8)
     for i, fi in enumerate(idxs):
         x = pad + i * (cell + pad)
         y = pad
-        canvas[y : y + cell, x : x + cell] = frames[fi]
+        cell_bg = composite_rgba(chk, frames[fi])
+        canvas[y : y + cell, x : x + cell] = cell_bg
+        # Hairline so the cell bounds (and any clip) are obvious.
+        canvas[y, x : x + cell, :3] = 0.08
+        canvas[y + cell - 1, x : x + cell, :3] = 0.08
+        canvas[y : y + cell, x, :3] = 0.08
+        canvas[y : y + cell, x + cell - 1, :3] = 0.08
     u8 = np.clip(np.round(canvas * 255.0), 0, 255).astype(np.uint8)
     im = Image.fromarray(u8, "RGBA")
     draw = ImageDraw.Draw(im)
@@ -353,14 +457,15 @@ def write_preview_png(path: Path, frames: list[np.ndarray]) -> None:
 
 def build_sheet(out_tga: Path, preview: Path | None) -> None:
     verts, faces = build_mesh()
-    frames: list[np.ndarray] = []
-    render_size = 192  # overscan; centered into 128
+    raw: list[np.ndarray] = []
     for i in range(N_FRAMES):
         yaw = i * (2.0 * math.pi / N_FRAMES)
-        raw = render_yaw(verts, faces, yaw, render_size)
-        frames.append(center_on_cell(raw, CELL))
+        raw.append(render_yaw(verts, faces, yaw, RENDER_SIZE))
         if (i + 1) % 16 == 0:
             print(f"  rendered {i + 1}/{N_FRAMES}", flush=True)
+    assert_overscan_not_clipped(raw)
+    frames = fit_frames_to_cells(raw, CELL, MARGIN_FRAC)
+    assert_cell_margins(frames, CELL, MARGIN_FRAC)
     sheet = np.zeros((SHEET, SHEET, 4), dtype=np.float64)
     for i, fr in enumerate(frames):
         col = i % COLS
@@ -387,7 +492,7 @@ def main(argv: list[str] | None = None) -> int:
         "--preview",
         type=Path,
         default=None,
-        help="Optional PNG of 8 sample headings",
+        help="Optional PNG of 8 sample headings on a checkerboard",
     )
     args = p.parse_args(argv)
     build_sheet(args.out, args.preview)

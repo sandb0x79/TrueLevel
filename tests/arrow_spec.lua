@@ -117,7 +117,7 @@ H.describe("arrow compass: bearing - facing, world X north Y west", function()
   end)
 end)
 
-H.describe("0.7.6 sprite-sheet angle-to-frame mapping", function()
+H.describe("0.7.7 sprite-sheet angle-to-frame mapping", function()
   H.it("maps 0, pi/2, pi, -pi/2 and wraparound onto 64 frames", function()
     local F = ns.Util.arrowFrame
     H.eq(ns.Util.ARROW_FRAMES, 64)
@@ -157,6 +157,76 @@ H.describe("0.7.6 sprite-sheet angle-to-frame mapping", function()
     H.eq(g, 7 / 8)
     H.eq(f, 1)
     H.eq(h, 1)
+  end)
+
+  H.it("each sheet cell has a fully transparent 10% margin and transparent corners", function()
+    local root = TrueLevelRoot or "."
+    local path = root .. "/Textures/Arrow3D.tga"
+    local f = assert(io.open(path, "rb"))
+    local hdr = f:read(18)
+    local pixels = f:read("*a")
+    f:close()
+    H.notNil(hdr)
+    H.eq(#hdr, 18)
+    local w = hdr:byte(13) + hdr:byte(14) * 256
+    local h = hdr:byte(15) + hdr:byte(16) * 256
+    local bpp = hdr:byte(17)
+    H.eq(w, 1024)
+    H.eq(h, 1024)
+    H.eq(bpp, 32)
+    H.eq(#pixels, w * h * 4)
+    local cols = ns.Util.ARROW_COLS
+    local n = ns.Util.ARROW_FRAMES
+    local cell = w / cols
+    H.eq(cell, 128)
+    local margin = math.ceil(cell * 0.10)
+    -- TGA is bottom-left origin, BGRA. Visual (0,0) is top-left.
+    local function alpha(vx, vy)
+      local row = (h - 1 - vy)
+      local i = row * w + vx
+      return pixels:byte(i * 4 + 4)
+    end
+    for frame = 0, n - 1 do
+      local col = frame % cols
+      local row = math.floor(frame / cols)
+      local x0 = col * cell
+      local y0 = row * cell
+      local hit
+      if alpha(x0, y0) ~= 0 then
+        hit = "top-left corner"
+      elseif alpha(x0 + cell - 1, y0) ~= 0 then
+        hit = "top-right corner"
+      elseif alpha(x0, y0 + cell - 1) ~= 0 then
+        hit = "bottom-left corner"
+      elseif alpha(x0 + cell - 1, y0 + cell - 1) ~= 0 then
+        hit = "bottom-right corner"
+      else
+        for d = 0, margin - 1 do
+          for k = 0, cell - 1 do
+            if alpha(x0 + k, y0 + d) ~= 0 then
+              hit = "top margin y=" .. d
+              break
+            elseif alpha(x0 + k, y0 + cell - 1 - d) ~= 0 then
+              hit = "bottom margin y=" .. d
+              break
+            elseif alpha(x0 + d, y0 + k) ~= 0 then
+              hit = "left margin x=" .. d
+              break
+            elseif alpha(x0 + cell - 1 - d, y0 + k) ~= 0 then
+              hit = "right margin x=" .. d
+              break
+            end
+          end
+          if hit then
+            break
+          end
+        end
+      end
+      H.isTrue(hit == nil, "frame " .. frame .. " opaque in " .. tostring(hit))
+      local cx = x0 + math.floor(cell / 2)
+      local cy = y0 + math.floor(cell / 2)
+      H.isTrue(alpha(cx, cy) > 0, "frame " .. frame .. " center should be opaque")
+    end
   end)
 end)
 
