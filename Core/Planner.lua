@@ -681,18 +681,97 @@ end
 -- this leg still has level-fit objectives or pickups. ~200 yd or another
 -- hub. Nearby hand-ins still go. Follow-ups that unlock here, and steps
 -- tagged upgrade, are not held.
-function Planner.holdFarTurnin(step, world, busy)
+-- Nearest unfinished leg work (objectives, nearby pickups / buys), the same
+-- set legHasWork counts. Returns the step and its yards, or nil.
+function Planner.nearestLegWork(cands, world, from)
+  if not cands then
+    return nil
+  end
+  from = from or world
+  local here = from and from.mapID
+  local best, bestYards
+  for i = 1, #cands do
+    local step = cands[i].step or cands[i]
+    if questWorkKind(step.kind)
+      and not Planner.isDelivery(step, world)
+      and not Planner.shouldDeprioritize(step, world)
+      and not Planner.isGrey(step, world)
+      and not Planner.isDeferred(step, world)
+      and not Planner.isLowConfidence(step, world) then
+      local yards = Planner.stepYards(step, world, from)
+      local counts = false
+      if step.kind == "complete" or step.kind == "use" then
+        local ready = ns.Engine and ns.Engine.questReady and ns.Engine.questReady(world, step.quest)
+        local sm = stepMap(step)
+        counts = not ready and (not sm or not here or sm == here)
+      elseif step.kind == "accept" or step.kind == "buy" then
+        counts = yards <= Planner.CLUSTER_YARDS
+      end
+      if counts and (not bestYards or yards < bestYards) then
+        best, bestYards = step, yards
+      end
+    end
+  end
+  return best, bestYards
+end
+
+-- A delivery costs at most this many extra yards over the straight run to
+-- the nearest objective and it is "on the way", not a detour to hold.
+Planner.DETOUR_YARDS = 250
+
+-- Hold a far delivery only when the leg's objective work is nearer.
+-- 0.8.0: Balos Jacken ~550 yd was held behind Mirefin Heads ~1280 yd
+-- because any delivery past HOLD_YARDS was held while the leg was busy.
+-- With cands, a delivery that is nearer than the nearest objective, or a
+-- short detour on the way there, goes now.
+function Planner.holdFarTurnin(step, world, busy, cands)
   if not Planner.isDelivery(step, world) then
     return false
   end
-  if Planner.stepYards(step, world) <= Planner.HOLD_YARDS then
+  local yards = Planner.stepYards(step, world)
+  if yards <= Planner.HOLD_YARDS then
     return false
   end
   if step.upgrade or Planner.followUpInHub(step, world) then
     return false
   end
-  return busy and true or false
+  if not busy then
+    return false
+  end
+  if Planner.deliveryOnTheWay(step, world, cands) then
+    return false
+  end
+  return true
 end
+
+-- True when a ready delivery is nearer than the leg's nearest objective
+-- work, or costs at most DETOUR_YARDS extra on the way to it. Such a
+-- delivery is neither held nor ranked behind that objective.
+function Planner.deliveryOnTheWay(step, world, cands)
+  if not cands or not step or not step.where or not step.where.x then
+    return false
+  end
+  if not Planner.isDelivery(step, world) then
+    return false
+  end
+  local work, workYards = Planner.nearestLegWork(cands, world)
+  if not work or not workYards then
+    return false
+  end
+  local yards = Planner.stepYards(step, world)
+  if yards <= workYards then
+    return true
+  end
+  local onward = Planner.stepYards(work, world, {
+    x = step.where.x, y = step.where.y, mapID = step.where.mapID or (world and world.mapID),
+  })
+  return yards + onward - workYards <= Planner.DETOUR_YARDS
+end
+
+-- Rank weight for a delivery that is on the way: just ahead of the solo
+-- orange / +3 kill band (42) so a far kill cannot outrank a nearer
+-- turn-in, but still behind hub work inside NEAR_YARDS (10 to 40).
+Planner.ON_THE_WAY_WEIGHT = 41
 
 function Planner.formatHeld(ranked, world)
   if not ranked then
@@ -1309,7 +1388,7 @@ function Planner.score(step, world, focusMapID, index, ctx)
       s = s + 80000
     end
   end
-  if Planner.holdFarTurnin(step, world, ctx.hubBusy) then
+  if Planner.holdFarTurnin(step, world, ctx.hubBusy, ctx.legCands) then
     s = s - 30000
   end
 
@@ -1968,6 +2047,7 @@ function Planner.plan(guide, world, progress, reasons)
         clusterSize = e.clusterSize,
         headingWhere = headingWhere,
         live = live,
+        legCands = ranked,
       }
       if e.step.area and ns.Areas and ns.Areas.aimStep then
         e.step = ns.Areas.aimStep(e.step, fromPos, headingWhere)
@@ -1975,8 +2055,12 @@ function Planner.plan(guide, world, progress, reasons)
       e.yards = Planner.stepYards(e.step, from, fromPos)
       e.score = Planner.score(e.step, from, focus, e.index, ctx)
       e.live = live
-      e.held = Planner.holdFarTurnin(e.step, from, legBusy)
+      e.held = Planner.holdFarTurnin(e.step, from, legBusy, ranked)
       e.weight = Planner.nearbyWeight(e.step, e.yards, from)
+      if not e.held and e.weight > Planner.ON_THE_WAY_WEIGHT
+        and Planner.deliveryOnTheWay(e.step, from, ranked) then
+        e.weight = Planner.ON_THE_WAY_WEIGHT + (e.yards or 0) / 10000
+      end
     end
   end
   local function rankFrom(fromPos)
@@ -2043,7 +2127,7 @@ function Planner.plan(guide, world, progress, reasons)
       local keep = true
       if Planner.isDeferred(sticky.step, from) then
         keep = false
-      elseif sticky.held or Planner.holdFarTurnin(sticky.step, from, legBusy) then
+      elseif sticky.held or Planner.holdFarTurnin(sticky.step, from, legBusy, ranked) then
         -- A newly accepted far delivery must not stick over local objectives.
         keep = false
       elseif Planner.isCraftedHold(sticky.step, from) then
