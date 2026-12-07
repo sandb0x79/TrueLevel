@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.1.0"
+ns.version = "0.2.0"
 ns.debug = false
 
 local function printMsg(msg)
@@ -44,21 +44,29 @@ function App:init()
   end
 end
 
-function App:activeGuide()
-  local id = ns.Progress.getGuideId()
-  local guide = ns.Registry.get(id)
-  if guide then
-    return guide
+function App:activeGuide(world)
+  world = world or ns.lastWorld
+  if ns.Progress.isGuideLocked() then
+    local locked = ns.Registry.get(ns.Progress.getGuideId())
+    if locked then
+      return locked
+    end
   end
-  guide = ns.Registry.pickDefault(ns.lastWorld)
-  if guide then
-    ns.Progress.setGuideId(guide.id)
+  local picked = ns.Registry.pickDefault(world)
+  if picked then
+    ns.Progress.setGuideId(picked.id, false)
+    return picked
   end
-  return guide
+  return ns.Registry.get(ns.Progress.getGuideId())
 end
 
 function App:capture()
-  local guide = self:activeGuide()
+  local lite = ns.Snapshot.capture(nil)
+  if ns.lastWorld then
+    lite.completed = ns.lastWorld.completed or lite.completed
+    lite.onQuest = ns.lastWorld.onQuest or lite.onQuest
+  end
+  local guide = self:activeGuide(lite)
   ns.lastWorld = ns.Snapshot.capture(guide)
   return ns.lastWorld, guide
 end
@@ -73,6 +81,20 @@ function App:resolve(reason)
   end
   local progress = ns.Progress.forGuide(guide.id)
   local result = ns.Engine.resolve(guide, world, progress)
+  if result.done and not ns.Progress.isGuideLocked() then
+    local nxt = ns.Registry.nextGuide(guide, world)
+    if nxt then
+      ns.Progress.setGuideId(nxt.id, false)
+      guide = nxt
+      world = ns.Snapshot.capture(guide)
+      ns.lastWorld = world
+      progress = ns.Progress.forGuide(guide.id)
+      result = ns.Engine.resolve(guide, world, progress)
+      if reason == "slash" or reason == "manual" or reason == "login" then
+        ns.print("Bracket complete. Now: " .. guide.title)
+      end
+    end
+  end
   ns.Progress.saveGuide(guide.id, progress)
   if result.inconsistent and reason ~= "resync" then
     ns.dprint("state moved (" .. tostring(reason) .. "): " .. tostring(progress.lastStepId or "?") .. " -> " .. tostring(result.current and result.current.id or "done"))

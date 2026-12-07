@@ -22,7 +22,12 @@ CurseForge flavor: **Forever**. Game version: **1.60.1**. TOC interface: **16001
 - A simple waypoint arrow (Blizzard texture; no skin pack)
 - Per-character progress in SavedVariables
 - `/tl resync` plus automatic resync on login if the displayed step no longer matches the log
-- One complete starter route: **Human 1–10, Northshire & Elwynn**
+- Auto guide pick by **faction + level**; `/tl guide <id>` locks, `/tl guide auto` unlocks
+- Mid-route join: grey / earlier-bracket quests do not rewind you unless they are still in the log
+- Guides:
+  - **Human 1–10**, Northshire & Elwynn
+  - **Alliance 30–45** (STV, Hillsbrad, Arathi, Desolace, Dustwallow, STV return, Swamp, Badlands, Tanaris start)
+  - **Alliance 45–60** (lean: Feralas → Hinterlands → Searing Gorge → Azshara / Rogue 50 → Un'Goro → Felwood → Winterspring → Burning Steppes → WPL/EPL → Silithus)
 
 ## Slash commands
 
@@ -38,8 +43,9 @@ CurseForge flavor: **Forever**. Game version: **1.60.1**. TOC interface: **16001
 | `/tl scale 1.0` | UI scale, 0.7–1.6 |
 | `/tl opt` | Compact settings |
 | `/tl where` | Print current map id and coordinates (useful for adding steps) |
-| `/tl guide` | List guides |
-| `/tl guide <id>` | Switch guide |
+| `/tl guide` | List guides (current marked `*`) |
+| `/tl guide <id>` | Lock this guide (overrides auto pick) |
+| `/tl guide auto` | Unlock and pick again by faction + level |
 | `/tl reset` | Clear skip/done overrides for this character on the current guide |
 | `/tl debug` | Extra chat about resync |
 
@@ -65,6 +71,8 @@ world snapshot          user overrides
 | Missed event | `QUEST_LOG_UPDATE` and login both recompute from the log, not from the event payload |
 | Already finished the zone | Completed flags skip those steps |
 | Skip a side quest | Later steps of **that** quest, and follow-ups listed in `requiresQuest`, are skipped. Unrelated quests are not |
+| Drop in mid-route (e.g. 34 with a partial log) | Grey quests and earlier brackets are skipped unless that quest is in the log. A *later* guide quest in the log means you already moved on. Completed later quests do **not** skip earlier unfinished ones |
+| Level crosses a bracket | Unlocked characters auto-switch (30–45 → 45–60). Locked `/tl guide` stays put |
 
 ## Adding a guide
 
@@ -100,7 +108,7 @@ The step engine runs offline against a mock Forever `C_QuestLog`. Lua 5.1 (the l
 lua tests/run.lua
 ```
 
-No busted install is required. The runner covers accept/complete/turn-in, abandon, out-of-order quests, skips, previous, reload-style persistence, login resync, and the Human 1–10 guide’s first-step placement.
+No busted install is required. The runner covers accept/complete/turn-in, abandon, out-of-order quests, skips, previous, reload-style persistence, login resync, Human 1–10 placement, mid-route join at 34, grey-quest skip, class gates, and multi-zone bracket selection.
 
 ## Verified vs assumed
 
@@ -111,28 +119,36 @@ No busted install is required. The runner covers accept/complete/turn-in, abando
 - `WOW_PROJECT_ID` is `WOW_PROJECT_CAMELOT` (18). Install folder is `_forever_`.
 - Elwynn Forest `uiMapID` **1429** (Forever client data, build 1.60.1.70888)
 - Human 1–10 **quest IDs** in the shipped guide: Forever records on Questing.wiki / Wowhead Forever (checked 2026-09-28 to 2026-10-01). Deputy Willem **48.2, 42.8** and Marshal McBride **48.8, 41.6** are from those Forever records.
+- Alliance 30–45 **quest IDs** for Stranglethorn (Nesingwary, Rebel Camp, Booty Bay, Bloodsail), Hillsbrad Alliance, Arathi Alliance, Desolace Alliance, and Rogue 20 / 50 class quests: Questing.wiki Forever records (2026-09-29/30) / Wowhead Forever
+- Forever boats: Stormwind Harbor ↔ Auberdine; one-way loop Auberdine → Menethil → Southshore → Auberdine (no direct Menethil–Auberdine); Menethil left dock ↔ Theramore; Booty Bay ↔ Ratchet
+- Zone `uiMapID`s used in 30–60 (STV 1434, Hillsbrad 1424, Arathi 1417, Desolace 1443, Dustwallow 1445, Tanaris 1446, Feralas 1444, etc.) from Forever 1.60.1 client data
 
 **Assumed until in-game confirmation:**
 
-- Other NPC/objective coordinates (Classic-era public map percents on Elwynn 1429). The UI labels them “coords unverified”.
+- NPC/objective coordinates (Classic-era public map percents on Forever uiMapIDs). The UI labels them “coords unverified” unless `coordsVerified` is set
+- Dustwallow, Swamp of Sorrows, Badlands, Tanaris, and the entire 45–60 file: Classic-era quest IDs, marked unverified for Forever
 - Class letter quest IDs 3100–3105 and `Report to Gryan Stoutmantle` (109)
 - Hearth spell ID `8690`
 - Arrow yard estimate (`distance * 4.5`) is a rough map-percent conversion, not true yards
-- `C_Map.SetUserWaypoint` / `C_SuperTrack` work on Elwynn; the custom arrow does not depend on them
-- Fonts `GameFontNormal`, `GameFontHighlight`, `GameFontHighlightSmall`, `GameFontDisableSmall` exist (retail-style UI)
+- `C_Map.SetUserWaypoint` / `C_SuperTrack` work; the custom arrow does not depend on them
+- Fonts `GameFontNormal`, `GameFontHighlight`, `GameFontHighlightSmall` exist (retail-style UI)
 - Forever secret-value restrictions should not affect this addon (no combat-log parsing, no unit health math)
 
 **Deliberately omitted**
 
 - Forever-only “Paxton’s stolen library” chain (quest IDs 91741+). It needs an in-game route before it belongs in a linear 1–10 guide.
+- Fiora Longears (`1132`) — disputed on Forever; not used as a Desolace breadcrumb
+- Alliance **10–30** (Westfall, Loch Modan, Darkshore, Redridge, Duskwood, Wetlands, Ashenvale, Thousand Needles). A level 29 Alliance character is sent to the 30–45 ding and waits.
+- Full elite / dungeon / attunement side chains (Zul'Farrak, Uldaman, Maraudon Azure Key is optional)
 
 Quest names, IDs, NPC names, and coordinates are facts. Step text is original. This addon does not copy code or guide wording from OpenXP, RestedXP, or other incompatible licenses.
 
 ## What’s next
 
-- In-game pass on a Human 1–10: confirm leftover coordinates with `/tl where`, class letters, and hearth
-- Horde starter (Durotar 1–10) in the same table format
-- Westfall 10–20 and other zone files
+- Alliance **10–30** in the same table format (Westfall through Ashenvale / Wetlands)
+- Thicken 45–60 (more Un'Goro / Felwood / WPL cauldron returns, Forever-confirm IDs)
+- In-game pass: leftover coordinates with `/tl where`, Dustwallow Forever IDs, Harbor boat slip
+- Horde starter (Durotar 1–10) and Horde 30–60
 - Optional Questie tooltip nicety (not required)
 - CurseForge project + packager metadata once you publish
 

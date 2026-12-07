@@ -16,7 +16,9 @@ local function printHelp()
   ns.print("  /tl scale 1.0    set UI scale")
   ns.print("  /tl opt          compact settings")
   ns.print("  /tl where        print map id and coordinates")
-  ns.print("  /tl guide        list guides /tl guide <id>")
+  ns.print("  /tl guide        list guides")
+  ns.print("  /tl guide <id>   lock this guide (overrides auto by level)")
+  ns.print("  /tl guide auto   pick by faction + level again")
   ns.print("  /tl reset        clear skip/done overrides for this character")
   ns.print("  /tl debug        toggle debug prints")
 end
@@ -64,21 +66,39 @@ SlashCmdList["TRUELEVEL"] = function(msg)
     local name = ns.Compat.mapName(mapID) or "?"
     ns.print(string.format("%s (%s)  %.1f, %.1f", name, tostring(mapID), x or 0, y or 0))
   elseif cmd == "guide" then
+    rest = ns.Util.trim(rest or "")
     if rest == "" then
       local list = ns.Registry.list()
       local cur = ns.Progress.getGuideId()
+      local locked = ns.Progress.isGuideLocked()
+      ns.print(locked and "Guide is locked. /tl guide auto to unlock." or "Guide auto-picks by faction and level.")
       for i = 1, #list do
         local mark = list[i].id == cur and "*" or " "
-        ns.print(mark .. " " .. list[i].id .. " — " .. list[i].title)
+        local band = ""
+        if list[i].minLevel or list[i].maxLevel then
+          band = " [" .. tostring(list[i].minLevel or 1) .. "-" .. tostring(list[i].maxLevel or 60) .. "]"
+        end
+        ns.print(mark .. " " .. list[i].id .. " — " .. list[i].title .. band)
       end
+    elseif rest == "auto" then
+      ns.Progress.setGuideId(nil, false)
+      local world = ns.lastWorld or ns.Snapshot.capture(nil)
+      local g = ns.Registry.pickDefault(world)
+      if g then
+        ns.Progress.setGuideId(g.id, false)
+        ns.print("Auto: " .. g.title)
+      else
+        ns.print("No matching guide.")
+      end
+      ns.App:resync("guide")
     else
       local g = ns.Registry.get(rest)
       if not g then
         ns.print("Unknown guide " .. rest)
         return
       end
-      ns.Progress.setGuideId(g.id)
-      ns.print("Guide: " .. g.title)
+      ns.Progress.setGuideId(g.id, true)
+      ns.print("Guide locked: " .. g.title .. "  (/tl guide auto to unlock)")
       ns.App:resync("guide")
     end
   elseif cmd == "reset" then

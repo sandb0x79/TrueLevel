@@ -35,18 +35,93 @@ function Registry.list()
   return list
 end
 
-function Registry.pickDefault(world)
+function Registry.matchesIdentity(guide, world)
   world = world or {}
-  for i = 1, #order do
-    local g = guides[order[i]]
-    local raceOK = not g.race or not world.race or g.race == world.race
-    local facOK = not g.faction or not world.faction or g.faction == world.faction
-    if raceOK and facOK then
-      return g
+  if guide.faction and world.faction and guide.faction ~= world.faction then
+    return false
+  end
+  -- Race-locked starters (Human 1-10) only compete in their level band.
+  if guide.race then
+    if world.race and guide.race ~= world.race then
+      return false
+    end
+    if world.level and guide.maxLevel and world.level > guide.maxLevel then
+      return false
     end
   end
-  if order[1] then
-    return guides[order[1]]
+  return true
+end
+
+local function containsLevel(guide, level)
+  local minL = guide.minLevel or 1
+  local maxL = guide.maxLevel or 60
+  return level >= minL and level <= maxL
+end
+
+-- Pick the faction (and race, when in-band) guide whose level bracket fits.
+-- If two overlap at a boundary, the higher minLevel wins (45 beats 30-45 at 45).
+-- If none contain the player, pick the next bracket up so a 29 sees the 30 ding.
+function Registry.pickDefault(world)
+  world = world or {}
+  local level = world.level or 1
+  local best, bestMin
+  local upcoming, upMin
+  for i = 1, #order do
+    local g = guides[order[i]]
+    if Registry.matchesIdentity(g, world) then
+      local minL = g.minLevel or 1
+      if containsLevel(g, level) then
+        if not best or minL > bestMin then
+          best = g
+          bestMin = minL
+        end
+      elseif minL > level then
+        if not upcoming or minL < upMin then
+          upcoming = g
+          upMin = minL
+        end
+      end
+    end
+  end
+  if best then
+    return best
+  end
+  if upcoming then
+    return upcoming
+  end
+  -- Outleveled every matching guide: stay on the highest maxLevel.
+  local highest, highMax
+  for i = 1, #order do
+    local g = guides[order[i]]
+    if Registry.matchesIdentity(g, world) then
+      local maxL = g.maxLevel or 0
+      if not highest or maxL > highMax then
+        highest = g
+        highMax = maxL
+      end
+    end
+  end
+  return highest
+end
+
+function Registry.nextGuide(guide, world)
+  if not guide then
+    return nil
+  end
+  if guide.nextGuide then
+    local n = guides[guide.nextGuide]
+    if n and Registry.matchesIdentity(n, world or {}) then
+      return n
+    end
+  end
+  local world2 = {}
+  for k, v in pairs(world or {}) do
+    world2[k] = v
+  end
+  world2.level = (guide.maxLevel or 0) + 1
+  local picked = Registry.pickDefault(world2)
+  if picked and picked.id ~= guide.id then
+    return picked
   end
   return nil
 end

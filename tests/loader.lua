@@ -29,6 +29,8 @@ local files = {
   "Guides/Format.lua",
   "Guides/Registry.lua",
   "Guides/Alliance_Human_1_10.lua",
+  "Guides/Alliance_30_45.lua",
+  "Guides/Alliance_45_60.lua",
 }
 
 for i = 1, #files do

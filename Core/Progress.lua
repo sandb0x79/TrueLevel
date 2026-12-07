@@ -40,6 +40,7 @@ function Progress.defaultsChar()
   return {
     schema = SCHEMA,
     currentGuideId = nil,
+    guideLocked = false,
     guides = {},
   }
 end
@@ -72,12 +73,20 @@ function Progress.getGuideId()
   return db and db.currentGuideId
 end
 
-function Progress.setGuideId(id)
+function Progress.setGuideId(id, locked)
   local db = ns.charDB or TrueLevelCharDB
   if not db then
     return
   end
   db.currentGuideId = id
+  if locked ~= nil then
+    db.guideLocked = locked and true or false
+  end
+end
+
+function Progress.isGuideLocked()
+  local db = ns.charDB or TrueLevelCharDB
+  return db and db.guideLocked and true or false
 end
 
 function Progress.forGuide(guideId)

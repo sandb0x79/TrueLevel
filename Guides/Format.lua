@@ -14,7 +14,8 @@
 
   Optional guide fields:
     race        "Human" | "Orc" | ... (UnitRace file name, e.g. "Human")
-    minLevel, maxLevel
+    minLevel, maxLevel   level bracket; pickDefault uses these
+    nextGuide   id of the following bracket (auto-switch when this one is done)
     notes       extra README-style text
     sources     list of { name, url, checked } tables
     verified    "forever" | "partial" | "unverified"
@@ -40,6 +41,29 @@
     arriveRadius    map-percent distance, default 2.5
     verified        true if the quest ID is confirmed on Forever
     note            shown as a small caveat (e.g. "coords unverified")
+    qlevel          intended quest level; mid-route joiners skip grey quests
+                    unless that quest is still in the log
+    maxLevel        step-level cap (same skip rule as qlevel / grey)
+    minLevel        hide the step until the player reaches this level
+                    (used for the Rogue 50 chain)
+
+  Optional ding steps pass automatically while the player is still under
+  that level so a checkpoint cannot stall the route.
+
+  Mid-route join (level 34 dropping in with a partial log)
+  --------------------------------------------------------
+    The engine does not rewind to grey quests or earlier brackets the player
+    never picked up. A quest still in the log always wins. A later guide
+    quest already in the log is treated as "already moved on" for earlier
+    accept/complete/turnin steps (completed later quests do not skip earlier
+    unfinished ones — that is still out-of-order protection).
+
+  Guide selection
+  ---------------
+    pickDefault matches faction (and race, while still in that starter's
+    level band), then the bracket containing player level. Overlapping
+    brackets: higher minLevel wins (45 prefers 45-60 over 30-45).
+    /tl guide <id> locks. /tl guide auto unlocks.
 
   How the engine uses a step
   --------------------------

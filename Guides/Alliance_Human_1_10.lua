@@ -80,6 +80,7 @@ ns.Registry.register({
   race = "Human",
   minLevel = 1,
   maxLevel = 10,
+  nextGuide = "alliance-30-45",
   verified = "partial",
   notes = "Vanilla-era Human starter route. Forever-confirmed quest IDs; mixed coordinate verification.",
   sources = {

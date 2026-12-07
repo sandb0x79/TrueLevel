@@ -52,7 +52,27 @@ function Engine.isApplicable(step, world)
   if step.faction and world.faction and step.faction ~= world.faction then
     return false
   end
+  -- minLevel hides a step until the player is high enough (e.g. Rogue 50).
+  if step.minLevel and world.level and world.level < step.minLevel then
+    return false
+  end
   return true
+end
+
+-- Classic-era trivial (grey) threshold. Quests at or below this level
+-- no longer pull a mid-route joiner backward unless they are in the log.
+function Engine.greyLevel(playerLevel)
+  playerLevel = playerLevel or 0
+  if playerLevel <= 5 then
+    return 0
+  end
+  if playerLevel <= 39 then
+    return playerLevel - math.floor(playerLevel / 10) - 5
+  end
+  if playerLevel <= 59 then
+    return playerLevel - math.floor(playerLevel / 5) - 1
+  end
+  return playerLevel - 9
 end
 
 function Engine.questDone(world, questID)
@@ -87,17 +107,72 @@ function Engine.questReady(world, questID)
   return true
 end
 
-local function laterQuestEvidence(step, world, guide)
-  local seen = false
+local function firstIndexOfQuest(guide, quest)
+  if not guide or not quest then
+    return nil
+  end
   for i = 1, #guide.steps do
+    if guide.steps[i].quest == quest then
+      return i
+    end
+  end
+  return nil
+end
+
+local function laterQuestEvidence(step, world, guide, logOnly, newQuestOnly)
+  if not guide then
+    return false
+  end
+  local _, idx = Engine.findStep(guide, step.id)
+  if not idx then
+    return false
+  end
+  for i = idx + 1, #guide.steps do
     local s = guide.steps[i]
-    if s.id == step.id then
-      seen = true
-    elseif seen and s.quest and Engine.isApplicable(s, world) then
-      if Engine.questDone(world, s.quest) or Engine.questOn(world, s.quest) then
-        return true
+    local q = s.quest
+    if q and Engine.isApplicable(s, world) then
+      if newQuestOnly then
+        local first = firstIndexOfQuest(guide, q)
+        if not first or first <= idx then
+          q = nil
+        end
+      end
+      if q then
+        if Engine.questOn(world, q) then
+          return true
+        end
+        if not logOnly and Engine.questDone(world, q) then
+          return true
+        end
       end
     end
+  end
+  return false
+end
+
+-- Mid-route join: do not rewind to grey / earlier-bracket quests the player
+-- never picked up. Anything still in the log always wins.
+function Engine.isBehind(step, world, progress, guide)
+  local q = step.quest
+  if Engine.questOn(world, q) then
+    return false
+  end
+  local player = world.level or 1
+  local qlevel = step.qlevel
+  if qlevel and qlevel <= Engine.greyLevel(player) then
+    return true, "grey"
+  end
+  if step.maxLevel and player > step.maxLevel then
+    return true, "out-of-bracket"
+  end
+  if guide and guide.maxLevel and player > guide.maxLevel then
+    return true, "out-of-bracket"
+  end
+  -- A later *new* quest in the log means they already moved on.
+  -- Interleaved complete/turnin of a quest that started earlier does not count
+  -- (Human 1-10 weaves Kobold Cleanup around Eagan).
+  if not TRAVEL[step.kind] and laterQuestEvidence(step, world, guide, true, true) then
+    return true, "later-progress"
   end
   return false
 end
@@ -181,6 +256,11 @@ function Engine.stepSatisfied(step, world, progress, guide)
     end
   end
 
+  local behind, behindWhy = Engine.isBehind(step, world, progress, guide)
+  if behind then
+    return true, behindWhy
+  end
+
   local kind = step.kind
   local q = step.quest
 
@@ -208,6 +288,10 @@ function Engine.stepSatisfied(step, world, progress, guide)
   if kind == "ding" then
     if (world.level or 0) >= (step.level or 0) then
       return true, "level"
+    end
+    -- Optional level checkpoints must not stall a player who is still below them.
+    if step.optional then
+      return true, "optional-ding"
     end
     return false, "need-level"
   end
@@ -371,8 +455,8 @@ function Engine.previous(guide, world, progress)
         return
       end
       local ok, why = Engine.stepSatisfied(step, world, progress, guide)
-      if ok and (why == "quest-skipped" or why == "prereq-skipped") then
-        -- Cascade from an earlier skip; keep walking to that skip.
+      if ok and (why == "quest-skipped" or why == "prereq-skipped" or why == "grey" or why == "later-progress" or why == "out-of-bracket") then
+        -- Cascade from an earlier skip or a mid-route join; keep walking.
       else
         -- World already satisfies it (turned in, etc.). Pin for display only.
         progress.pinnedStepId = step.id
