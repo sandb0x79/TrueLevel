@@ -41,6 +41,27 @@ function Util.toPercent(x, y)
   return x, y
 end
 
+-- 0.11.0: continent of a uiMapID from DB/MapBounds.lua (0 = Eastern
+-- Kingdoms, 1 = Kalimdor), or nil when the map is not listed.
+Util.CONTINENT_NAMES = { [0] = "Eastern Kingdoms", [1] = "Kalimdor" }
+
+function Util.continentOf(mapID)
+  local B = ns._QD and ns._QD.B
+  local row = B and mapID and B[mapID]
+  return row and row[1] or nil
+end
+
+function Util.continentName(mapID)
+  local c = Util.continentOf(mapID)
+  return c and Util.CONTINENT_NAMES[c] or nil
+end
+
+-- True only when both maps are known and sit on different continents.
+function Util.crossContinent(mapA, mapB)
+  local a, b = Util.continentOf(mapA), Util.continentOf(mapB)
+  return a ~= nil and b ~= nil and a ~= b
+end
+
 function Util.distance(ax, ay, bx, by)
   ax, ay = Util.toPercent(ax, ay)
   bx, by = Util.toPercent(bx, by)

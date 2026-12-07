@@ -338,6 +338,33 @@ function UI:create()
   trainLine:SetTextColor(0.70, 0.62, 0.95)
   self.trainLine = trainLine
 
+  -- 0.11.0 "Skipped (N)": click lists the skips; pick one to unskip it.
+  local skippedLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  skippedLine:SetPoint("TOPLEFT", trainLine, "BOTTOMLEFT", 0, -2)
+  skippedLine:SetJustifyH("LEFT")
+  skippedLine:SetWordWrap(false)
+  skippedLine:SetTextColor(0.60, 0.60, 0.60)
+  self.skippedLine = skippedLine
+  local skippedHit = CreateFrame("Button", nil, f)
+  skippedHit:SetAllPoints(skippedLine)
+  skippedHit:SetScript("OnClick", function()
+    UI:toggleSkipList()
+  end)
+  tooltip(skippedHit, "Skipped", "Click: list skips and unskip one")
+  self.skippedHit = skippedHit
+
+  -- 0.11.0 Undo: shown for 10 s after a skip (App.UNDO_SECONDS).
+  local undo = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  undo:SetSize(46, 18)
+  undo:SetPoint("TOPRIGHT", -24, -4)
+  undo:SetText("Undo")
+  undo:SetScript("OnClick", function()
+    ns.App:undo()
+  end)
+  tooltip(undo, "Undo skip", "/tl undo")
+  undo:Hide()
+  self.undoBtn = undo
+
   local barBg = f:CreateTexture(nil, "ARTWORK")
   barBg:SetTexture("Interface\\Buttons\\WHITE8X8")
   barBg:SetVertexColor(0.05, 0.05, 0.05, 0.7)
@@ -601,6 +628,77 @@ function UI:createMenu()
   self.menuCatcher = catcher
 end
 
+-- 0.11.0 Undo button visibility; App calls this again when 10 s pass.
+function UI:syncUndo()
+  if not self.undoBtn then
+    return
+  end
+  if ns.App and ns.App:undoVisible() then
+    self.undoBtn:Show()
+  else
+    self.undoBtn:Hide()
+  end
+end
+
+-- 0.11.0 list of skips (Engine.skipList); clicking a row unskips it.
+function UI:toggleSkipList()
+  local m = self.skipMenu
+  if m and m:IsShown() then
+    m:Hide()
+    return
+  end
+  if not m then
+    m = CreateFrame("Frame", "TrueLevelSkipList", UIParent, "BackdropTemplate")
+    m:SetFrameStrata("DIALOG")
+    m:SetBackdrop(TOOLTIP_BACKDROP)
+    m:SetBackdropColor(0.07, 0.07, 0.08, 0.94)
+    m:SetBackdropBorderColor(0.72, 0.58, 0.28, 0.9)
+    m:EnableMouse(true)
+    m:SetClampedToScreen(true)
+    m.rows = {}
+    self.skipMenu = m
+  end
+  local list = ns.App:skipList()
+  local shown = math.min(#list, 20)
+  for i = 1, math.max(shown, #m.rows) do
+    local b = m.rows[i]
+    if i <= shown then
+      if not b then
+        b = CreateFrame("Button", nil, m)
+        b:SetPoint("TOPLEFT", 8, -8 - (i - 1) * 18)
+        b:SetPoint("RIGHT", -8, 0)
+        b:SetHeight(18)
+        b.fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.fs:SetAllPoints()
+        b.fs:SetJustifyH("LEFT")
+        b:SetScript("OnEnter", function()
+          b.fs:SetTextColor(1, 0.82, 0)
+        end)
+        b:SetScript("OnLeave", function()
+          b.fs:SetTextColor(1, 1, 1)
+        end)
+        m.rows[i] = b
+      end
+      local entry = list[i]
+      b.fs:SetText("Unskip: " .. tostring(entry.title))
+      b:SetScript("OnClick", function()
+        m:Hide()
+        ns.App:unskipEntry(entry)
+      end)
+      b:Show()
+    elseif b then
+      b:Hide()
+    end
+  end
+  if shown == 0 then
+    return
+  end
+  m:SetSize(260, 16 + shown * 18)
+  m:ClearAllPoints()
+  m:SetPoint("TOPLEFT", self.frame, "BOTTOMLEFT", 0, -2)
+  m:Show()
+end
+
 function UI:toggleMenu()
   if not self.menu then
     self:createMenu()
@@ -698,7 +796,8 @@ function UI:fitHeight()
   h = h + stringHeight(self.pickupLine) + 2
   h = h + stringHeight(self.laterLine) + 2
   h = h + stringHeight(self.awayLine) + 2
-  h = h + stringHeight(self.trainLine) + 10
+  h = h + stringHeight(self.trainLine) + 2
+  h = h + stringHeight(self.skippedLine) + 8
   h = h + 24 + 10
   local _, savedH = ns.Progress.getFrameSize()
   if savedH and savedH > h then
@@ -719,6 +818,9 @@ end
 function UI:clearTravelLines()
   if self.travelLine then
     self.travelLine:SetText("")
+  end
+  if self.skippedLine then
+    self.skippedLine:SetText("")
   end
   if self.trainLine then
     self.trainLine:SetText("")
@@ -802,14 +904,9 @@ function UI:render(guide, result, world)
   self.where:SetText(ns.Display.whereHint(step, world))
 
   local body = step.text or ""
-  if step.note then
-    body = body .. "  " .. colorize("9a9488", step.note)
-  elseif step.singleSpawn then
-    body = body .. "  " .. colorize("9a9488", ns.L["RARE_SPAWN"] or "rare/single spawn, may need to wait")
-  elseif step.locationUnverified then
-    body = body .. "  " .. colorize("9a9488", ns.L["LOCATION_UNVERIFIED"] or "location unverified")
-  elseif step.where and step.where.coordsVerified == false then
-    body = body .. "  " .. colorize("9a9488", ns.L["UNVERIFIED"] or "coords unverified")
+  local note = ns.Display.stepNote(step)
+  if note then
+    body = body .. "  " .. colorize("9a9488", note)
   end
   self.body:SetText(body)
 
@@ -852,6 +949,11 @@ function UI:render(guide, result, world)
   if self.trainLine then
     self.trainLine:SetText(ns.Display.reminderLines(result) or "")
   end
+  if self.skippedLine then
+    local progress = ns.Progress.forGuide(guide.id)
+    self.skippedLine:SetText(ns.Display.skippedLine(progress, guide) or "")
+  end
+  self:syncUndo()
 
   local frac = ns.Display.progressFraction(result.doneCount, result.totalCount)
   self.bar:SetValue(frac)

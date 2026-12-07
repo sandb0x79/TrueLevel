@@ -40,7 +40,7 @@ local function S(id, kind, quest, title, text, where, extra)
 end
 
 local function Uq(level, extra)
-  local t = { verified = false, qlevel = level, note = "quest ID assumed from Classic; confirm on Forever" }
+  local t = { verified = false, qlevel = level, dev = "quest ID assumed from Classic; confirm on Forever" }
   if extra then
     for k, v in pairs(extra) do
       t[k] = v

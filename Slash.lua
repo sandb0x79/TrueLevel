@@ -11,6 +11,8 @@ local function printHelp()
   ns.print("  /tl skip         skip the current quest (pickup, objectives, turn-in)")
   ns.print("  /tl skipstep     skip only this step (old behavior)")
   ns.print("  /tl unskip       undo the last skip / unavailable mark")
+  ns.print("  /tl undo         same as unskip: revert the last skip")
+  ns.print("  /tl skipped      list skips; /tl unskip <n> unskips entry n")
   ns.print("  /tl done         same as next")
   ns.print("  /tl resync       recompute from quest log + zone + level")
   ns.print("  /tl lock         lock or unlock the window")
@@ -52,7 +54,27 @@ SlashCmdList["TRUELEVEL"] = function(msg)
   elseif cmd == "skipstep" then
     ns.App:skipStep()
   elseif cmd == "unskip" then
-    ns.App:unskip()
+    local n = tonumber(rest)
+    if n then
+      local list = ns.App:skipList()
+      if list[n] then
+        ns.App:unskipEntry(list[n])
+      else
+        ns.print("No skipped entry " .. n .. ". /tl skipped lists them.")
+      end
+    else
+      ns.App:unskip()
+    end
+  elseif cmd == "undo" then
+    ns.App:undo()
+  elseif cmd == "skipped" then
+    local list = ns.App:skipList()
+    if #list == 0 then
+      ns.print("Nothing skipped.")
+    end
+    for i = 1, #list do
+      ns.print(string.format("  %d. %s", i, tostring(list[i].title)))
+    end
   elseif cmd == "resync" or cmd == "sync" then
     ns.App:resync("slash")
   elseif cmd == "lock" then

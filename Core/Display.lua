@@ -7,6 +7,41 @@ local ns = TrueLevel
 local Display = {}
 ns.Display = Display
 
+-- 0.11.0: the small grey caveat after the step text. `note` is for
+-- players; `dev` (guide-author notes such as "quest ID assumed from
+-- Classic") shows only while /tl debug is on.
+function Display.stepNote(step)
+  if not step then
+    return nil
+  end
+  local bits = {}
+  if step.note then
+    bits[#bits + 1] = step.note
+  elseif step.singleSpawn then
+    bits[#bits + 1] = (ns.L and ns.L["RARE_SPAWN"]) or "rare/single spawn, may need to wait"
+  elseif step.locationUnverified then
+    bits[#bits + 1] = (ns.L and ns.L["LOCATION_UNVERIFIED"]) or "location unverified"
+  elseif step.where and step.where.coordsVerified == false then
+    bits[#bits + 1] = (ns.L and ns.L["UNVERIFIED"]) or "coords unverified"
+  end
+  if ns.debug and step.dev then
+    bits[#bits + 1] = "[dev] " .. step.dev
+  end
+  if #bits == 0 then
+    return nil
+  end
+  return table.concat(bits, "  ")
+end
+
+-- 0.11.0 "Skipped (N)" window line; nil when nothing is skipped.
+function Display.skippedLine(progress, guide)
+  local n = #ns.Engine.skipList(progress, guide)
+  if n == 0 then
+    return nil
+  end
+  return "Skipped (" .. n .. ")"
+end
+
 function Display.kindLabel(step)
   if not step then
     return ""
@@ -162,6 +197,10 @@ function Display.whereHint(step, world)
     parts[#parts + 1] = (ns.L and ns.L["IN_AREA"]) or "In area"
   elseif step.locationUnverified and (not w.x or not w.y) then
     parts[#parts + 1] = (ns.L and ns.L["LOCATION_UNVERIFIED"]) or "location unverified"
+  elseif world and w.mapID and ns.Travel and ns.Travel.crossing
+    and ns.Travel.crossing(world.mapID, step, world.faction) then
+    -- 0.11.0: never yards between continents; name the crossing instead.
+    parts[#parts + 1] = ns.Travel.crossing(world.mapID, step, world.faction).caption
   elseif world and w.x and world.x and world.y then
     local yards
     if ns.Compat and ns.Compat.worldDistance then

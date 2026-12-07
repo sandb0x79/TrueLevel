@@ -377,7 +377,7 @@ ns.Registry.register({
     S("e-59-t", "turnin", 59, "Cloth and Leather Armor",
       "Take the armor marker to Sara Timberlain at Eastvale if you picked it up.", SARA, { optional = true, verified = true }),
     S("e-109-a", "accept", 109, "Report to Gryan Stoutmantle",
-      "Accept Report to Gryan Stoutmantle from Dughan. Westfall is next.", DUGHAN, { optional = true, note = "quest ID assumed from Classic; confirm on Forever" }),
+      "Accept Report to Gryan Stoutmantle from Dughan. Westfall is next.", DUGHAN, { optional = true, dev = "quest ID assumed from Classic; confirm on Forever" }),
     S("e-ding10", "ding", nil, "Level 10",
       "You should be near 10. Train, then take the west road to Westfall.", DUGHAN, { level = 10, optional = true }),
   },

@@ -2076,6 +2076,14 @@ function Planner.recommendZones(world, guide, skipMap)
         end
       end
       if n > 0 then
+        -- 0.11.0: a hub a known flight reaches is preferred.
+        local flyBonus = 1
+        if ns.Travel and ns.Travel.flightPlan and world and world.knownTaxi then
+          local hubStep = { where = { mapID = h.mapID, x = h.x, y = h.y } }
+          if ns.Travel.flightPlan(world, hubStep) then
+            flyBonus = 1.3
+          end
+        end
         local travel = 1
         if here and h.mapID then
           local sameLand = kalimdor(here) == kalimdor(h.mapID)
@@ -2096,7 +2104,7 @@ function Planner.recommendZones(world, guide, skipMap)
         scored[#scored + 1] = {
           hub = h,
           n = n,
-          score = (n * 40 + xp / 80) * prior * fit / travel,
+          score = (n * 40 + xp / 80) * prior * fit * flyBonus / travel,
         }
       end
     end
@@ -2106,7 +2114,11 @@ function Planner.recommendZones(world, guide, skipMap)
   end)
   local out = {}
   for i = 1, math.min(2, #scored) do
-    out[#out + 1] = scored[i].hub
+    local copy = { n = scored[i].n }
+    for k, v in pairs(scored[i].hub) do
+      copy[k] = v
+    end
+    out[#out + 1] = copy
   end
   return out
 end
@@ -2142,6 +2154,7 @@ function Planner.zoneAdviceStep(world, guide, skipMap)
     },
     qlevel = world and world.level or a.lo,
     zoneAdvice = true,
+    onLevel = a.n,
   }
   return step, recs
 end
@@ -2157,6 +2170,9 @@ local function withLegs(advice, step)
   if advice and ns.Travel and ns.Travel.legs then
     advice.legs = ns.Travel.legs(advice, step)
     advice.caption = ns.Travel.legCaption(advice.legs)
+    if advice.kind == "taxi" and advice.caption then
+      advice.caption = advice.caption .. ns.Travel.timeSuffix(advice)
+    end
   end
   return advice
 end
@@ -2282,11 +2298,179 @@ function Planner.crowdCheck(current, ranked, from, world, guide, focus)
   return out
 end
 
+-- 0.11.0 "zone done for your level". When the player's own zone has no
+-- on-level quest work left, the current step says so plainly instead of
+-- showing an optional curated step (or a travel step into a zone that is
+-- itself all Later) somewhere else:
+--   title  "Dustwallow Marsh done for your level"
+--   text   "Go to Rebel Camp (Stranglethorn Vale): Boat from Theramore ..."
+-- In-log quest work in another zone (a turn-in waiting in Arathi) keeps its
+-- own step and travel legs. The destination is the pick when it is required
+-- and its zone has on-level work, else the recommended hub, else the pick.
+local function zoneLabel(mapID, world)
+  local hubs = (world and world.faction == "Horde") and HORDE_HUBS or ALLIANCE_HUBS
+  for i = 1, #hubs do
+    if hubs[i].mapID == mapID then
+      return hubs[i].map
+    end
+  end
+  local name = ns.Compat and ns.Compat.mapName and ns.Compat.mapName(mapID)
+  if type(name) == "string" and name ~= "" then
+    return name
+  end
+  return world and world.zone or nil
+end
+
+local function legText(world, target, byMap)
+  local cross = ns.Travel and ns.Travel.crossing and ns.Travel.crossing(world.mapID, target, world.faction)
+  if cross then
+    return cross.hint
+  end
+  local adv = Planner.travelAdvice(world, target, byMap)
+  if adv and adv.kind == "taxi" then
+    return adv.caption or ("Walk to flight master " .. tostring(adv.origin) .. " > Fly to " .. tostring(adv.node))
+  elseif adv and adv.kind == "hearth" then
+    return adv.text
+  end
+  return nil
+end
+
+-- 0.11.0 one-line reason: why the guide's next zone is not offered and
+-- why the target is. "Tanaris quests start at 40 (you are 34); Desolace
+-- has 12 on-level quests".
+function Planner.laterZoneWhy(world, byMap, zone)
+  local bucket = zone and byMap and byMap[zone]
+  if not bucket then
+    return nil
+  end
+  local low
+  for i = 1, #bucket do
+    local st = bucket[i].step
+    if questWorkKind(st.kind) then
+      local ql = Planner.questLevel(st)
+      if ql > 0 and (not low or ql < low) then
+        low = ql
+      end
+    end
+  end
+  if not low then
+    return nil
+  end
+  return (zoneLabel(zone, world) or "That zone") .. " quests start at " .. low
+    .. " (you are " .. tostring(world.level or "?") .. ")"
+end
+
+function Planner.zoneDoneStep(world, guide, byMap, current, droppedZone)
+  local here = world and (Planner.zoneMapID(world.mapID) or world.mapID)
+  if not here or zoneHasQuestWork(byMap and byMap[here], world, true) then
+    return nil
+  end
+  local target = current
+  if current then
+    local m = stepMap(current)
+    local zone = m and (Planner.zoneMapID(m) or m)
+    if not zone or zone == here then
+      return nil
+    end
+    local inLogWork = current.quest and current.kind ~= "accept" and ns.Engine.questOn(world, current.quest)
+    if inLogWork and not current.optional then
+      return nil
+    end
+    -- A required pick into a zone whose quest work is all Later (the
+    -- Badlands goto at 34) is replaced; a required pick into a zone with
+    -- on-level work, or a plain curated travel step, keeps its own step.
+    local allLater = byMap and zoneHasQuestWork(byMap[zone], world, false) and not zoneHasQuestWork(byMap[zone], world, true)
+    if not (current.optional or current.zoneAdvice or allLater) then
+      return nil
+    end
+    target = Planner.zoneAdviceStep(world, guide, here)
+    if not target and not current.optional and not current.zoneAdvice then
+      target = current
+    end
+  else
+    target = Planner.zoneAdviceStep(world, guide, here)
+  end
+  if not target or not target.where or not target.where.x then
+    return nil
+  end
+  local hereName = zoneLabel(here, world) or "This zone"
+  local w = target.where
+  local zoneName = w.map or zoneLabel(w.mapID, world)
+  local place = w.npc or ns.Util.stepTitle(target)
+  local dest = place
+  if zoneName and zoneName ~= place then
+    dest = place .. " (" .. zoneName .. ")"
+  end
+  local leg = legText(world, target, byMap)
+  local bits = {}
+  local laterWhy = Planner.laterZoneWhy(world, byMap, droppedZone)
+  if laterWhy then
+    bits[#bits + 1] = laterWhy
+  end
+  if target.onLevel and zoneName then
+    bits[#bits + 1] = zoneName .. " has " .. target.onLevel .. " on-level quest" .. (target.onLevel == 1 and "" or "s")
+  end
+  local why = #bits > 0 and table.concat(bits, "; ") or nil
+  local where = {}
+  for k, v in pairs(w) do
+    where[k] = v
+  end
+  return {
+    id = "tl-zone-done-" .. tostring(here),
+    kind = "goto",
+    title = hereName .. " done for your level",
+    text = "Go to " .. dest .. (leg and (": " .. leg) or "") .. (why and ("\n" .. why) or ""),
+    why = why,
+    legCaption = "Go to " .. place,
+    where = where,
+    qlevel = world.level,
+    zoneDone = true,
+    target = target,
+  }
+end
+
+-- 0.11.0 auto-skip grey quests (Settings, default on).
+function Planner.autoSkipGrey()
+  return not (ns.Settings and ns.Settings.get and ns.Settings.get("autoSkipGrey") == false)
+end
+
+-- 0.11.0: one filter over every candidate source (curated steps, QuestDB
+-- rows, injected buy stops). A skipped quest hides every generated step for
+-- it (db-<quest>-a / -c / -b / -t included); a skipped step id hides that
+-- step; with auto-skip grey on, a grey quest that is not in the log never
+-- becomes a step. Filters `cands` in place.
+function Planner.dropSkipped(cands, world, progress)
+  local skipped = progress and progress.skipped or {}
+  local skippedQuests = progress and progress.skippedQuests or {}
+  local grey = Planner.autoSkipGrey()
+  local keep = {}
+  for i = 1, #cands do
+    local st = cands[i].step
+    local q = st.quest
+    local drop = (st.id and skipped[st.id])
+      or (q and skippedQuests[q] and not ns.Engine.questDone(world, q))
+      or (grey and q and not ns.Engine.questOn(world, q) and Planner.isGrey(st, world))
+    if not drop then
+      keep[#keep + 1] = cands[i]
+    end
+  end
+  for i = 1, #cands do
+    cands[i] = keep[i]
+  end
+end
+
+-- Grey work already in the log: shown once as a notice, never forced.
+function Planner.isGreyInLog(step, world)
+  return Planner.autoSkipGrey() and step.quest and step.kind ~= "turnin"
+    and ns.Engine.questOn(world, step.quest) and Planner.isGrey(step, world) or false
+end
+
 function Planner.plan(guide, world, progress, reasons)
   progress = progress or ns.Progress.newEmpty()
   local cands = Planner.candidates(guide, world, progress, reasons)
   Planner.mergeDB(cands, world, guide, progress)
   Planner.injectBuys(cands, world)
+  Planner.dropSkipped(cands, world, progress)
   local backbone = Planner.backbone(guide)
   if #backbone == 0 or (guide and guide.synthetic) then
     if ns.QuestDB and ns.QuestDB.ready() then
@@ -2366,6 +2550,8 @@ function Planner.plan(guide, world, progress, reasons)
       local st = e.step
       if Planner.isDeferred(st, from) then
         -- keep in-log, never current
+      elseif Planner.isGreyInLog(st, from) then
+        -- 0.11.0: grey in-log work is a one-time notice, never forced
       elseif skipDemoted and crowdDemoted(st) then
         -- crowded: try other work for a while
       elseif Planner.isCraftedHold(st, from) then
@@ -2532,6 +2718,22 @@ function Planner.plan(guide, world, progress, reasons)
       whyPick = crowd.why
     end
   end
+  -- 0.11.0: Next never names a travel step into a zone whose quest work is
+  -- all Later at the current settings (the "Next: Go to Gadgetzan" at 34).
+  local droppedZone
+  local function nextFits(st)
+    if questWorkKind(st.kind) then
+      return true
+    end
+    local m = stepMap(st)
+    local z = m and (Planner.zoneMapID(m) or m)
+    local bucket = z and byMap[z]
+    if bucket and zoneHasQuestWork(bucket, world, false) and not zoneHasQuestWork(bucket, world, true) then
+      droppedZone = droppedZone or z
+      return false
+    end
+    return true
+  end
   local nextStep
   if current and current.where and current.where.x and #ranked > 1 then
     -- Nearest-neighbor from the current stop, still required-before-optional
@@ -2543,7 +2745,8 @@ function Planner.plan(guide, world, progress, reasons)
       if e.step.id ~= curId
         and not e.held
         and not Planner.isDeferred(e.step, from)
-        and (e.live or not Planner.isLowConfidence(e.step, from)) then
+        and (e.live or not Planner.isLowConfidence(e.step, from))
+        and nextFits(e.step) then
         nextStep = e.step
         break
       end
@@ -2554,7 +2757,8 @@ function Planner.plan(guide, world, progress, reasons)
       if (not current or e.step.id ~= current.id)
         and not e.held
         and not Planner.isDeferred(e.step, from)
-        and (e.live or not Planner.isLowConfidence(e.step, from)) then
+        and (e.live or not Planner.isLowConfidence(e.step, from))
+        and nextFits(e.step) then
         nextStep = e.step
         break
       end
@@ -2566,11 +2770,15 @@ function Planner.plan(guide, world, progress, reasons)
     for i = hereIdx + 1, #backbone do
       local bucket = byMap[backbone[i]]
       if bucket and #bucket > 0 then
-        table.sort(bucket, function(a, b)
-          return a.index < b.index
-        end)
-        nextStep = bucket[1].step
-        break
+        if zoneHasQuestWork(bucket, world, false) and not zoneHasQuestWork(bucket, world, true) then
+          droppedZone = droppedZone or backbone[i]
+        else
+          table.sort(bucket, function(a, b)
+            return a.index < b.index
+          end)
+          nextStep = bucket[1].step
+          break
+        end
       end
     end
   end
@@ -2629,6 +2837,15 @@ function Planner.plan(guide, world, progress, reasons)
     return ia < ib
   end)
 
+  local greyInLog, seenGrey = {}, {}
+  for i = 1, #cands do
+    local step = cands[i].step
+    if Planner.isGreyInLog(step, world) and not seenGrey[step.quest] then
+      seenGrey[step.quest] = true
+      greyInLog[#greyInLog + 1] = step
+    end
+  end
+
   local later, seenLater = {}, {}
   for i = 1, #cands do
     local step = cands[i].step
@@ -2675,6 +2892,24 @@ function Planner.plan(guide, world, progress, reasons)
     whyPick = current.text
   end
 
+  -- 0.11.0: this zone is done for your level; say so, never an optional
+  -- curated step elsewhere.
+  if not escort then
+    local done = Planner.zoneDoneStep(world, guide, byMap, current, droppedZone)
+    if done then
+      -- The replaced pick (optional, or a zone that is all Later) and its
+      -- Next are not worth a line; a kept target rides as Next.
+      if done.target and done.target == current then
+        nextStep = current
+      else
+        nextStep = nil
+      end
+      current = done
+      currentIndex = 900001
+      whyPick = done.title .. ". " .. done.text
+    end
+  end
+
   -- Trainer reminder (Core/Trainer.lua). Low priority by construction: it
   -- never enters the ranking. It becomes the step only in the recorded
   -- trainer's own zone while that zone has no on-level quest work (turn-ins
@@ -2706,7 +2941,8 @@ function Planner.plan(guide, world, progress, reasons)
   end
 
   -- Fly hint: prefix the reason; the hearth hint already leads describePick.
-  local travel = Planner.travelAdvice(world, current, byMap)
+  -- 0.11.0: on a taxi, no new legs; Engine shows "In flight to X".
+  local travel = not world.onTaxi and Planner.travelAdvice(world, current, byMap) or nil
   if travel and travel.kind == "taxi" then
     if whyPick and whyPick ~= "" then
       whyPick = travel.text .. "  ·  " .. whyPick
@@ -2728,6 +2964,7 @@ function Planner.plan(guide, world, progress, reasons)
     pickups = pickups,
     away = away,
     later = later,
+    grey = greyInLog,
     mode = focus and "zone" or "linear",
     whyPick = whyPick,
     whyList = whyList,

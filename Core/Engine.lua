@@ -145,6 +145,19 @@ function Engine.questOn(world, questID)
   return questID and world.onQuest[questID] ~= nil
 end
 
+-- 0.11.0: complete / turn-in / use / buy work exists only while its quest
+-- is in the log (or already turned in, so /tl prev can still pin a finished
+-- step for review). A quest the player never picked up must never be the
+-- current or Next step, from any path: planner, linear walk, or a pin.
+local LOG_KINDS = { complete = true, turnin = true, use = true, buy = true }
+
+function Engine.questStepLive(step, world)
+  if not step or not step.quest or not LOG_KINDS[step.kind] then
+    return true
+  end
+  return Engine.questOn(world, step.quest) or Engine.questDone(world, step.quest) or false
+end
+
 -- True when the live log still has unfinished objective counts. Empty
 -- GetQuestObjectives is not "open" by itself (Forever speak-with).
 function Engine.objectivesOpen(world, questID)
@@ -553,6 +566,15 @@ function Engine.resolve(guide, world, progress)
     end
   end
 
+  -- 0.11.0: while on a taxi the step is "In flight to X" with the pick
+  -- that waits after landing as Next; landing (PLAYER_CONTROL_GAINED)
+  -- resolves again and resumes normally.
+  if world.onTaxi and ns.Travel and ns.Travel.inFlightStep then
+    nextStep = current
+    current = ns.Travel.inFlightStep(world, nextStep)
+    currentIndex = nil
+  end
+
   local computedId = current and current.id or nil
   local inconsistent = false
   if progress.lastStepId and progress.lastStepId ~= computedId then
@@ -563,7 +585,7 @@ function Engine.resolve(guide, world, progress)
   local displayNext = nextStep
   if progress.pinnedStepId then
     local pin, pinIndex = Engine.findStep(guide, progress.pinnedStepId)
-    if pin and Engine.isApplicable(pin, world) then
+    if pin and Engine.isApplicable(pin, world) and Engine.questStepLive(pin, world) then
       display = pin
       displayNext = current
       -- If the pin is the same as the computed current, drop the pin.
@@ -577,6 +599,18 @@ function Engine.resolve(guide, world, progress)
     else
       progress.pinnedStepId = nil
     end
+  end
+
+  -- Engine-level audit: whatever path chose them, quest work whose quest
+  -- is not in the log is never shown as current or Next.
+  if display and not Engine.questStepLive(display, world) then
+    display, displayNext = displayNext, nil
+  end
+  if display and not Engine.questStepLive(display, world) then
+    display = nil
+  end
+  if displayNext and not Engine.questStepLive(displayNext, world) then
+    displayNext = nil
   end
 
   progress.lastStepId = display and display.id or nil
@@ -602,6 +636,7 @@ function Engine.resolve(guide, world, progress)
     bindHint = planned and planned.bindHint or nil,
     whyList = planned and planned.whyList or nil,
     later = planned and planned.later or nil,
+    grey = planned and planned.grey or nil,
   }
 end
 
@@ -622,16 +657,29 @@ local function markQuestSteps(progress, guide, quest)
   return ids
 end
 
+-- 0.11.0: every skip pushes one record on progress.skipOrder, the
+-- per-character undo stack; only the newest UNDO_LIMIT records are kept
+-- (older skips stay skipped and remain in the Skipped list).
+Engine.UNDO_LIMIT = 20
+
+local function pushUndo(progress, rec)
+  progress.skipOrder = progress.skipOrder or {}
+  local order = progress.skipOrder
+  order[#order + 1] = rec
+  while #order > Engine.UNDO_LIMIT do
+    table.remove(order, 1)
+  end
+end
+
 -- Skip the whole quest (pickup, objectives, turn-in). Persisted per character.
 function Engine.skip(progress, step, guide)
   if not step then
     return
   end
   progress.pinnedStepId = nil
-  progress.skipOrder = progress.skipOrder or {}
   if not step.quest then
     progress.skipped[step.id] = true
-    progress.skipOrder[#progress.skipOrder + 1] = { id = step.id, scope = "step" }
+    pushUndo(progress, { id = step.id, scope = "step" })
     return
   end
   local ids = markQuestSteps(progress, guide, step.quest)
@@ -639,12 +687,12 @@ function Engine.skip(progress, step, guide)
     progress.skipped[step.id] = true
   end
   progress.skippedQuests[step.quest] = true
-  progress.skipOrder[#progress.skipOrder + 1] = {
+  pushUndo(progress, {
     id = step.id,
     quest = step.quest,
     scope = "quest",
     stepIds = ids,
-  }
+  })
 end
 
 -- Old single-step skip: hide this step only. Turn-ins still require
@@ -655,12 +703,116 @@ function Engine.skipStep(progress, step)
   end
   progress.skipped[step.id] = true
   progress.pinnedStepId = nil
-  progress.skipOrder = progress.skipOrder or {}
-  progress.skipOrder[#progress.skipOrder + 1] = {
+  pushUndo(progress, {
     id = step.id,
     quest = step.quest,
     scope = "step",
-  }
+  })
+end
+
+-- Quest id a generated step id belongs to ("db-565-b" -> 565), or nil.
+local function questOfId(guide, id)
+  local step = guide and Engine.findStep(guide, id)
+  if step and step.quest then
+    return step.quest
+  end
+  local q = type(id) == "string" and id:match("^db%-(%d+)%-")
+  return q and tonumber(q) or nil
+end
+
+local function questTitle(guide, q)
+  if guide and guide.steps then
+    for i = 1, #guide.steps do
+      local s = guide.steps[i]
+      if s.quest == q and s.title then
+        return s.title
+      end
+    end
+  end
+  local row = ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(q)
+  if row and row[1] then
+    return row[1]
+  end
+  return "Quest " .. tostring(q)
+end
+
+-- 0.11.0 Skipped (N): one entry per skipped quest, plus one per skipped
+-- step that is not part of a skipped quest. Sorted by title.
+-- Each entry: { key, title, quest = q } or { key, title, id = stepId }.
+function Engine.skipList(progress, guide)
+  local out = {}
+  if not progress then
+    return out
+  end
+  local quests = progress.skippedQuests or {}
+  for q in pairs(quests) do
+    out[#out + 1] = { key = "q" .. tostring(q), quest = q, title = questTitle(guide, q) }
+  end
+  for id in pairs(progress.skipped or {}) do
+    local q = questOfId(guide, id)
+    if not (q and quests[q]) then
+      local step = guide and Engine.findStep(guide, id)
+      local title = (step and (step.title or step.text)) or (q and questTitle(guide, q)) or tostring(id)
+      out[#out + 1] = { key = "s" .. tostring(id), id = id, title = title }
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.title == b.title then
+      return a.key < b.key
+    end
+    return a.title < b.title
+  end)
+  return out
+end
+
+-- Unskip one entry from Engine.skipList; drops its undo records too.
+function Engine.unskipEntry(progress, guide, entry)
+  if not progress or not entry then
+    return false
+  end
+  local q = entry.quest
+  if q then
+    progress.skippedQuests[q] = nil
+    for id in pairs(progress.skipped) do
+      if questOfId(guide, id) == q then
+        progress.skipped[id] = nil
+      end
+    end
+    if ns.Availability and ns.Availability.unmark then
+      ns.Availability.unmark(q)
+    end
+  elseif entry.id then
+    progress.skipped[entry.id] = nil
+  end
+  local order = progress.skipOrder or {}
+  for i = #order, 1, -1 do
+    local rec = order[i]
+    if (q and rec.quest == q and rec.scope ~= "step") or (entry.id and rec.id == entry.id) then
+      table.remove(order, i)
+    end
+  end
+  progress.pinnedStepId = nil
+  return true
+end
+
+-- 0.11.0: grey quests already in the log are named once per character
+-- ("Grey: abandon or finish? X"), never forced. Returns the new lines and
+-- marks them seen.
+function Engine.greyNotices(result, progress)
+  local lines = {}
+  local grey = result and result.grey
+  if not grey or not progress then
+    return lines
+  end
+  progress.greySeen = progress.greySeen or {}
+  for i = 1, #grey do
+    local q = grey[i].quest
+    if q and not progress.greySeen[q] then
+      progress.greySeen[q] = true
+      lines[#lines + 1] = "Grey: abandon or finish? " .. ns.Util.stepTitle(grey[i])
+    end
+  end
+  return lines
 end
 
 function Engine.unskip(progress, guide)
@@ -749,7 +901,9 @@ function Engine.previous(guide, world, progress)
         return
       end
       local ok, why = Engine.stepSatisfied(step, world, progress, guide)
-      if ok and (why == "quest-skipped" or why == "prereq-skipped" or why == "grey" or why == "later-progress" or why == "out-of-bracket" or why == "objectives-open" or why == "not-in-log") then
+      if not Engine.questStepLive(step, world) then
+        -- 0.11.0: never pin quest work for a quest the player does not have.
+      elseif ok and (why == "quest-skipped" or why == "prereq-skipped" or why == "grey" or why == "later-progress" or why == "out-of-bracket" or why == "objectives-open" or why == "not-in-log") then
         -- Cascade from an earlier skip, unready turn-in, or a mid-route join.
       else
         -- World already satisfies it (turned in, etc.). Pin for display only.

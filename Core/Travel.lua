@@ -183,7 +183,46 @@ function Travel.fillWorld(world)
   if db and type(db.knownTaxi) == "table" then
     world.knownTaxi = db.knownTaxi
   end
+  -- 0.11.0: on a taxi the window shows "In flight to X" and no new legs.
+  world.onTaxi = ns.Compat and ns.Compat.onTaxi and ns.Compat.onTaxi() or false
+  world.taxiDest = Travel.flightDest
   return world
+end
+
+-- 0.11.0 the node the last fly leg named (session only). Read while
+-- UnitOnTaxi is true to say where the flight lands.
+Travel.flightDest = nil
+
+function Travel.noteFlight(result)
+  local t = result and result.travel
+  if t and t.kind == "taxi" and t.node then
+    Travel.flightDest = t.node
+  end
+end
+
+-- The step shown while flying: "In flight to Gadgetzan" (or "In flight"),
+-- with the step that waits after landing as its text.
+function Travel.inFlightStep(world, after)
+  local node = world and world.taxiDest
+  local where
+  local rows = ns.TravelDB and ns.TravelDB.flightMasters
+  if node and rows then
+    for i = 1, #rows do
+      local r = rows[i]
+      if Travel.key(r[1]) == Travel.key(node) then
+        where = { mapID = r[3], x = r[4], y = r[5], npc = r[1] }
+        break
+      end
+    end
+  end
+  return {
+    id = "tl-inflight",
+    kind = "taxi",
+    title = node and ("In flight to " .. node) or "In flight",
+    text = after and ("Then: " .. Travel.stepCaption(after)) or "",
+    where = where,
+    inFlight = true,
+  }
 end
 
 local function continent(mapID)
@@ -205,6 +244,64 @@ function Travel.distance(mapA, ax, ay, mapB, bx, by)
     return ns.Compat.worldDistance(mapA, ax, ay, mapB, bx, by)
   end
   return nil
+end
+
+-- 0.11.0 cross-continent legs -------------------------------------------
+-- Boats and zeppelins between the continents (continent ids as in
+-- DB/MapBounds.lua: 0 Eastern Kingdoms, 1 Kalimdor). `where` is the dock on
+-- the departure side, so the arrow can point at it. Dock coords are from
+-- the Classic maps and are not yet checked on Forever (coordsVerified).
+Travel.CROSSINGS = {
+  { faction = "Alliance", from = 1, to = 0, text = "Boat from Theramore to Menethil Harbor",
+    where = { mapID = 1445, map = "Dustwallow Marsh", x = 71.6, y = 56.4, npc = "Theramore docks", coordsVerified = false } },
+  { faction = "Alliance", from = 0, to = 1, text = "Boat from Menethil Harbor to Theramore",
+    where = { mapID = 1437, map = "Wetlands", x = 4.9, y = 63.4, npc = "Menethil Harbor docks", coordsVerified = false } },
+  { faction = "Alliance", from = 1, to = 0, text = "Boat from Auberdine to Menethil Harbor",
+    where = { mapID = 1439, map = "Darkshore", x = 32.4, y = 43.8, npc = "Auberdine docks", coordsVerified = false } },
+  { faction = nil, from = 1, to = 0, text = "Boat from Ratchet to Booty Bay",
+    where = { mapID = 1413, map = "The Barrens", x = 63.7, y = 38.6, npc = "Ratchet docks", coordsVerified = false } },
+  { faction = nil, from = 0, to = 1, text = "Boat from Booty Bay to Ratchet",
+    where = { mapID = 1434, map = "Stranglethorn Vale", x = 25.8, y = 73.1, npc = "Booty Bay docks", coordsVerified = false } },
+  { faction = "Horde", from = 1, to = 0, text = "Zeppelin from Orgrimmar to Undercity or Grom'gol",
+    where = { mapID = 1411, map = "Durotar", x = 50.8, y = 13.8, npc = "Orgrimmar zeppelin tower", coordsVerified = false } },
+  { faction = "Horde", from = 0, to = 1, text = "Zeppelin from Undercity to Orgrimmar",
+    where = { mapID = 1420, map = "Tirisfal Glades", x = 60.7, y = 58.8, npc = "Undercity zeppelin tower", coordsVerified = false } },
+  { faction = "Horde", from = 0, to = 1, text = "Zeppelin from Grom'gol to Orgrimmar",
+    where = { mapID = 1434, map = "Stranglethorn Vale", x = 31.6, y = 29.2, npc = "Grom'gol zeppelin tower", coordsVerified = false } },
+}
+
+-- The crossing for a trip from `fromMap` to the step's map, or nil when
+-- both sit on one continent (or either is unknown). A guide step may carry
+-- its own `travel` hint, which wins over the table. A dock in the player's
+-- own zone wins over the faction's first listed crossing.
+-- Returns { continent, hint, caption, where }; caption is
+-- "<Continent>: <hint>", the text shown instead of yards.
+function Travel.crossing(fromMap, step, faction)
+  local toMap = step and step.where and step.where.mapID
+  local U = ns.Util
+  if not U or not U.crossContinent(fromMap, toMap) then
+    return nil
+  end
+  local fromC, toC = U.continentOf(fromMap), U.continentOf(toMap)
+  local pick, inZone
+  for i = 1, #Travel.CROSSINGS do
+    local c = Travel.CROSSINGS[i]
+    if c.from == fromC and c.to == toC and (not c.faction or not faction or c.faction == faction) then
+      pick = pick or c
+      if not inZone and c.where.mapID == fromMap then
+        inZone = c
+      end
+    end
+  end
+  pick = inZone or pick
+  local name = U.continentName(toMap) or "Other continent"
+  local hint = step.travel or (pick and pick.text) or ("Travel to " .. name)
+  return {
+    continent = name,
+    hint = hint,
+    caption = name .. ": " .. hint,
+    where = pick and pick.where or nil,
+  }
 end
 
 -- Listed flight masters this character knows, for its faction.
@@ -376,6 +473,9 @@ function Travel.stepCaption(step)
   if not step then
     return ""
   end
+  if step.legCaption then
+    return step.legCaption
+  end
   local title = ns.Util and ns.Util.stepTitle and ns.Util.stepTitle(step) or step.title or ""
   local verb = ns.Util and ns.Util.kindVerb and ns.Util.kindVerb(step.kind) or nil
   if verb and verb ~= "" and title ~= "" then
@@ -410,11 +510,27 @@ function Travel.legs(advice, step)
   end
   if step then
     local cap = Travel.stepCaption(step)
+    if advice.kind == "taxi" then
+      -- 0.11.0: after landing you run to the target.
+      local w = step.where
+      local place = (w and w.npc) or (ns.Util and ns.Util.stepTitle and ns.Util.stepTitle(step)) or ""
+      cap = place ~= "" and ("Run to " .. place) or cap
+    end
     if cap ~= "" then
       legs[#legs + 1] = { kind = "step", text = cap, where = step.where }
     end
   end
   return legs
+end
+
+-- " (about N min vs M min running)" for a fly plan.
+function Travel.timeSuffix(advice)
+  if not advice or not advice.seconds or not advice.runSeconds then
+    return ""
+  end
+  return string.format(" (about %d min vs %d min running)",
+    math.max(1, math.floor(advice.seconds / 60 + 0.5)),
+    math.floor(advice.runSeconds / 60 + 0.5))
 end
 
 -- One line for the step window: "Walk to ... > Fly to ... > Turn in X".
@@ -451,6 +567,21 @@ function Travel.arrowStep(result, world)
         .. (yards and yards < 4000 and string.format(" (%d yd run)", math.floor(yards + 0.5)) or "")
     else
       copy.travelCaption = t.text
+    end
+    return copy
+  end
+  -- 0.11.0: another continent never shows yards. Aim at the dock on this
+  -- side when one is listed, and caption "<Continent>: <hint>".
+  local cross = step and world and Travel.crossing(world.mapID, step, world.faction)
+  if cross then
+    local copy = {}
+    for k, v in pairs(step) do
+      copy[k] = v
+    end
+    copy.travelCaption = cross.caption
+    copy.crossContinent = cross.continent
+    if cross.where then
+      copy.where = cross.where
     end
     return copy
   end

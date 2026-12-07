@@ -43,7 +43,12 @@
     arrive          for travel kinds: auto-complete when the player is near
     arriveRadius    map-percent distance, default 2.5
     verified        true if the quest ID is confirmed on Forever
-    note            shown as a small caveat (e.g. "coords unverified")
+    note            shown to players as a small caveat (e.g. "coords unverified")
+    dev             guide-author note (e.g. "quest ID assumed from Classic");
+                    shown only while /tl debug is on, never to players
+    travel          cross-continent hint for this step's destination
+                    (e.g. "Boat from Booty Bay to Ratchet"); without it the
+                    hint comes from Travel.CROSSINGS
     qlevel          intended quest level; mid-route joiners skip grey quests
                     unless that quest is still in the log
     maxLevel        step-level cap (same skip rule as qlevel / grey)

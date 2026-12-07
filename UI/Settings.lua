@@ -88,7 +88,7 @@ function Settings.set(key, value)
   end
   db.settings[key] = value
   apply(key, value)
-  if (key == "efficiencyMode" or key == "overLevel" or key == "overMobLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" or key == "trainerReminders" or key == "crowdAutoSwitch") and ns.App then
+  if (key == "efficiencyMode" or key == "overLevel" or key == "overMobLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" or key == "trainerReminders" or key == "crowdAutoSwitch" or key == "autoSkipGrey") and ns.App then
     ns.App:resolve("settings")
   end
 end
@@ -257,6 +257,7 @@ function SettingsUI:create()
   widgets[#widgets + 1] = checkbox(panel, "Auto-pick highest vendor-value reward", "autoPickReward", -408)
   widgets[#widgets + 1] = checkbox(panel, "Trainer reminders (new spells, riding at 40)", "trainerReminders", -882)
   widgets[#widgets + 1] = checkbox(panel, "Crowded objective: switch to the alternate for 10 min", "crowdAutoSwitch", -908)
+  widgets[#widgets + 1] = checkbox(panel, "Auto-skip grey quests (grey quests in your log are named once)", "autoSkipGrey", -934)
 
   widgets[#widgets + 1] = cycle(panel, "Efficiency", "efficiencyMode", -440, EFFICIENCY_MODES, ns.Display.efficiencyModeLabel)
   widgets[#widgets + 1] = slider(panel, "Max quest level above you", "overLevel", -468, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)
@@ -288,7 +289,7 @@ function SettingsUI:create()
 
   -- Other addons: built on first show, because addons that load after
   -- TrueLevel are not known when this panel is created.
-  local otherY = -946
+  local otherY = -972
   local function buildOther()
     if panel._otherBuilt or not ns.Coexist then
       return

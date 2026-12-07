@@ -211,7 +211,7 @@ function Arrow:tick()
   end
   if not x then
     self.tex:SetAlpha(1)
-    self.dist:SetText(step.where.map or ns.L["OTHER_ZONE"] or "other zone")
+    self.dist:SetText(step.crossContinent or step.where.map or ns.L["OTHER_ZONE"] or "other zone")
     self:setCaption(caption)
     return
   end

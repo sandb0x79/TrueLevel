@@ -56,6 +56,8 @@ function Progress.defaultsAccount()
       crowdAutoSwitch = false,
       -- 0.10.1
       overMobLevel = 2,
+      -- 0.11.0
+      autoSkipGrey = true,
     },
     -- 0.10.1: lowest UnitLevel seen per objective npc id (bounded).
     mobLevels = {},

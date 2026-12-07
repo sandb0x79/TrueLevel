@@ -42,6 +42,16 @@ CurseForge flavor: **Forever**. Game version: **1.60.1**. TOC interface: **16001
 - **Click a step line** (0.10.1): click the title, objectives, Next or Later line to open the world map on that step (nearest area for kill / loot work) with a TrueLevel waypoint, cleared like the other TrueLevel pins. In combat it prints the destination instead. Shift-click links the quest in chat. The resize grip no longer makes the window jump; the window now saves a top-left position.
 - **Crowd-aware alternates** (0.10.0): while you stand inside the current kill / loot area, a 2 s ticker (never per frame) reads quest mobs tapped by someone outside your group, other players on the nameplates, and whether your objective count moved. Tapped quest mobs (or 3+ other players) plus no progress for 3 minutes inside the area shows `Crowded here: try <alternate> (N yd)`; `/tl why` lists the signals. The alternate is the best-ranked other on-level quest work outside the crowded circles (never grey, red, deferred, held or crafted-hold), else the recommended hub of a zone on the same continent; with none, no hint. A secret or unknown unit read is no signal, never a crowd. **Settings > Crowded objective: switch to the alternate for 10 min** (off by default) demotes the crowded step for 10 minutes, then it comes back. `/tl crowd` prints the signals
 - The minimap button sits on the rim at the real minimap size and shape (LibDBIcon geometry, honours `GetMinimapShape`), and TrueLevel has an addon compartment entry on Mainline clients (left-click window, right-click options)
+- **Clear instructions, skip with Undo** (0.11.0):
+  - Turn-in, complete, use and buy steps for a quest that is not in your log are never current or Next, from any path (planner, guide walk, or a `/tl prev` pin).
+  - No yards between continents. The window and arrow show `<Continent>: <travel hint>` instead (e.g. `Eastern Kingdoms: Boat from Theramore to Menethil Harbor`), from the step's `travel` field or the boat / zeppelin table in `Core/Travel.lua`, and the arrow points at the dock on your side.
+  - Guide-author caveats (`dev = "..."`, such as "quest ID assumed from Classic") show only with `/tl debug`.
+  - When your zone has no on-level work left, the step says so: **Dustwallow Marsh done for your level** / `Go to Rebel Camp (Stranglethorn Vale): <travel leg>`, with the arrow on that leg, plus one reason line (`Tanaris quests start at 43 (you are 34); Desolace has 12 on-level quests`). Optional curated steps elsewhere never outrank it, hubs a known flight reaches are preferred, and **Next** never names a goto into a zone whose quests are all Later at your settings.
+  - Fly legs read `Walk to flight master Theramore > Fly to Gadgetzan > Run to Gadgetzan (about N min vs M min running)`, landing at the known node nearest the target, arrow on the origin master.
+  - On a flight path (`UnitOnTaxi`, listed in `/tl apicheck`) the step is **In flight to <node>** with the step after landing as Next; nothing is re-planned until you land.
+  - Every skip (button, `/tl skip`, `/tl skipstep`) acts on the step the window shows and goes on a per-character undo stack (newest 20). An **Undo** button shows for 10 s; `/tl undo` reverts the last skip. Skipping a quest hides every generated step for it (DB buy / complete / turn-in included).
+  - **Skipped (N)** in the window: click to list skips and unskip one (`/tl skipped`, `/tl unskip <n>`).
+  - **Auto-skip grey quests** (Settings, on by default): grey quests not in your log never become steps; grey quests in your log are named once in chat (`Grey: abandon or finish? X`) and never forced.
 - Fully standalone: no Dependencies line, and a test fails if any file other than the name table in `Core/Coexist.lua` references another addon
 - Per-character progress in SavedVariables
 - `/tl resync` plus automatic resync on login if the displayed step no longer matches the log
@@ -62,7 +72,9 @@ CurseForge flavor: **Forever**. Game version: **1.60.1**. TOC interface: **16001
 | `/tl prev` | Previous step (undoes skip/done, or pins an already-finished step) |
 | `/tl skip` | Skip the current **quest** (pickup, every objective, and the turn-in). Persisted per character until `/tl unskip`, even if the quest stays in the log. |
 | `/tl skipstep` | Skip only this step (old behavior). An unready turn-in still will not become current. |
-| `/tl unskip` | Undo the last skip and clear a per-character “not offered” mark. |
+| `/tl unskip` | Undo the last skip and clear a per-character “not offered” mark. `/tl unskip <n>` unskips entry n of `/tl skipped`. |
+| `/tl undo` | Same as `/tl unskip` (the window's Undo button, shown 10 s after a skip). |
+| `/tl skipped` | List skipped quests and steps, numbered. |
 | `/tl resync` | Recompute from level, zone, and quest log. Clears a Previous pin. |
 | `/tl lock` | Lock or unlock dragging |
 | `/tl arrow` | Toggle the arrow |

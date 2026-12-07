@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.10.1"
+ns.version = "0.11.0"
 ns.debug = false
 
 local function printMsg(msg)
@@ -118,8 +118,19 @@ function App:resolve(reason)
       end
     end
   end
+  -- 0.11.0: grey quests in the log are named once, never forced.
+  if ns.Engine.greyNotices then
+    local lines = ns.Engine.greyNotices(result, progress)
+    for i = 1, #lines do
+      ns.print(lines[i])
+    end
+  end
   ns.Progress.saveGuide(guide.id, progress)
+  result.guideId = guide.id
   ns.lastResult = result
+  if ns.Travel and ns.Travel.noteFlight and not world.onTaxi then
+    ns.Travel.noteFlight(result)
+  end
   if result.inconsistent and reason ~= "resync" then
     ns.dprint("state moved (" .. tostring(reason) .. "): " .. tostring(progress.lastStepId or "?") .. " -> " .. tostring(result.current and result.current.id or "done"))
   end
@@ -155,16 +166,53 @@ function App:resync(reason)
   return self:resolve("resync")
 end
 
+-- 0.11.0: skip acts on the step the window shows (ns.lastResult, the
+-- planner's pick), not on a fresh engine call that may pick another step.
+-- A fresh resolve is only the fallback before the first render.
+function App:shownStep(guide, world, progress)
+  local last = ns.lastResult
+  if last and last.current and (last.guideId == nil or last.guideId == guide.id) then
+    return last.current
+  end
+  return ns.Engine.resolve(guide, world, progress).current
+end
+
+App.UNDO_SECONDS = 10
+
+local function now()
+  if GetTime then
+    return GetTime()
+  end
+  return os.time()
+end
+
+-- The Undo button shows for UNDO_SECONDS after a skip.
+function App:undoVisible(at)
+  return self.lastSkipAt ~= nil and ((at or now()) - self.lastSkipAt) <= self.UNDO_SECONDS
+end
+
+function App:afterSkip()
+  self.lastSkipAt = now()
+  if C_Timer and C_Timer.After then
+    C_Timer.After(self.UNDO_SECONDS + 0.1, function()
+      if ns.UI and ns.UI.syncUndo then
+        ns.UI:syncUndo()
+      end
+    end)
+  end
+end
+
 function App:skip()
   local world, guide = self:capture()
   if not guide then
     return
   end
   local progress = ns.Progress.forGuide(guide.id)
-  local result = ns.Engine.resolve(guide, world, progress)
-  if result.current then
-    ns.Engine.skip(progress, result.current, guide)
+  local step = self:shownStep(guide, world, progress)
+  if step then
+    ns.Engine.skip(progress, step, guide)
     ns.Progress.saveGuide(guide.id, progress)
+    self:afterSkip()
   end
   return self:resolve("skip")
 end
@@ -175,10 +223,11 @@ function App:skipStep()
     return
   end
   local progress = ns.Progress.forGuide(guide.id)
-  local result = ns.Engine.resolve(guide, world, progress)
-  if result.current then
-    ns.Engine.skipStep(progress, result.current)
+  local step = self:shownStep(guide, world, progress)
+  if step then
+    ns.Engine.skipStep(progress, step)
     ns.Progress.saveGuide(guide.id, progress)
+    self:afterSkip()
   end
   return self:resolve("skipstep")
 end
@@ -191,11 +240,38 @@ function App:unskip()
   local progress = ns.Progress.forGuide(guide.id)
   local rec = ns.Engine.unskip(progress, guide)
   ns.Progress.saveGuide(guide.id, progress)
+  self.lastSkipAt = nil
   if rec then
     ns.print("Unskipped " .. tostring(rec.id or rec.quest or "last step") .. ".")
   else
     ns.print("Nothing to unskip.")
   end
+  return self:resolve("unskip")
+end
+
+-- /tl undo and the Undo button: revert the last skip.
+function App:undo()
+  return self:unskip()
+end
+
+-- Skipped (N) list for the window and /tl skipped.
+function App:skipList()
+  local guide = self:activeGuide()
+  if not guide then
+    return {}
+  end
+  return ns.Engine.skipList(ns.Progress.forGuide(guide.id), guide)
+end
+
+function App:unskipEntry(entry)
+  local guide = self:activeGuide()
+  if not guide or not entry then
+    return
+  end
+  local progress = ns.Progress.forGuide(guide.id)
+  ns.Engine.unskipEntry(progress, guide, entry)
+  ns.Progress.saveGuide(guide.id, progress)
+  ns.print("Unskipped " .. tostring(entry.title) .. ".")
   return self:resolve("unskip")
 end
 

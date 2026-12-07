@@ -624,6 +624,11 @@ end
 -- on the same map — never a guessed yards-per-percent constant.
 function Compat.worldDistance(mapA, ax, ay, mapB, bx, by)
   mapB = mapB or mapA
+  -- 0.11.0: yards between continents are meaningless (world coordinates
+  -- restart per continent). Callers show a travel hint instead.
+  if ns.Util and ns.Util.crossContinent and ns.Util.crossContinent(mapA, mapB) then
+    return nil
+  end
   local _, x1, y1 = Compat.worldPosFromMap(mapA, ax, ay)
   local _, x2, y2 = Compat.worldPosFromMap(mapB, bx, by)
   if x1 and y1 and x2 and y2 then
@@ -951,6 +956,19 @@ function Compat.addonLoaded(name)
   return false
 end
 
+-- 0.11.0: true while the player rides a flight path. A secret or missing
+-- read is "not on a taxi".
+function Compat.onTaxi()
+  if type(UnitOnTaxi) ~= "function" then
+    return false
+  end
+  local v = UnitOnTaxi("player")
+  if Compat.isSecret(v) then
+    return false
+  end
+  return v and true or false
+end
+
 -- /tl apicheck: which Mainline C_ functions and classic globals answer on
 -- this client. One line each, "yes" or "no".
 Compat.API_CHECK = {
@@ -967,6 +985,7 @@ Compat.API_CHECK = {
   { "TaxiNodeName", function() return TaxiNodeName end },
   { "TaxiNodeGetType", function() return TaxiNodeGetType end },
   { "UnitName", function() return UnitName end },
+  { "UnitOnTaxi", function() return UnitOnTaxi end },
   { "UnitGUID", function() return UnitGUID end },
   { "GetBindLocation", function() return GetBindLocation end },
   { "C_Container.GetItemCooldown", function() return C_Container and C_Container.GetItemCooldown end },
