@@ -1,0 +1,20 @@
+local ns = TrueLevel
+ns.L = ns.L or {}
+local L = ns.L
+
+L["ADDON_NAME"] = "TrueLevel"
+L["NO_GUIDE"] = "No guide loaded."
+L["GUIDE_DONE"] = "This guide is complete."
+L["OPTIONAL"] = "optional"
+L["UNVERIFIED"] = "coords unverified"
+L["NEXT"] = "Next"
+L["ACCEPT"] = "Accept"
+L["COMPLETE"] = "Do"
+L["TURNIN"] = "Turn in"
+L["GOTO"] = "Go to"
+L["DING"] = "Level"
+L["BIND"] = "Bind"
+L["HEARTH"] = "Hearth"
+L["TRAIN"] = "Train"
+L["TAXI"] = "Fly"
+L["USE"] = "Use"

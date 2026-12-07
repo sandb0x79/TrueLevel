@@ -1,0 +1,112 @@
+--[[
+  Builds a world snapshot the engine can evaluate without talking to WoW.
+  In game this reads C_QuestLog. Tests inject a table of the same shape.
+]]
+
+local ns = TrueLevel
+local Snapshot = {}
+ns.Snapshot = Snapshot
+
+function Snapshot.empty()
+  return {
+    level = 1,
+    class = nil,
+    race = nil,
+    faction = nil,
+    zone = nil,
+    mapID = nil,
+    x = nil,
+    y = nil,
+    completed = {},
+    onQuest = {},
+    inCombat = false,
+  }
+end
+
+local function collectQuestIds(guide)
+  local seen, list = {}, {}
+  if not guide or not guide.steps then
+    return list
+  end
+  for i = 1, #guide.steps do
+    local q = guide.steps[i].quest
+    if q and not seen[q] then
+      seen[q] = true
+      list[#list + 1] = q
+    end
+    local req = guide.steps[i].requiresQuest
+    if req then
+      for j = 1, #req do
+        if not seen[req[j]] then
+          seen[req[j]] = true
+          list[#list + 1] = req[j]
+        end
+      end
+    end
+  end
+  return list
+end
+
+function Snapshot.capture(guide)
+  local world = Snapshot.empty()
+  local C = ns.Compat
+  if not C then
+    return world
+  end
+
+  world.level = C.playerLevel()
+  world.class = C.playerClass()
+  world.race = C.playerRace()
+  world.faction = C.playerFaction()
+  world.zone = C.zoneText()
+  world.mapID = C.bestMapForPlayer()
+  world.inCombat = C.inCombat()
+
+  if world.mapID then
+    local x, y = C.playerMapXY(world.mapID)
+    if x and y then
+      world.x, world.y = ns.Util.toPercent(x, y)
+    end
+  end
+
+  local ids = collectQuestIds(guide)
+  for i = 1, #ids do
+    local q = ids[i]
+    if C.isQuestCompleted(q) then
+      world.completed[q] = true
+    end
+    if C.isOnQuest(q) then
+      world.onQuest[q] = {
+        complete = C.isQuestCompleteInLog(q),
+        objectives = C.getQuestObjectives(q),
+      }
+    end
+  end
+
+  -- Scan the log so shared / unexpected quests still move the engine.
+  local shown = C.numQuestLogEntries()
+  for i = 1, shown do
+    local info = C.getQuestLogInfo(i)
+    if info and info.questID and not info.isHeader then
+      local q = info.questID
+      if not world.onQuest[q] then
+        world.onQuest[q] = {
+          complete = C.isQuestCompleteInLog(q),
+          objectives = C.getQuestObjectives(q),
+        }
+      end
+    end
+  end
+
+  return world
+end
+
+function Snapshot.fromTest(fields)
+  local world = Snapshot.empty()
+  for k, v in pairs(fields or {}) do
+    world[k] = v
+  end
+  world.completed = world.completed or {}
+  world.onQuest = world.onQuest or {}
+  return world
+end

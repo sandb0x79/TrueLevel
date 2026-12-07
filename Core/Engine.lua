@@ -1,0 +1,409 @@
+--[[
+  Step engine.
+
+  Current step = the first applicable step that is not satisfied by:
+    1. live world state (quest log + completed-quest flags + level + position)
+    2. user overrides (skip / mark done)
+
+  Events never increment a counter. Every login and every quest/zone/level
+  event rebuilds a snapshot and walks the guide from the top. That is why
+  a missed event, a reload, an out-of-order turn-in, or a shared quest
+  cannot silently desync the guide.
+]]
+
+local ns = TrueLevel
+local Engine = {}
+ns.Engine = Engine
+
+local TRAVEL = {
+  goto = true,
+  train = true,
+  bind = true,
+  hearth = true,
+  taxi = true,
+}
+
+function Engine.isTravelKind(kind)
+  return TRAVEL[kind] and true or false
+end
+
+function Engine.findStep(guide, id)
+  if not guide or not id then
+    return nil, nil
+  end
+  for i = 1, #guide.steps do
+    if guide.steps[i].id == id then
+      return guide.steps[i], i
+    end
+  end
+  return nil, nil
+end
+
+function Engine.isApplicable(step, world)
+  if not step then
+    return false
+  end
+  if step.class and world.class and step.class ~= world.class then
+    return false
+  end
+  if step.race and world.race and step.race ~= world.race then
+    return false
+  end
+  if step.faction and world.faction and step.faction ~= world.faction then
+    return false
+  end
+  return true
+end
+
+function Engine.questDone(world, questID)
+  return questID and world.completed[questID] == true
+end
+
+function Engine.questOn(world, questID)
+  return questID and world.onQuest[questID] ~= nil
+end
+
+function Engine.questReady(world, questID)
+  local q = questID and world.onQuest[questID]
+  if not q then
+    return false
+  end
+  if q.complete then
+    return true
+  end
+  local objs = q.objectives
+  if not objs then
+    return false
+  end
+  -- Speak-with / empty-objective quests are ready once they are in the log.
+  if #objs == 0 then
+    return true
+  end
+  for i = 1, #objs do
+    if not objs[i].finished then
+      return false
+    end
+  end
+  return true
+end
+
+local function laterQuestEvidence(step, world, guide)
+  local seen = false
+  for i = 1, #guide.steps do
+    local s = guide.steps[i]
+    if s.id == step.id then
+      seen = true
+    elseif seen and s.quest and Engine.isApplicable(s, world) then
+      if Engine.questDone(world, s.quest) or Engine.questOn(world, s.quest) then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+local function requiredQuestsSkipped(step, world, progress)
+  local req = step.requiresQuest
+  if not req or #req == 0 then
+    return false
+  end
+  local anySkippedMissing = false
+  local anyPresent = false
+  for i = 1, #req do
+    local q = req[i]
+    if Engine.questDone(world, q) or Engine.questOn(world, q) then
+      anyPresent = true
+    elseif progress.skippedQuests[q] then
+      anySkippedMissing = true
+    end
+  end
+  return anySkippedMissing and not anyPresent
+end
+
+local function questOverrideSkip(step, world, progress)
+  local q = step.quest
+  if not q or not progress.skippedQuests[q] then
+    return false
+  end
+  -- Live log always wins: if they accepted or turned it in anyway, unsink.
+  if Engine.questOn(world, q) or Engine.questDone(world, q) then
+    return false
+  end
+  return true
+end
+
+-- complete/turnin of a quest whose accept was skipped or whose prereq
+-- chain was skipped, and which is not actually in the log.
+local function sameQuestAcceptSkipped(step, world, progress, guide)
+  if not step.quest or not guide then
+    return false
+  end
+  if step.kind ~= "complete" and step.kind ~= "turnin" then
+    return false
+  end
+  if Engine.questOn(world, step.quest) or Engine.questDone(world, step.quest) then
+    return false
+  end
+  for i = 1, #guide.steps do
+    local s = guide.steps[i]
+    if s.kind == "accept" and s.quest == step.quest then
+      if progress.skipped[s.id] then
+        return true
+      end
+      if requiredQuestsSkipped(s, world, progress) then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+function Engine.stepSatisfied(step, world, progress, guide)
+  if not Engine.isApplicable(step, world) then
+    return true, "not-applicable"
+  end
+  if progress.forceDone[step.id] then
+    return true, "force-done"
+  end
+  if progress.skipped[step.id] then
+    return true, "skipped"
+  end
+  if questOverrideSkip(step, world, progress) then
+    return true, "quest-skipped"
+  end
+  -- Follow-up chain skip, but never hide a quest the player actually has.
+  if not Engine.questOn(world, step.quest) and not Engine.questDone(world, step.quest) then
+    if requiredQuestsSkipped(step, world, progress) then
+      return true, "prereq-skipped"
+    end
+    if sameQuestAcceptSkipped(step, world, progress, guide) then
+      return true, "quest-skipped"
+    end
+  end
+
+  local kind = step.kind
+  local q = step.quest
+
+  if kind == "accept" then
+    if Engine.questOn(world, q) or Engine.questDone(world, q) then
+      return true, "accepted"
+    end
+    return false, "need-accept"
+  end
+
+  if kind == "complete" then
+    if Engine.questDone(world, q) or Engine.questReady(world, q) then
+      return true, "objectives-done"
+    end
+    return false, "need-complete"
+  end
+
+  if kind == "turnin" then
+    if Engine.questDone(world, q) then
+      return true, "turned-in"
+    end
+    return false, "need-turnin"
+  end
+
+  if kind == "ding" then
+    if (world.level or 0) >= (step.level or 0) then
+      return true, "level"
+    end
+    return false, "need-level"
+  end
+
+  if kind == "use" then
+    if Engine.questDone(world, q) or Engine.questReady(world, q) then
+      return true, "used"
+    end
+    if laterQuestEvidence(step, world, guide) then
+      return true, "passed"
+    end
+    return false, "need-use"
+  end
+
+  if TRAVEL[kind] then
+    if step.arrive and step.where and world.x and world.y then
+      local w = step.where
+      if not w.mapID or not world.mapID or w.mapID == world.mapID then
+        local d = ns.Util.distance(world.x, world.y, w.x, w.y)
+        local radius = step.arriveRadius or 2.5
+        if d and d <= radius then
+          return true, "arrived"
+        end
+      end
+    end
+    if laterQuestEvidence(step, world, guide) then
+      return true, "passed"
+    end
+    return false, "need-travel"
+  end
+
+  return false, "unknown-kind"
+end
+
+local function clearStaleQuestSkips(world, progress)
+  for q, _ in pairs(progress.skippedQuests) do
+    if Engine.questOn(world, q) or Engine.questDone(world, q) then
+      progress.skippedQuests[q] = nil
+    end
+  end
+end
+
+function Engine.resolve(guide, world, progress)
+  progress = progress or ns.Progress.newEmpty()
+  progress.skipped = progress.skipped or {}
+  progress.skippedQuests = progress.skippedQuests or {}
+  progress.forceDone = progress.forceDone or {}
+
+  clearStaleQuestSkips(world, progress)
+
+  local current, nextStep, currentIndex
+  local reasons = {}
+  for i = 1, #guide.steps do
+    local step = guide.steps[i]
+    local ok, why = Engine.stepSatisfied(step, world, progress, guide)
+    reasons[i] = why
+    if not ok then
+      if not current then
+        current = step
+        currentIndex = i
+      elseif not nextStep then
+        nextStep = step
+        break
+      end
+    end
+  end
+
+  local computedId = current and current.id or nil
+  local inconsistent = false
+  if progress.lastStepId and progress.lastStepId ~= computedId then
+    inconsistent = true
+  end
+
+  local display = current
+  local displayNext = nextStep
+  if progress.pinnedStepId then
+    local pin, pinIndex = Engine.findStep(guide, progress.pinnedStepId)
+    if pin and Engine.isApplicable(pin, world) then
+      display = pin
+      displayNext = current
+      -- If the pin is the same as the computed current, drop the pin.
+      if pin.id == computedId then
+        progress.pinnedStepId = nil
+        display = current
+        displayNext = nextStep
+      else
+        currentIndex = pinIndex
+      end
+    else
+      progress.pinnedStepId = nil
+    end
+  end
+
+  progress.lastStepId = display and display.id or nil
+
+  return {
+    current = display,
+    next = displayNext,
+    computed = current,
+    index = currentIndex,
+    inconsistent = inconsistent,
+    done = display == nil,
+    reasons = reasons,
+  }
+end
+
+function Engine.skip(progress, step)
+  if not step then
+    return
+  end
+  progress.skipped[step.id] = true
+  progress.pinnedStepId = nil
+  if step.quest then
+    progress.skippedQuests[step.quest] = true
+  end
+end
+
+function Engine.markDone(progress, step)
+  if not step then
+    return
+  end
+  progress.pinnedStepId = nil
+  -- If Previous pinned an already-finished step, Next just releases the pin.
+  -- markDone on a live step records a user override so travel/train/bind
+  -- steps can advance without a matching quest event.
+  progress.forceDone[step.id] = true
+end
+
+function Engine.previous(guide, world, progress)
+  local result = Engine.resolve(guide, world, progress)
+  local showing = result.current
+  if not showing then
+    -- Guide finished: pin the last applicable step.
+    for i = #guide.steps, 1, -1 do
+      if Engine.isApplicable(guide.steps[i], world) then
+        progress.pinnedStepId = guide.steps[i].id
+        return
+      end
+    end
+    return
+  end
+
+  local _, index = Engine.findStep(guide, showing.id)
+  if not index then
+    return
+  end
+  for i = index - 1, 1, -1 do
+    local step = guide.steps[i]
+    if Engine.isApplicable(step, world) then
+      if progress.forceDone[step.id] then
+        progress.forceDone[step.id] = nil
+        progress.pinnedStepId = nil
+        return
+      end
+      if progress.skipped[step.id] then
+        progress.skipped[step.id] = nil
+        if step.quest then
+          progress.skippedQuests[step.quest] = nil
+        end
+        progress.pinnedStepId = nil
+        return
+      end
+      local ok, why = Engine.stepSatisfied(step, world, progress, guide)
+      if ok and (why == "quest-skipped" or why == "prereq-skipped") then
+        -- Cascade from an earlier skip; keep walking to that skip.
+      else
+        -- World already satisfies it (turned in, etc.). Pin for display only.
+        progress.pinnedStepId = step.id
+        return
+      end
+    end
+  end
+end
+
+function Engine.resync(progress)
+  progress.pinnedStepId = nil
+end
+
+-- True when the displayed step cannot be the right place given the log.
+-- Used to trigger an automatic resync (clear pin, recompute).
+function Engine.looksInconsistent(guide, world, progress)
+  if progress.pinnedStepId then
+    local pin = Engine.findStep(guide, progress.pinnedStepId)
+    if not pin then
+      return true, "missing-pin"
+    end
+  end
+  if progress.lastStepId then
+    local last = Engine.findStep(guide, progress.lastStepId)
+    if last and last.quest then
+      local ok = Engine.stepSatisfied(last, world, progress, guide)
+      -- Showing an accept for a quest that is already turned in, etc.
+      if ok and not progress.pinnedStepId then
+        return true, "last-already-satisfied"
+      end
+    end
+  end
+  return false, nil
+end

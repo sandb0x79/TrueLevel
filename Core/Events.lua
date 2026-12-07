@@ -1,0 +1,118 @@
+local ns = TrueLevel
+
+local frame = CreateFrame("Frame", "TrueLevelEventFrame")
+ns.eventFrame = frame
+
+local queued = false
+local function queueResolve(reason)
+  if queued then
+    return
+  end
+  queued = true
+  ns.Compat.after(0, function()
+    queued = false
+    if ns.Settings.get("autoResync") then
+      local guide = ns.App:activeGuide()
+      local world = ns.lastWorld
+      if guide and world then
+        local progress = ns.Progress.forGuide(guide.id)
+        local bad = ns.Engine.looksInconsistent(guide, world, progress)
+        if bad then
+          ns.Engine.resync(progress)
+        end
+      end
+    end
+    ns.App:resolve(reason)
+  end)
+end
+
+local handlers = {}
+
+handlers.ADDON_LOADED = function(name)
+  if name ~= ns.addonName then
+    return
+  end
+  ns.App:init()
+end
+
+local seenEnteringWorld = false
+
+handlers.PLAYER_LOGIN = function()
+  queueResolve("login")
+end
+
+handlers.PLAYER_ENTERING_WORLD = function()
+  ns.Compat.after(0.4, function()
+    if not seenEnteringWorld then
+      seenEnteringWorld = true
+      local guide = ns.App:activeGuide()
+      if guide then
+        ns.Engine.resync(ns.Progress.forGuide(guide.id))
+      end
+    end
+    ns.App:resolve("login")
+  end)
+end
+
+local function questEvent(reason)
+  return function()
+    queueResolve(reason)
+  end
+end
+
+handlers.QUEST_ACCEPTED = questEvent("accept")
+handlers.QUEST_TURNED_IN = questEvent("turnin")
+handlers.QUEST_REMOVED = questEvent("removed")
+handlers.QUEST_LOG_UPDATE = questEvent("log")
+handlers.QUEST_WATCH_UPDATE = questEvent("watch")
+handlers.QUEST_LOG_CRITERIA_UPDATE = questEvent("criteria")
+handlers.QUEST_COMPLETE = questEvent("complete-dialog")
+handlers.QUEST_AUTOCOMPLETE = questEvent("autocomplete")
+handlers.PLAYER_LEVEL_UP = questEvent("level")
+handlers.ZONE_CHANGED = questEvent("zone")
+handlers.ZONE_CHANGED_NEW_AREA = questEvent("zone")
+handlers.ZONE_CHANGED_INDOORS = questEvent("zone")
+handlers.PLAYER_CONTROL_LOST = questEvent("control")
+handlers.PLAYER_CONTROL_GAINED = questEvent("control")
+handlers.TAXIMAP_OPENED = questEvent("taxi")
+handlers.TAXIMAP_CLOSED = questEvent("taxi")
+
+handlers.UNIT_SPELLCAST_SUCCEEDED = function(unit, _, spellID)
+  if unit ~= "player" then
+    return
+  end
+  -- 8690 is Hearthstone in vanilla-era data; Forever assumed the same.
+  if spellID == 8690 then
+    queueResolve("hearth")
+  end
+end
+
+handlers.PLAYER_REGEN_DISABLED = function()
+  if ns.UI then
+    ns.UI:onCombat(true)
+  end
+  if ns.Arrow then
+    ns.Arrow:onCombat(true)
+  end
+end
+
+handlers.PLAYER_REGEN_ENABLED = function()
+  if ns.UI then
+    ns.UI:onCombat(false)
+  end
+  if ns.Arrow then
+    ns.Arrow:onCombat(false)
+  end
+  queueResolve("regen")
+end
+
+frame:SetScript("OnEvent", function(_, event, ...)
+  local fn = handlers[event]
+  if fn then
+    fn(...)
+  end
+end)
+
+for event in pairs(handlers) do
+  frame:RegisterEvent(event)
+end

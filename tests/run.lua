@@ -1,0 +1,23 @@
+#!/usr/bin/env lua
+-- Offline test runner (Lua 5.1). No busted required.
+-- Usage from the addon root: lua tests/run.lua
+
+local root = arg[0]:match("(.+)[/\\]tests[/\\]run%.lua$") or "."
+_G.TrueLevelRoot = root
+
+dofile(root .. "/tests/loader.lua")
+
+local harness = dofile(root .. "/tests/harness.lua")
+local fixture = dofile(root .. "/tests/fixture.lua")
+local wowapi = dofile(root .. "/tests/wow_api.lua")
+
+arg.harness = harness
+arg.fixture = fixture
+arg.wowapi = wowapi
+
+dofile(root .. "/tests/engine_spec.lua")
+dofile(root .. "/tests/resync_spec.lua")
+dofile(root .. "/tests/guide_spec.lua")
+dofile(root .. "/tests/snapshot_spec.lua")
+
+harness.summary()
