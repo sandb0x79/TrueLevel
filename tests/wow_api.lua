@@ -65,6 +65,18 @@ end
 GetTime = function()
   return _G.MockNow or 0
 end
+GetPlayerFacing = function()
+  return _G.MockPlayer and _G.MockPlayer.facing or 0
+end
+CreateVector2D = function(x, y)
+  return {
+    x = x,
+    y = y,
+    GetXY = function(self)
+      return self.x, self.y
+    end,
+  }
+end
 UnitGUID = function(unit)
   local p = _G.MockPlayer or {}
   if unit == "target" then
@@ -79,12 +91,38 @@ UnitGUID = function(unit)
   return p.guid
 end
 
+local MAP_WORLD = 4000
+
+local function mapFrac(x, y)
+  if not x or not y then
+    return nil, nil
+  end
+  if x > 1 or y > 1 then
+    return x / 100, y / 100
+  end
+  return x, y
+end
+
 C_Map = {
   GetBestMapForUnit = function()
-    return _G.MockPlayer and _G.MockPlayer.mapID or 1429
-  end,
-  GetPlayerMapPosition = function()
     local p = _G.MockPlayer or {}
+    return p.bestMapID or p.mapID or 1429
+  end,
+  GetPlayerMapPosition = function(mapID)
+    local p = _G.MockPlayer or {}
+    if mapID and p.mapPositions and p.mapPositions[mapID] then
+      local xy = p.mapPositions[mapID]
+      local x, y = xy[1], xy[2]
+      return {
+        GetXY = function()
+          return x, y
+        end,
+      }
+    end
+    local best = p.bestMapID or p.mapID
+    if mapID and best and mapID ~= best then
+      return nil
+    end
     local x, y = p.x or 0.482, p.y or 0.428
     return {
       GetXY = function()
@@ -96,7 +134,39 @@ C_Map = {
     if id == 1429 then
       return { name = "Elwynn Forest" }
     end
+    if id == 1445 then
+      return { name = "Dustwallow Marsh" }
+    end
     return { name = "Unknown" }
+  end,
+  GetMapWorldSize = function(mapID)
+    if mapID == 5000 then
+      return 400, 400
+    end
+    return MAP_WORLD, MAP_WORLD
+  end,
+  -- Continent yards: x east, y north. Child map 5000 (Theramore) shares
+  -- Dustwallow 1445 space. Other zones are offset so cross-map distances
+  -- are not accidentally ~0.
+  GetWorldPosFromMapPos = function(mapID, pos)
+    local fx, fy
+    if pos.GetXY then
+      fx, fy = pos:GetXY()
+    else
+      fx, fy = pos.x, pos.y
+    end
+    if mapID == 5000 then
+      fx = 0.667 + (fx - 0.5) * 0.1
+      fy = 0.472 + (fy - 0.5) * 0.1
+      mapID = 1445
+    end
+    local ox, oy = 0, 0
+    if mapID == 1424 then
+      ox = 20000
+    elseif mapID == 1429 then
+      oy = 20000
+    end
+    return 1, { x = ox + fx * MAP_WORLD, y = oy + (1 - fy) * MAP_WORLD }
   end,
 }
 

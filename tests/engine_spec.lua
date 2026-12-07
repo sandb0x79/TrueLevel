@@ -15,9 +15,16 @@ H.describe("step engine tracking", function()
     H.eq(F.currentId(F.guide(), w, F.progress()), "q1-c")
   end)
 
-  H.it("treats a speak-with quest (empty objectives) as ready to turn in after accept", function()
+  H.it("keeps a speak-with quest on complete until ReadyForTurnIn", function()
     local w = F.world({
       onQuest = { [1] = { complete = false, objectives = {} } },
+    })
+    H.eq(F.currentId(F.guide(), w, F.progress()), "q1-c")
+  end)
+
+  H.it("turns in a no-objective quest once the live complete flag is set", function()
+    local w = F.world({
+      onQuest = { [1] = { complete = true, objectives = {} } },
     })
     H.eq(F.currentId(F.guide(), w, F.progress()), "q1-t")
   end)

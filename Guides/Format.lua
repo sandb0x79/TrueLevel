@@ -74,8 +74,11 @@
   How the engine uses a step
   --------------------------
     accept    done if the quest is in the log OR flagged completed
-    complete  done if flagged completed OR all log objectives are finished
-    turnin    done if flagged completed
+    complete  done if flagged completed OR ReadyForTurnIn / all objectives done
+    turnin    done if flagged completed. Displayed only when the quest is
+              actually in the log AND ready (complete flag, finished
+              objectives, or a true no-objective same-NPC turn-in). Empty
+              GetQuestObjectives is not enough for a speak-with chain.
     ding      done if player level >= step.level
     goto/bind/hearth/train/taxi
               done if marked done, skipped, arrived (if arrive=true),

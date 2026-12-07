@@ -24,14 +24,14 @@ function Display.kindIcon(kind)
   return "Interface\\Minimap\\Tracking\\None"
 end
 
-function Display.formatYards(mapDist)
-  if not mapDist then
+function Display.formatYards(yards)
+  if yards == nil then
     return nil
   end
-  return string.format("%.0f yd", mapDist * 4.5)
+  return string.format("%.0f yd", yards)
 end
 
--- One line: "Hillsbrad Foothills  ·  46.0, 31.0  ·  210 yd"
+-- One line: "Hillsbrad Foothills  ·  46.0, 31.0  ·  82 yd"
 function Display.whereHint(step, world)
   local w = step and step.where
   if not w then
@@ -44,17 +44,78 @@ function Display.whereHint(step, world)
   if w.x and w.y then
     parts[#parts + 1] = string.format("%.1f, %.1f", w.x, w.y)
   end
-  local sameMap = true
-  if w.mapID and world and world.mapID and w.mapID ~= world.mapID then
-    sameMap = false
-  end
-  if sameMap and world and w.x and world.x and world.y then
-    local d = ns.Util.distance(world.x, world.y, w.x, w.y)
-    if d then
-      parts[#parts + 1] = Display.formatYards(d)
+  if world and w.x and world.x and world.y then
+    local yards
+    if ns.Compat and ns.Compat.worldDistance then
+      local fromMap = world.mapID
+      local toMap = w.mapID or fromMap
+      yards = ns.Compat.worldDistance(fromMap, world.x, world.y, toMap, w.x, w.y)
+    end
+    if yards then
+      parts[#parts + 1] = Display.formatYards(yards)
     end
   end
   return table.concat(parts, "  ·  ")
+end
+
+function Display.truncateEllipsis(text, maxLen)
+  maxLen = maxLen or 40
+  if not text or text == "" then
+    return ""
+  end
+  if #text <= maxLen then
+    return text
+  end
+  if maxLen <= 3 then
+    return "..."
+  end
+  return string.sub(text, 1, maxLen - 3) .. "..."
+end
+
+-- Short caption under the waypoint arrow, e.g. "Kill 10 Mirefin Murlocs (3/10)"
+-- or "Talk to Captain Vimes". Truncated to ~40 characters.
+function Display.arrowObjective(step, world)
+  if not step then
+    return ""
+  end
+  local kind = step.kind
+  if kind == "complete" and world and step.quest then
+    local q = world.onQuest and world.onQuest[step.quest]
+    local objs = q and q.objectives
+    if objs and #objs > 0 then
+      local pick
+      for i = 1, #objs do
+        if not objs[i].finished then
+          pick = objs[i]
+          break
+        end
+      end
+      pick = pick or objs[1]
+      local name = Display.stripObjectiveCount(pick.text)
+      if pick.numRequired and pick.numRequired > 0 then
+        if name == "" then
+          name = "Objective"
+        end
+        return Display.truncateEllipsis(
+          string.format("%s (%d/%d)", name, pick.numFulfilled or 0, pick.numRequired),
+          40
+        )
+      end
+      if pick.text and pick.text ~= "" then
+        return Display.truncateEllipsis(pick.text, 40)
+      end
+    end
+  end
+  local npc = step.where and step.where.npc
+  if npc and npc ~= "" then
+    if kind == "accept" or kind == "turnin" or kind == "complete" then
+      return Display.truncateEllipsis("Talk to " .. npc, 40)
+    end
+  end
+  if step.title and step.title ~= "" then
+    return Display.truncateEllipsis(ns.Util.kindVerb(kind) .. " " .. step.title, 40)
+  end
+  return ""
 end
 
 function Display.stripObjectiveCount(text)

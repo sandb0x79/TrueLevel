@@ -51,18 +51,46 @@ function Util.distance(ax, ay, bx, by)
   return math.sqrt(dx * dx + dy * dy)
 end
 
--- Map y grows south, x grows east. GetPlayerFacing is 0 = north, CCW.
--- Returns the rotation to apply to an "up = north" arrow texture.
-function Util.arrowRotation(px, py, tx, ty, facing)
+-- Compass heading to a map-percent point. Map y grows south (down), x east.
+-- GetPlayerFacing is 0 = north, increasing counterclockwise, so this heading
+-- uses the same convention: atan2(east, north) = atan2(dx, -dy).
+function Util.mapHeading(px, py, tx, ty)
   px, py = Util.toPercent(px, py)
   tx, ty = Util.toPercent(tx, ty)
-  if not px or not tx or not facing then
+  if not px or not tx then
     return nil
   end
   local dx = tx - px
   local dy = ty - py
-  local goal = math.atan2(dx, -dy)
-  return goal - facing
+  return math.atan2(dx, -dy)
+end
+
+-- Rotation for Texture:SetRotation (CCW-positive) on a chevron that points
+-- up = forward. Facing north at a target to the east must rotate clockwise
+-- (negative) so the arrow points right, not left.
+function Util.arrowRotation(px, py, tx, ty, facing)
+  local goal = Util.mapHeading(px, py, tx, ty)
+  if not goal or facing == nil then
+    return nil
+  end
+  return facing - goal
+end
+
+-- Same rotation from world yards (x east, y north) when the two points are
+-- on different uiMapIDs.
+function Util.worldHeading(x1, y1, x2, y2)
+  if not x1 or not x2 then
+    return nil
+  end
+  return math.atan2(x2 - x1, y2 - y1)
+end
+
+function Util.arrowRotationWorld(x1, y1, x2, y2, facing)
+  local goal = Util.worldHeading(x1, y1, x2, y2)
+  if not goal or facing == nil then
+    return nil
+  end
+  return facing - goal
 end
 
 function Util.kindVerb(kind)

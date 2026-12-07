@@ -178,6 +178,96 @@ H.describe("zone-aware planner: Theramore screenshot", function()
   end)
 end)
 
+H.describe("The Deserters chain (Theramore 0.6.0 screenshot)", function()
+  local function atVimes(onQuest, completed)
+    return world({
+      level = 34,
+      class = "ROGUE",
+      race = "Human",
+      faction = "Alliance",
+      mapID = 1445,
+      zone = "Dustwallow Marsh",
+      x = 66.7,
+      y = 47.2,
+      completed = completed,
+      onQuest = onQuest,
+    })
+  end
+
+  H.it("does not show a Deserters turn-in when the quest is not in the log", function()
+    local guide = ns.Registry.get("alliance-30-45")
+    -- 1285 done so 1286 is the pickup sitting on Vimes.
+    local id, r = current(guide, atVimes({}, { [1285] = true }))
+    H.notNil(r.current)
+    H.neq(r.current.kind, "turnin")
+    H.neq(id, "a30-1286-t")
+    H.neq(id, "a30-1287-t")
+    H.isTrue(
+      r.current.kind == "accept" or r.current.kind == "complete",
+      "expected a pickup or other local work, got " .. tostring(id) .. " " .. tostring(r.current.kind)
+    )
+    if r.current.quest == 1286 or r.current.quest == 1287 then
+      H.eq(r.current.kind, "accept")
+    end
+  end)
+
+  H.it("sends an in-log incomplete Deserters (empty objectives) to Balos, not a Vimes turn-in", function()
+    local guide = ns.Registry.get("alliance-30-45")
+    local id, r = current(guide, atVimes({
+      [1286] = { complete = false, objectives = {} },
+    }))
+    H.notNil(r.current)
+    H.eq(r.current.quest, 1286)
+    H.neq(r.current.kind, "turnin")
+    H.eq(r.current.kind, "complete")
+    H.eq(r.current.where.mapID, 1445)
+    H.isTrue(
+      math.abs((r.current.where.x or 0) - 36.1) < 0.2 and math.abs((r.current.where.y or 0) - 54.3) < 0.2,
+      "complete step must point at Balos 36.1, 54.3, got "
+        .. tostring(r.current.where.x) .. "," .. tostring(r.current.where.y)
+        .. " id=" .. tostring(id)
+    )
+    H.isTrue(r.current.where.npc == "Balos Jacken" or id == "a30-1286-c" or (id and id:find("1286")),
+      "expected Balos, got npc=" .. tostring(r.current.where.npc) .. " id=" .. tostring(id))
+  end)
+
+  H.it("only offers the Vimes Deserters turn-in for part 2 once the live log says complete", function()
+    local guide = ns.Registry.get("alliance-30-45")
+    local id, r = current(guide, atVimes({
+      [1287] = { complete = true, objectives = {} },
+    }, { [1286] = true }))
+    H.notNil(r.current)
+    H.eq(r.current.quest, 1287)
+    H.eq(r.current.kind, "turnin")
+    H.isTrue(
+      math.abs((r.current.where.x or 0) - 68.2) < 0.3,
+      "part 2 turns in at Vimes, got " .. tostring(r.current.where.x) .. "," .. tostring(r.current.where.y)
+        .. " id=" .. tostring(id)
+    )
+  end)
+
+  H.it("refuses a turn-in candidate that is not in the live log", function()
+    local step = { kind = "turnin", quest = 1286, title = "The Deserters" }
+    H.isFalse(ns.Planner.isActionable(step, world({ onQuest = {} }), "need-turnin"))
+    H.isFalse(ns.Planner.isActionable(step, world({
+      onQuest = { [1286] = { complete = false, objectives = {} } },
+    }), "need-turnin"))
+    H.isTrue(ns.Planner.isActionable(step, world({
+      onQuest = { [1286] = { complete = true, objectives = {} } },
+    }), "need-turnin"))
+  end)
+
+  H.it("does not treat empty objectives as ready when starter and ender NPCs differ", function()
+    H.isTrue(ns.QuestDB.talkToOtherNpc(1286))
+    H.isFalse(ns.Engine.questReady(world({
+      onQuest = { [1286] = { complete = false, objectives = {} } },
+    }), 1286))
+    H.isTrue(ns.Engine.questReady(world({
+      onQuest = { [1286] = { complete = true, objectives = {} } },
+    }), 1286))
+  end)
+end)
+
 H.describe("planner helpers", function()
   H.it("builds a backbone of unique mapIDs in guide order", function()
     local guide = ns.Registry.get("alliance-30-45")

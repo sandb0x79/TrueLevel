@@ -10,12 +10,61 @@ H.describe("display helpers", function()
     H.eq(ns.Display.whereHint(step, world), "Dustwallow Marsh  ·  66.4, 45.2  ·  0 yd")
   end)
 
-  H.it("omits yards when the step is on another map", function()
+  H.it("names another map and still uses world yards, not a 4.5 guess", function()
     local step = {
       where = { mapID = 1424, map = "Hillsbrad Foothills", x = 46.0, y = 31.0 },
     }
     local world = { mapID = 1445, x = 66.4, y = 45.2 }
-    H.eq(ns.Display.whereHint(step, world), "Hillsbrad Foothills  ·  46.0, 31.0")
+    local hint = ns.Display.whereHint(step, world)
+    H.isTrue(hint:find("Hillsbrad Foothills", 1, true) ~= nil, hint)
+    H.isTrue(hint:find("46.0, 31.0", 1, true) ~= nil, hint)
+    H.isFalse(hint:find(" 9 yd", 1, true) ~= nil, "must not use the old map% * 4.5 guess: " .. hint)
+  end)
+
+  H.it("does not report ~9 yd for the 1.5 map-% Vimes gap", function()
+    local step = {
+      where = { mapID = 1445, map = "Dustwallow Marsh", x = 68.2, y = 48.6, npc = "Captain Garran Vimes" },
+    }
+    local world = { mapID = 1445, x = 66.7, y = 47.2 }
+    local hint = ns.Display.whereHint(step, world)
+    H.isTrue(hint:find("68.2, 48.6", 1, true) ~= nil, hint)
+    H.isFalse(hint:find(" 9 yd", 1, true) ~= nil, hint)
+    local yards = ns.Compat.worldDistance(1445, 66.7, 47.2, 1445, 68.2, 48.6)
+    H.notNil(yards)
+    H.isTrue(yards > 40, "1.5 map-% of Dustwallow is tens of yards, got " .. tostring(yards))
+  end)
+
+  H.it("builds a short arrow caption from live objectives", function()
+    local step = { kind = "complete", quest = 1204, title = "Mudrock Soup and Bugs" }
+    local world = {
+      onQuest = {
+        [1204] = {
+          objectives = {
+            { text = "Mirefin Murloc slain: 3/10", numFulfilled = 3, numRequired = 10, finished = false },
+          },
+        },
+      },
+    }
+    H.eq(ns.Display.arrowObjective(step, world), "Mirefin Murloc slain (3/10)")
+  end)
+
+  H.it("falls back to Talk to <npc> and truncates at 40 characters", function()
+    local step = {
+      kind = "turnin",
+      title = "The Deserters",
+      where = { npc = "Captain Garran Vimes" },
+    }
+    H.eq(ns.Display.arrowObjective(step, {}), "Talk to Captain Garran Vimes")
+    local long = ns.Display.truncateEllipsis("Kill 10 Mirefin Murlocs and then some extras (3/10)", 40)
+    H.eq(#long, 40)
+    H.isTrue(long:sub(-3) == "...")
+  end)
+
+  H.it("fills showArrowObjective for existing accounts and defaults it on", function()
+    TrueLevelAccountDB = { schema = 1, settings = { locked = true } }
+    TrueLevelCharDB = {}
+    ns.Progress.load()
+    H.isTrue(TrueLevelAccountDB.settings.showArrowObjective)
   end)
 
   H.it("turns live objectives into 0/8 style lines", function()
@@ -104,6 +153,7 @@ H.describe("settings defaults", function()
     TrueLevelCharDB = {}
     ns.Progress.load()
     H.isTrue(TrueLevelAccountDB.settings.showArrow)
+    H.isTrue(TrueLevelAccountDB.settings.showArrowObjective)
     H.isTrue(TrueLevelAccountDB.settings.showMinimap)
     H.eq(TrueLevelAccountDB.settings.arrowSize, 56)
     H.eq(TrueLevelAccountDB.settings.fontScale, 1)

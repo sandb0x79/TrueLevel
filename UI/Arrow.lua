@@ -9,12 +9,20 @@ local function size()
   return ns.Display.clampArrowSize(ns.Settings.get("arrowSize"))
 end
 
+function Arrow:captionEnabled()
+  return ns.Settings.get("showArrowObjective") ~= false
+end
+
 function Arrow:applySize()
   if not self.frame then
     return
   end
   local s = size()
-  self.frame:SetSize(s, s + 22)
+  local extra = 22
+  if self:captionEnabled() then
+    extra = 38
+  end
+  self.frame:SetSize(s, s + extra)
   if self.tex then
     self.tex:SetSize(s, s)
   end
@@ -25,8 +33,12 @@ function Arrow:create()
     return
   end
   local s = size()
+  local extra = 22
+  if ns.Settings.get("showArrowObjective") ~= false then
+    extra = 38
+  end
   local f = CreateFrame("Frame", "TrueLevelArrow", UIParent)
-  f:SetSize(s, s + 22)
+  f:SetSize(s, s + extra)
   f:SetPoint("TOP", UIParent, "CENTER", 0, -20)
   f:SetFrameStrata("HIGH")
   f:SetClampedToScreen(true)
@@ -60,6 +72,13 @@ function Arrow:create()
   dist:SetPoint("TOP", tex, "BOTTOM", 0, -1)
   dist:SetTextColor(1, 0.82, 0)
   self.dist = dist
+
+  -- Objective caption sits under the yards text so the two never overlap.
+  local obj = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  obj:SetPoint("TOP", dist, "BOTTOM", 0, -1)
+  obj:SetTextColor(0.92, 0.90, 0.84)
+  obj:SetJustifyH("CENTER")
+  self.obj = obj
 
   local elapsed = 0
   f:SetScript("OnUpdate", function(_, dt)
@@ -121,6 +140,17 @@ function Arrow:update(step, world)
   end
 end
 
+function Arrow:setCaption(text)
+  if not self.obj then
+    return
+  end
+  if not self:captionEnabled() or not text or text == "" then
+    self.obj:SetText("")
+    return
+  end
+  self.obj:SetText(text)
+end
+
 function Arrow:tick()
   if not self.frame or not self.frame:IsShown() then
     return
@@ -129,24 +159,44 @@ function Arrow:tick()
   if not step or not step.where or not step.where.x then
     self.tex:SetAlpha(0.2)
     self.dist:SetText("")
+    self:setCaption("")
     return
   end
-  local mapID = ns.Compat.bestMapForPlayer()
-  local x, y = ns.Compat.playerMapXY(mapID)
+  local targetMap = step.where.mapID
+  local usedMap, x, y = ns.Compat.playerXYForStep(targetMap)
+  local caption = ns.Display.arrowObjective(step, self.world)
   if not x then
     self.tex:SetAlpha(1)
     self.dist:SetText(step.where.map or ns.L["OTHER_ZONE"] or "other zone")
+    self:setCaption(caption)
     return
   end
   x, y = ns.Util.toPercent(x, y)
   local tx, ty = ns.Util.toPercent(step.where.x, step.where.y)
-  if step.where.mapID and mapID and step.where.mapID ~= mapID then
-    -- Off-map: keep the arrow fully visible and name the destination.
-    -- No backdrop square — only the chevron plus the zone label.
+  local sameMap = not targetMap or not usedMap or targetMap == usedMap
+  if not sameMap then
+    -- Different uiMapIDs: still aim and measure in world yards when we can.
+    local _, wx1, wy1 = ns.Compat.worldPosFromMap(usedMap, x, y)
+    local _, wx2, wy2 = ns.Compat.worldPosFromMap(targetMap, tx, ty)
+    if wx1 and wx2 then
+      local facing = ns.Compat.playerFacing()
+      local rot = ns.Util.arrowRotationWorld(wx1, wy1, wx2, wy2, facing)
+      if rot then
+        self.tex:SetRotation(rot)
+        self.tex:SetAlpha(1)
+      else
+        self.tex:SetAlpha(0.7)
+      end
+      local yards = ns.Compat.worldDistance(usedMap, x, y, targetMap, tx, ty)
+      self.dist:SetText(yards and ns.Display.formatYards(yards) or (step.where.map or ""))
+      self:setCaption(caption)
+      return
+    end
+    -- Off-map with no world conversion: name the destination, no fake yards.
     self.tex:SetAlpha(1)
     self.tex:SetRotation(0)
-    local label = step.where.map or ns.L["OTHER_ZONE"] or "other zone"
-    self.dist:SetText(label)
+    self.dist:SetText(step.where.map or ns.L["OTHER_ZONE"] or "other zone")
+    self:setCaption(caption)
     return
   end
   local facing = ns.Compat.playerFacing()
@@ -157,10 +207,11 @@ function Arrow:tick()
   else
     self.tex:SetAlpha(0.7)
   end
-  local d = ns.Util.distance(x, y, tx, ty)
-  if d then
-    self.dist:SetText(ns.Display.formatYards(d))
+  local yards = ns.Compat.worldDistance(usedMap or targetMap, x, y, targetMap or usedMap, tx, ty)
+  if yards then
+    self.dist:SetText(ns.Display.formatYards(yards))
   else
     self.dist:SetText("")
   end
+  self:setCaption(caption)
 end

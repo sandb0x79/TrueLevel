@@ -324,15 +324,60 @@ local function itemDropWhere(itemIds, world)
   return entityWhere(npcIds, ns._QD.N, world) or entityWhere(objIds, ns._QD.O, world)
 end
 
+local function nonemptyIds(t)
+  return type(t) == "table" and t[1] ~= nil
+end
+
+function QuestDB.hasListedObjectives(id)
+  local q = QuestDB.row(id)
+  if not q then
+    return false
+  end
+  return nonemptyIds(q[17]) or nonemptyIds(q[18]) or nonemptyIds(q[19])
+end
+
+function QuestDB.starterNpcId(id)
+  local q = QuestDB.row(id)
+  if not q or not nonemptyIds(q[9]) then
+    return nil
+  end
+  return q[9][1]
+end
+
+function QuestDB.enderNpcId(id)
+  local q = QuestDB.row(id)
+  if not q or not nonemptyIds(q[12]) then
+    return nil
+  end
+  return q[12][1]
+end
+
+-- Speak-with / delivery whose complete action is talking to a different NPC
+-- than the giver (The Deserters 1286: Vimes → Balos). Not a no-objective
+-- same-desk turn-in.
+function QuestDB.talkToOtherNpc(id)
+  local s, e = QuestDB.starterNpcId(id), QuestDB.enderNpcId(id)
+  return s ~= nil and e ~= nil and s ~= e
+end
+
 function QuestDB.objectiveWhere(id, world)
   local q = QuestDB.row(id)
   if not q or not ns._QD then
     return nil
   end
-  return entityWhere(q[17], ns._QD.N, world)
+  local fromObj = entityWhere(q[17], ns._QD.N, world)
     or entityWhere(q[18], ns._QD.O, world)
     or itemDropWhere(q[19], world)
-    or QuestDB.starterWhere(id, world)
+  if fromObj then
+    return fromObj
+  end
+  -- No kill/collect list: "complete" means talk to the ender when the
+  -- giver and ender differ. Falling back to the starter pointed Deserters
+  -- part 1 at Vimes instead of Balos Jacken.
+  if QuestDB.talkToOtherNpc(id) then
+    return QuestDB.enderWhere(id, world)
+  end
+  return QuestDB.starterWhere(id, world)
 end
 
 function QuestDB.relevantIds(world)

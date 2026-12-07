@@ -28,6 +28,7 @@ function Progress.defaultsAccount()
       scale = 1,
       showNext = true,
       showArrow = true,
+      showArrowObjective = true,
       hideInCombat = false,
       autoResync = true,
       hidden = false,

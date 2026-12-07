@@ -152,6 +152,106 @@ function Compat.playerMapXY(mapID)
   return pos.x, pos.y
 end
 
+local function mapFrac(x, y)
+  x, y = ns.Util.toPercent(x, y)
+  if not x or not y then
+    return nil, nil
+  end
+  return x / 100, y / 100
+end
+
+local function vecXY(pos)
+  if not pos then
+    return nil, nil
+  end
+  if pos.GetXY then
+    return pos:GetXY()
+  end
+  if pos.x ~= nil and pos.y ~= nil then
+    return pos.x, pos.y
+  end
+  return nil, nil
+end
+
+-- C_Map.GetWorldPosFromMapPos → continent, world (x east, y north, yards).
+-- Forever 16001 is a modern client; this is the real yard conversion.
+function Compat.worldPosFromMap(mapID, x, y)
+  if not mapID or not x or not y or not (C_Map and C_Map.GetWorldPosFromMapPos) then
+    return nil, nil, nil
+  end
+  local fx, fy = mapFrac(x, y)
+  if not fx then
+    return nil, nil, nil
+  end
+  local vec = { x = fx, y = fy }
+  if CreateVector2D then
+    vec = CreateVector2D(fx, fy)
+  end
+  local a, b = C_Map.GetWorldPosFromMapPos(mapID, vec)
+  if type(b) == "table" then
+    local wx, wy = vecXY(b)
+    return a, wx, wy
+  end
+  if type(a) == "table" then
+    local wx, wy = vecXY(a)
+    return nil, wx, wy
+  end
+  return nil, nil, nil
+end
+
+function Compat.mapWorldSize(mapID)
+  if mapID and C_Map and C_Map.GetMapWorldSize then
+    local w, h = C_Map.GetMapWorldSize(mapID)
+    if w and h and w > 0 and h > 0 then
+      return w, h
+    end
+  end
+  return nil, nil
+end
+
+-- Yard distance between two map-percent points. Uses world positions so the
+-- player and the target can live on different uiMapIDs (Theramore child vs
+-- Dustwallow 1445) as long as both convert. Falls back to GetMapWorldSize
+-- on the same map — never a guessed yards-per-percent constant.
+function Compat.worldDistance(mapA, ax, ay, mapB, bx, by)
+  mapB = mapB or mapA
+  local _, x1, y1 = Compat.worldPosFromMap(mapA, ax, ay)
+  local _, x2, y2 = Compat.worldPosFromMap(mapB, bx, by)
+  if x1 and y1 and x2 and y2 then
+    local dx, dy = x1 - x2, y1 - y2
+    return math.sqrt(dx * dx + dy * dy)
+  end
+  if mapA and mapB and mapA == mapB then
+    local w, h = Compat.mapWorldSize(mapA)
+    if w and h then
+      ax, ay = ns.Util.toPercent(ax, ay)
+      bx, by = ns.Util.toPercent(bx, by)
+      if ax and bx then
+        local dx = (ax - bx) / 100 * w
+        local dy = (ay - by) / 100 * h
+        return math.sqrt(dx * dx + dy * dy)
+      end
+    end
+  end
+  return nil
+end
+
+-- Prefer the step's map so a Theramore sub-map still reads Dustwallow percents.
+function Compat.playerXYForStep(stepMapID)
+  if stepMapID then
+    local x, y = Compat.playerMapXY(stepMapID)
+    if x and y then
+      return stepMapID, x, y
+    end
+  end
+  local best = Compat.bestMapForPlayer()
+  if not best then
+    return nil, nil, nil
+  end
+  local x, y = Compat.playerMapXY(best)
+  return best, x, y
+end
+
 function Compat.mapName(mapID)
   if mapID and C_Map and C_Map.GetMapInfo then
     local info = C_Map.GetMapInfo(mapID)

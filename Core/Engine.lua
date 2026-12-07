@@ -88,6 +88,11 @@ function Engine.questOn(world, questID)
   return questID and world.onQuest[questID] ~= nil
 end
 
+-- Live C_QuestLog wins. A turn-in is ready only when the quest is in the
+-- log AND (ReadyForTurnIn / IsComplete, or every listed objective is done).
+-- Empty GetQuestObjectives is NOT automatically ready: Forever often
+-- returns {} for speak-with quests (The Deserters part 1) until the NPC
+-- sets the complete flag. Uncertain IDs (no DB row) also wait for that flag.
 function Engine.questReady(world, questID)
   local q = questID and world.onQuest[questID]
   if not q then
@@ -97,18 +102,26 @@ function Engine.questReady(world, questID)
     return true
   end
   local objs = q.objectives
-  if not objs then
-    return false
-  end
-  -- Speak-with / empty-objective quests are ready once they are in the log.
-  if #objs == 0 then
+  if objs and #objs > 0 then
+    for i = 1, #objs do
+      if not objs[i].finished then
+        return false
+      end
+    end
     return true
   end
-  for i = 1, #objs do
-    if not objs[i].finished then
-      return false
-    end
+  -- Empty / missing objectives, complete flag false.
+  if ns.QuestDB and ns.QuestDB.hasListedObjectives and ns.QuestDB.hasListedObjectives(questID) then
+    return false
   end
+  if ns.QuestDB and ns.QuestDB.talkToOtherNpc and ns.QuestDB.talkToOtherNpc(questID) then
+    return false
+  end
+  if not ns.QuestDB or not ns.QuestDB.row or not ns.QuestDB.row(questID) then
+    -- Uncertain mapping: prefer the live flag over assuming a turn-in.
+    return false
+  end
+  -- Same-NPC or object-started with no kill/collect list: no-objective turn-in.
   return true
 end
 

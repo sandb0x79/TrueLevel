@@ -104,4 +104,18 @@ H.describe("util", function()
     H.notNil(rot)
     H.isTrue(math.abs(rot) < 0.01, "facing north at a north target should be ~0")
   end)
+
+  H.it("arrow rotates clockwise (negative) toward a target due east", function()
+    local rot = ns.Util.arrowRotation(50, 50, 60, 50, 0)
+    H.notNil(rot)
+    H.isTrue(math.abs(rot - (-math.pi / 2)) < 0.01, "east of north-facing should be -pi/2, got " .. tostring(rot))
+  end)
+
+  H.it("Theramore Vimes is southeast, so a north-facing player turns right not left", function()
+    local rot = ns.Util.arrowRotation(66.7, 47.2, 68.2, 48.6, 0)
+    H.notNil(rot)
+    H.isTrue(rot < 0, "SE must be clockwise (right) from north, got " .. tostring(rot))
+    H.isTrue(math.abs(rot) > math.pi / 4 and math.abs(rot) < math.pi,
+      "SE heading should be a rear-right turn, got " .. tostring(rot))
+  end)
 end)
