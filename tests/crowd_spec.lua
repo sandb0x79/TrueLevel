@@ -87,6 +87,8 @@ local function units(opts)
     end,
     UnitGUID = function(u) return guid end,
     UnitIsTapDenied = function(u) return opts.tap end,
+    UnitInParty = function(u) return opts.party or false end,
+    UnitInRaid = function(u) return opts.raid or false end,
     C_NamePlate = { GetNamePlates = function() return plates end },
   }
 end
@@ -300,6 +302,203 @@ H.describe("0.10.0 crowd: Compat unit reads are tri-state", function()
     end)
     with({ UnitIsTapDenied = NIL }, function()
       H.isNil(ns.Compat.unitIsTapDenied("a"))
+    end)
+  end)
+end)
+
+local function playersSeen(globals)
+  local g = guide(34, { quietStep(34) })
+  local w = world(34, 2, { CROWD_Q, QUIET_Q })
+  local r = resolve(g, w)
+  samples(r.current, w, 1, globals)
+  return ns.Crowd.state().players
+end
+
+H.describe("0.10.0 crowd review: party and raid members are not other players", function()
+  H.it("plain false everywhere counts the two players", function()
+    scenario(function()
+      H.eq(playersSeen(units({ player = true })), 2)
+    end)
+  end)
+
+  H.it("party members, raid members, secret and missing group reads count nobody", function()
+    scenario(function()
+      H.eq(playersSeen(units({ player = true, party = true })), 0, "party")
+      ns.Crowd.reset()
+      H.eq(playersSeen(units({ player = true, raid = true })), 0, "raid")
+      ns.Crowd.reset()
+      H.eq(playersSeen(units({ player = true, party = "SECRET" })), 0, "secret party")
+      ns.Crowd.reset()
+      local noRaid = units({ player = true })
+      noRaid.UnitInRaid = NIL
+      H.eq(playersSeen(noRaid), 0, "missing raid API")
+      ns.Crowd.reset()
+      local noParty = units({ player = true })
+      noParty.UnitInParty = NIL
+      H.eq(playersSeen(noParty), 0, "missing party API")
+    end)
+  end)
+
+  H.it("Compat group reads are tri-state", function()
+    with({ issecretvalue = secretIs, UnitInParty = function(u) return u == "a" and true or (u == "s" and "SECRET" or false) end,
+      UnitInRaid = function(u) return u == "a" and true or false end }, function()
+      H.isTrue(ns.Compat.unitInParty("a"))
+      H.isFalse(ns.Compat.unitInParty("b"))
+      H.isNil(ns.Compat.unitInParty("s"))
+      H.isTrue(ns.Compat.unitInRaid("a"))
+    end)
+    with({ UnitInParty = NIL, UnitInRaid = NIL }, function()
+      H.isNil(ns.Compat.unitInParty("a"))
+      H.isNil(ns.Compat.unitInRaid("a"))
+    end)
+  end)
+end)
+
+H.describe("0.10.0 crowd review: the switch notice outlives the samples", function()
+  H.it("the notice and /tl why detail repeat on later resolves until the demotion expires", function()
+    scenario(function()
+      ns.Settings.set("crowdAutoSwitch", true)
+      local g = guide(34, { quietStep(34) })
+      local w = world(34, 2, { CROWD_Q, QUIET_Q })
+      local r = crowdedRun(g, w, units({ tap = true }))
+      H.isTrue(r.crowd.text:find("switched to Quiet Kill", 1, true) ~= nil)
+      for _ = 1, 3 do
+        clock = clock + 2
+        r = resolve(g, w)
+        H.notNil(r.crowd, "notice still shown on the next tick")
+        H.isTrue(r.crowd.text:find("Crowded at Crowded Kill: switched to Quiet Kill", 1, true) ~= nil, tostring(r.crowd.text))
+        H.isTrue((r.whyPick or ""):find("Crowded:", 1, true) ~= nil, tostring(r.whyPick))
+      end
+      clock = clock + 601
+      ns.Crowd.expire(clock)
+      r = resolve(g, w)
+      H.isNil(r.crowd, "gone with the demotion")
+    end)
+  end)
+end)
+
+H.describe("0.10.0 crowd review: hub-only alternate does not demote", function()
+  H.it("keeps the hint, the step and the samples", function()
+    scenario(function()
+      ns.Settings.set("crowdAutoSwitch", true)
+      local g = guide(34)
+      local w = world(34, 2, { CROWD_Q })
+      local r = crowdedRun(g, w, units({ tap = true }))
+      H.notNil(r.crowd)
+      H.isTrue(r.crowd.alternate.zoneAdvice == true)
+      H.isTrue(not r.crowd.switched, "nothing to switch to")
+      H.isTrue(r.crowd.text:find("^Crowded here: try") ~= nil, tostring(r.crowd.text))
+      H.eq(r.current.id, "crowd-k")
+      H.eq(#ns.Crowd.demotions(), 0)
+      r = resolve(g, w)
+      H.notNil(r.crowd, "the verdict survives the next resolve")
+      H.isTrue(r.crowd.text:find("^Crowded here: try") ~= nil)
+    end)
+  end)
+end)
+
+local function tickSetup(r, w, fn)
+  local saved = { ns.lastResult, ns.lastWorld, ns.App and ns.App.resolve, ns.Events.liveWorld }
+  local counts = { resolves = 0, live = 0 }
+  ns.lastResult, ns.lastWorld = r, w
+  ns.App = ns.App or {}
+  ns.App.resolve = function() counts.resolves = counts.resolves + 1 end
+  ns.Events.liveWorld = function() counts.live = counts.live + 1 return w end
+  local ok, err = pcall(fn, counts)
+  ns.lastResult, ns.lastWorld, ns.App.resolve, ns.Events.liveWorld = saved[1], saved[2], saved[3], saved[4]
+  if not ok then error(err, 0) end
+end
+
+local function tickOnce(globals)
+  local Q = ns._QD.Q
+  local prev = Q[CROWD_Q]
+  Q[CROWD_Q] = { [17] = { MOB } }
+  clock = clock + 2
+  local ok, err = pcall(with, globals, ns.Crowd.tick)
+  Q[CROWD_Q] = prev
+  if not ok then error(err, 0) end
+end
+
+H.describe("0.10.0 crowd review: verdict hysteresis", function()
+  H.it("a crowded verdict clears only after 3 clear samples in a row", function()
+    scenario(function()
+      local g = guide(34, { quietStep(34) })
+      local w = world(34, 2, { CROWD_Q, QUIET_Q })
+      local r = crowdedRun(g, w, units({ tap = true }))
+      tickSetup(r, w, function(c)
+        tickOnce(units({ tap = true }))
+        H.eq(c.resolves, 1, "flip to crowded replans")
+        w.onQuest[CROWD_Q].objectives = objectives(5)
+        tickOnce(units({ tap = true }))
+        tickOnce(units({ tap = true }))
+        H.eq(c.resolves, 1, "two clear samples hold the verdict")
+        tickOnce(units({ tap = true }))
+        H.eq(c.resolves, 2, "third clear sample flips and replans")
+      end)
+    end)
+  end)
+
+  H.it("Crowd.reset clears the remembered verdict", function()
+    scenario(function()
+      local g = guide(34, { quietStep(34) })
+      local w = world(34, 2, { CROWD_Q, QUIET_Q })
+      local r = crowdedRun(g, w, units({ tap = true }))
+      tickSetup(r, w, function(c)
+        tickOnce(units({ tap = true }))
+        H.eq(c.resolves, 1)
+        ns.Crowd.reset()
+        samples(r.current, w, 95, units({ tap = true }))
+        tickOnce(units({ tap = true }))
+        H.eq(c.resolves, 2, "after reset the crowded verdict is news again")
+      end)
+    end)
+  end)
+end)
+
+H.describe("0.10.0 crowd review: stall clock leaves with the player", function()
+  local function stallAfter(outsideSamples)
+    local out
+    scenario(function()
+      local g = guide(34, { quietStep(34) })
+      local w = world(34, 2, { CROWD_Q, QUIET_Q })
+      local r = resolve(g, w)
+      samples(r.current, w, 60, units({ tap = true }))
+      w.x, w.y = 10, 10
+      samples(r.current, w, outsideSamples, units({ tap = true }))
+      w.x, w.y = 41, 40
+      samples(r.current, w, 40, units({ tap = true }))
+      out = ns.Crowd.assess(r.current, w, clock)
+    end)
+    return out
+  end
+
+  H.it("about 40 s outside starts the stall over", function()
+    local v = stallAfter(20)
+    H.isFalse(v.crowded)
+    H.isTrue(v.stall < 100, tostring(v.stall))
+  end)
+
+  H.it("negative control: a 10 s step outside keeps the stall", function()
+    local v = stallAfter(5)
+    H.isTrue(v.crowded)
+    H.isTrue(v.stall >= 180, tostring(v.stall))
+  end)
+end)
+
+H.describe("0.10.0 crowd review: tick skips the live world for unwatchable steps", function()
+  H.it("no liveWorld read when the shown step is not a kill / loot area", function()
+    scenario(function()
+      local g = guide(34, { quietStep(34) })
+      local w = world(34, 2, { CROWD_Q, QUIET_Q })
+      local r = resolve(g, w)
+      tickSetup({ current = { id = "t", kind = "turnin", quest = CROWD_Q } }, w, function(c)
+        tickOnce(units({ tap = true }))
+        H.eq(c.live, 0)
+      end)
+      tickSetup(r, w, function(c)
+        tickOnce(units({ tap = true }))
+        H.isTrue(c.live >= 1, "negative control: a watchable step reads the live world")
+      end)
     end)
   end)
 end)

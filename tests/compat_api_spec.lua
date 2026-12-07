@@ -252,7 +252,7 @@ local GUARDED = {
   "GetItemCooldown", "GetNumTrainerServices", "GetTrainerServiceInfo",
   "GetTrainerServiceLevelReq", "GetTrainerServiceCost", "IsTradeskillTrainer", "IsAddOnLoaded",
   -- 0.10.0 crowd signals
-  "UnitExists", "UnitIsPlayer", "UnitIsUnit", "UnitIsTapDenied",
+  "UnitExists", "UnitIsPlayer", "UnitIsUnit", "UnitIsTapDenied", "UnitInParty", "UnitInRaid",
 }
 
 local function stripComments(src)

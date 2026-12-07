@@ -219,6 +219,16 @@ function Compat.unitIsUnit(a, b)
   return unitFlag(UnitIsUnit, a, b)
 end
 
+-- Group membership, tri-state like the rest: party and raid members are
+-- not "other players" for the crowd count.
+function Compat.unitInParty(unit)
+  return unitFlag(UnitInParty, unit)
+end
+
+function Compat.unitInRaid(unit)
+  return unitFlag(UnitInRaid, unit)
+end
+
 -- True when someone outside your group already tapped this unit.
 function Compat.unitIsTapDenied(unit)
   return unitFlag(UnitIsTapDenied, unit)
@@ -959,6 +969,8 @@ Compat.API_CHECK = {
   { "UnitExists", function() return UnitExists end },
   { "UnitIsPlayer", function() return UnitIsPlayer end },
   { "UnitIsUnit", function() return UnitIsUnit end },
+  { "UnitInParty", function() return UnitInParty end },
+  { "UnitInRaid", function() return UnitInRaid end },
   { "UnitIsTapDenied", function() return UnitIsTapDenied end },
   { "issecretvalue", function() return issecretvalue end },
 }

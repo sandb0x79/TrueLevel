@@ -2206,10 +2206,6 @@ function Planner.crowdCheck(current, ranked, from, world, guide, focus)
     text = "Crowded here: try " .. altTitle .. dist,
   }
   out.why = "Crowded: " .. C.detail(v) .. "; alternate " .. altTitle .. dist
-  if C.autoSwitch() then
-    C.demote(current, from)
-    out.switched = true
-  end
   return out
 end
 
@@ -2413,12 +2409,27 @@ function Planner.plan(guide, world, progress, reasons)
   local crowd
   if not escort and current then
     crowd = Planner.crowdCheck(current, ranked, from, world, guide, focus)
-    if crowd and crowd.switched then
-      currentMeta = takeCurrent()
-      current = currentMeta and currentMeta.step or nil
-      crowd.text = "Crowded at " .. crowd.crowdedTitle .. ": switched to "
-        .. (current and ns.Util.stepTitle(current) or "other work") .. " for "
-        .. math.floor(ns.Crowd.DEMOTE_SECONDS / 60) .. " min"
+    if crowd and ns.Crowd.autoSwitch() then
+      -- Demote, re-pick, and keep the demotion only when the pick really
+      -- moved. A hub-only alternate (outside `ranked`) leaves the crowded
+      -- step as the pick: undo and keep the "try <hub>" hint.
+      local crowdedStep = current
+      local made = ns.Crowd.demote(crowdedStep, from)
+      local meta = takeCurrent()
+      local picked = meta and meta.step
+      if picked and picked.id ~= crowd.crowdedId then
+        currentMeta, current = meta, picked
+        crowd.switched = true
+        crowd.text = "Crowded at " .. crowd.crowdedTitle .. ": switched to "
+          .. ns.Util.stepTitle(current) .. " for "
+          .. math.floor(ns.Crowd.DEMOTE_SECONDS / 60) .. " min"
+        ns.Crowd.setNotice(crowdedStep.id, crowd.text, crowd.why)
+      elseif made then
+        ns.Crowd.undemote(crowdedStep.id)
+      end
+    elseif not crowd and ns.Crowd then
+      -- The samples were cleared by the demotion; replay its notice.
+      crowd = ns.Crowd.activeNotice()
     end
   end
   local whyList = Planner.buildWhyList(ranked, from, Planner.WHY_LIMIT)

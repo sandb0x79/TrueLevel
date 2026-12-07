@@ -5,8 +5,10 @@
   samples three cheap signals:
     tapped   quest mobs (the step's creature IDs) that someone outside your
              group already tapped, from the nameplates and the target
-    players  other players among the nameplates and the target
-    stall    seconds spent inside the area since the objective count last rose
+    players  other players (not in your party or raid) among the nameplates
+             and the target
+    stall    seconds spent inside the area since the objective count last rose;
+             about 30 s outside the area clears it
   Crowded = inside, a known objective count stalled for STALL_SECONDS, and
   either a recent tap by others or at least CROWD_PLAYERS other players.
 
@@ -32,6 +34,11 @@ Crowd.DEMOTE_SECONDS = 600
 -- A sample gap longer than this (loading screen, paused ticker) adds at
 -- most this much to the stall clock.
 Crowd.MAX_SAMPLE_GAP = 5
+-- Time outside the area after which the stall clock starts over.
+Crowd.OUTSIDE_RESET_SECONDS = 30
+-- A crowded verdict flips back to clear only after this many clear samples
+-- in a row (6 s at the 2 s ticker), so one empty plate sweep does not flap.
+Crowd.CLEAR_SAMPLES = 3
 
 -- Tests replace Crowd.now; the addon reads the client clock.
 function Crowd.now()
@@ -40,10 +47,14 @@ end
 
 local state = nil
 local demoted = {}
+local lastVerdict = false
+local clearStreak = 0
 
 function Crowd.reset()
   state = nil
   demoted = {}
+  lastVerdict = false
+  clearStreak = 0
 end
 
 function Crowd.state()
@@ -159,7 +170,10 @@ function Crowd.scanUnits(mobs)
     if not dup and C.unitExists(u) == true then
       seen[#seen + 1] = u
       if C.unitIsPlayer(u) == true then
-        if C.unitIsUnit(u, "player") == false then
+        -- Count only a plain false from every check; a secret or missing
+        -- read (nil) never counts a player.
+        if C.unitIsUnit(u, "player") == false and C.unitInParty(u) == false
+          and C.unitInRaid(u) == false then
           players = players + 1
         end
       else
@@ -188,6 +202,14 @@ function Crowd.sample(step, world, now)
   local inside = Crowd.inside(step, world)
   local count = Crowd.objectiveCount(world, step.quest)
   local gap = s.at and math.min(math.max(now - s.at, 0), Crowd.MAX_SAMPLE_GAP) or 0
+  if inside then
+    s.outside = 0
+  else
+    s.outside = (s.outside or 0) + gap
+    if s.outside >= Crowd.OUTSIDE_RESET_SECONDS then
+      s.stall = 0
+    end
+  end
   if count == nil then
     s.stall = 0
   elseif s.count == nil or count > s.count then
@@ -246,21 +268,61 @@ end
 -- Demote step for DEMOTE_SECONDS. Area objectives whose aim lies in the
 -- same circles are demoted with it. Idempotent: an active demotion keeps
 -- its original expiry.
+-- Returns true when a new demotion was made.
 function Crowd.demote(step, world, now)
   now = now or Crowd.now()
   if not step or not step.id then
-    return
+    return false
   end
   local d = demoted[step.id]
   if d and d.untilAt > now then
-    return
+    return false
   end
   demoted[step.id] = {
     untilAt = now + Crowd.DEMOTE_SECONDS,
     title = step.title,
     clusters = Crowd.clustersFor(step, world),
+    prevState = state,
   }
   state = nil
+  return true
+end
+
+-- Take back a demotion made this resolve (the planner found no other work
+-- to switch to), restoring the samples so the hint stays up.
+function Crowd.undemote(stepId)
+  local d = stepId and demoted[stepId]
+  if not d then
+    return
+  end
+  demoted[stepId] = nil
+  state = d.prevState
+end
+
+-- The "switched to" notice outlives the samples that caused it: it is kept
+-- with the demotion and replayed by the planner until the demotion expires.
+function Crowd.setNotice(stepId, text, why, now)
+  local d = stepId and demoted[stepId]
+  if d then
+    d.notice = { text = text, why = why, crowdedId = stepId, crowdedTitle = d.title, switched = true, replay = true }
+    d.noticeAt = now or Crowd.now()
+  end
+end
+
+-- Most recent live notice, or nil.
+function Crowd.activeNotice(now)
+  now = now or Crowd.now()
+  local best, bestAt
+  for _, d in pairs(demoted) do
+    if d.notice and d.untilAt > now and (not bestAt or d.noticeAt >= bestAt) then
+      best, bestAt = d.notice, d.noticeAt
+    end
+  end
+  if not best then
+    return nil
+  end
+  return { text = best.text, why = best.why, crowdedId = best.crowdedId,
+    crowdedTitle = best.crowdedTitle, switched = true, replay = true }
 end
 
 -- Drop expired demotions; true when one expired (the caller re-plans).
@@ -354,20 +416,30 @@ end
 
 -- Ticker body: sample the shown step, re-plan when the verdict flips or a
 -- demotion expires. No work unless the step is a watchable area objective.
-local lastVerdict = false
 function Crowd.tick()
   local now = Crowd.now()
   local replan = Crowd.expire(now)
   local result = ns.lastResult
   local step = result and result.current
-  local world = ns.Events and ns.Events.liveWorld and ns.Events.liveWorld() or ns.lastWorld
-  if step and world then
+  -- Cheap exit first: the live world is only read for a watchable step.
+  local raw = false
+  if step and ns.lastWorld and Crowd.isWatchable(step, ns.lastWorld) then
+    local world = ns.Events and ns.Events.liveWorld and ns.Events.liveWorld() or ns.lastWorld
     Crowd.sample(step, world, now)
+    raw = Crowd.assess(step, world, now).crowded
   else
     state = nil
   end
-  local verdict = step and Crowd.assess(step, world, now).crowded or false
+  -- Hysteresis: true holds until CLEAR_SAMPLES clear samples in a row.
+  local verdict = raw
+  if raw then
+    clearStreak = 0
+  elseif lastVerdict then
+    clearStreak = clearStreak + 1
+    verdict = clearStreak < Crowd.CLEAR_SAMPLES
+  end
   if verdict ~= lastVerdict then
+    clearStreak = 0
     lastVerdict = verdict
     replan = true
   end
