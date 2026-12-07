@@ -29,6 +29,7 @@ local function printHelp()
   ns.print("  /tl arrowdebug   print arrow facing/bearing/world positions")
   ns.print("  /tl timer        time per level and session XP/h (reset clears the session)")
   ns.print("  /tl apicheck     which Mainline and classic APIs exist on this client")
+  ns.print("  /tl vendor       junk value in bags, durability, ammo, food and water")
   ns.print("  /tl addons       other loaded addons that overlap TrueLevel (off <feature>, on <feature>, mute)")
   ns.print("  /tl why          print the top 5 planner candidates (distance, score, flags)")
   ns.print("  /tl crowd        crowd signals for the current kill / loot area")
@@ -245,6 +246,13 @@ SlashCmdList["TRUELEVEL"] = function(msg)
       return
     end
     local lines = ns.Timer.report(ns.timerSession, ns.Timer.db(ns.charDB or TrueLevelCharDB), ns.Compat.hasAFKCheck())
+    for i = 1, #lines do
+      ns.print(lines[i])
+    end
+  elseif cmd == "vendor" then
+    -- 0.13.0 vendor stops: live state, read through Compat.
+    local world = ns.lastWorld
+    local lines = ns.Vendor.report(ns.Vendor.readState(), (world and world.class) or ns.Compat.playerClass())
     for i = 1, #lines do
       ns.print(lines[i])
     end

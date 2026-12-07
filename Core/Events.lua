@@ -77,6 +77,10 @@ function Events.bagsChanged()
   if not world or type(world.itemCount) ~= "table" then
     return true
   end
+  -- 0.13.0: food, water or ammo crossing a threshold changes a vendor stop.
+  if ns.Vendor and ns.Vendor.needsChanged and ns.Vendor.needsChanged(world) then
+    return true
+  end
   local C = ns.Compat
   if not C or not C.itemCount then
     return true
@@ -335,6 +339,24 @@ end
 handlers.TRAINER_SHOW = onTrainer
 handlers.TRAINER_UPDATE = onTrainer
 handlers.TRAINER_CLOSED = questEvent("trainer")
+-- 0.13.0 vendor stops: sell junk and repair at any merchant, learn where
+-- it stands and what it sells; a re-plan on close picks up the changes.
+handlers.MERCHANT_SHOW = function()
+  if ns.Vendor then
+    ns.Vendor.onMerchantShow()
+  end
+end
+handlers.MERCHANT_CLOSED = function()
+  if ns.Vendor then
+    ns.Vendor.onMerchantClosed()
+  end
+  return queueResolve("merchant")
+end
+handlers.UPDATE_INVENTORY_DURABILITY = function()
+  if ns.Vendor and ns.Vendor.needsChanged(ns.lastWorld) then
+    return queueResolve("durability")
+  end
+end
 handlers.BAG_UPDATE_COOLDOWN = function()
   if ns.HearthButton then
     ns.HearthButton:updateCooldown()

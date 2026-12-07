@@ -97,6 +97,10 @@ function Snapshot.captureIdentity()
   if ns.Trainer and ns.Trainer.fillWorld then
     ns.Trainer.fillWorld(world)
   end
+  -- Supplies, durability and learned merchants (Core/Vendor.lua).
+  if ns.Vendor and ns.Vendor.fillWorld then
+    ns.Vendor.fillWorld(world)
+  end
 
   if world.mapID then
     local x, y = C.playerMapXY(world.mapID)

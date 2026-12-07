@@ -54,6 +54,7 @@ local KIND_SCORE = {
   taxi = 100,
   hearth = 80,
   train = 70,
+  vendor = 60,
 }
 
 local function stepMap(step)
@@ -1161,8 +1162,20 @@ function Planner.escortStep(world, progress)
   return nil
 end
 
+-- 0.13.0 vendor stops (Core/Vendor.lua): near the merchant a stop beats
+-- far steps (50) and loses to every nearby quest step (all below 49);
+-- farther away it only wins when nothing else is left.
+Planner.VENDOR_NEAR_WEIGHT = 49
+Planner.VENDOR_FAR_WEIGHT = 75
+
 function Planner.nearbyWeight(step, yards, world)
   yards = yards or 4000
+  if step and step.vendorStop then
+    if yards <= Planner.NEAR_YARDS then
+      return Planner.VENDOR_NEAR_WEIGHT + yards / 10000
+    end
+    return Planner.VENDOR_FAR_WEIGHT
+  end
   if not step or not questWorkKind(step.kind) then
     return 50
   end
@@ -1988,6 +2001,19 @@ function Planner.mergeDB(cands, world, guide, progress)
   end
 end
 
+-- 0.13.0: repair / ammo / food / water stops at a known merchant in the
+-- player's own zone (Core/Vendor.lua). Runs before dropSkipped, so a
+-- skipped stop id is filtered like every other step.
+function Planner.injectVendorStops(cands, world)
+  if not cands or not ns.Vendor or not ns.Vendor.stops then
+    return
+  end
+  local extra = ns.Vendor.stops(world)
+  for i = 1, #extra do
+    cands[#cands + 1] = { step = extra[i], index = 400000 + i, why = "vendor" }
+  end
+end
+
 function Planner.injectBuys(cands, world)
   if not cands or not ns.QuestDB or not ns.QuestDB.buySteps then
     return
@@ -2470,6 +2496,7 @@ function Planner.plan(guide, world, progress, reasons)
   local cands = Planner.candidates(guide, world, progress, reasons)
   Planner.mergeDB(cands, world, guide, progress)
   Planner.injectBuys(cands, world)
+  Planner.injectVendorStops(cands, world)
   Planner.dropSkipped(cands, world, progress)
   local backbone = Planner.backbone(guide)
   if #backbone == 0 or (guide and guide.synthetic) then
@@ -2564,8 +2591,11 @@ function Planner.plan(guide, world, progress, reasons)
         if not heldStay and questWorkKind(st.kind) then
           heldStay = e
         end
-      elseif ideal and not questWorkKind(st.kind) then
-        -- skip taxi/goto while on-level quest work exists
+      elseif ideal and not questWorkKind(st.kind)
+        and not (st.vendorStop and (e.yards or 4000) <= Planner.NEAR_YARDS) then
+        -- skip taxi/goto while on-level quest work exists (a vendor stop
+        -- you are standing next to still counts; its weight keeps it
+        -- behind every nearby quest step)
       else
         -- Do not skip in-range kills because a spawn-table outlier (Darkmist
         -- Widow 40 on Jarl Needs Eyes 35) made combatLevel look +6.
@@ -2940,6 +2970,9 @@ function Planner.plan(guide, world, progress, reasons)
     end
   end
 
+  -- Vendor lines (Core/Vendor.lua): needs whose stop is not the pick.
+  local vendor = ns.Vendor and ns.Vendor.planInfo and ns.Vendor.planInfo(world, progress, current) or nil
+
   -- Fly hint: prefix the reason; the hearth hint already leads describePick.
   -- 0.11.0: on a taxi, no new legs; Engine shows "In flight to X".
   local travel = not world.onTaxi and Planner.travelAdvice(world, current, byMap) or nil
@@ -2956,6 +2989,7 @@ function Planner.plan(guide, world, progress, reasons)
     travel = travel,
     train = train,
     bindHint = bindHint,
+    vendor = vendor,
     current = current,
     next = nextStep,
     index = currentIndex,

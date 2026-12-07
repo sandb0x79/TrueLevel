@@ -1071,6 +1071,197 @@ function Compat.hookTakeTaxi(fn)
   return true
 end
 
+--[[
+  0.13.0 vendor stops (Core/Vendor.lua). Bags, durability, ammo, merchant
+  repair and the merchant's item list. C_Container first, then the classic
+  global. A secret value reads as nil (no signal), so the caller takes no
+  action on it. None of these were verified on Forever when written; all
+  are listed in /tl apicheck.
+]]
+
+local function plainNumber(v)
+  if Compat.isSecret(v) then
+    return nil
+  end
+  return tonumber(v)
+end
+
+-- Bags 0..4 (backpack plus four bag slots).
+Compat.BAG_LAST = 4
+
+local function containerSlots(bag)
+  if C_Container and C_Container.GetContainerNumSlots then
+    return plainNumber(C_Container.GetContainerNumSlots(bag))
+  end
+  if type(GetContainerNumSlots) == "function" then
+    return plainNumber(GetContainerNumSlots(bag))
+  end
+  return nil
+end
+
+-- One slot as { bag, slot, itemID, count, quality, noValue, locked }, or
+-- nil when empty or unreadable. C_Container answers a table; the classic
+-- global answers positional values. Secret fields read as nil.
+function Compat.containerItem(bag, slot)
+  local itemID, count, quality, noValue, locked
+  if C_Container and C_Container.GetContainerItemInfo then
+    local info = C_Container.GetContainerItemInfo(bag, slot)
+    if type(info) ~= "table" then
+      return nil
+    end
+    itemID, count, quality = info.itemID, info.stackCount, info.quality
+    noValue, locked = info.hasNoValue, info.isLocked
+  elseif type(GetContainerItemInfo) == "function" then
+    local _, c, l, q, _, _, _, _, nv, id = GetContainerItemInfo(bag, slot)
+    itemID, count, quality, noValue, locked = id, c, q, nv, l
+  else
+    return nil
+  end
+  itemID = plainNumber(itemID)
+  if not itemID then
+    return nil
+  end
+  return {
+    bag = bag,
+    slot = slot,
+    itemID = itemID,
+    count = plainNumber(count) or 1,
+    quality = plainNumber(quality),
+    noValue = (not Compat.isSecret(noValue)) and noValue and true or false,
+    locked = (not Compat.isSecret(locked)) and locked and true or false,
+  }
+end
+
+-- Every readable bag slot, or nil when no container API answers.
+function Compat.bagItems()
+  if not (C_Container and C_Container.GetContainerNumSlots) and type(GetContainerNumSlots) ~= "function" then
+    return nil
+  end
+  local out = {}
+  for bag = 0, Compat.BAG_LAST do
+    local n = containerSlots(bag) or 0
+    for slot = 1, n do
+      local it = Compat.containerItem(bag, slot)
+      if it then
+        out[#out + 1] = it
+      end
+    end
+  end
+  return out
+end
+
+-- Sell (at an open merchant) or use one bag slot. False when no API.
+function Compat.useContainerItem(bag, slot)
+  if C_Container and C_Container.UseContainerItem then
+    C_Container.UseContainerItem(bag, slot)
+    return true
+  end
+  if type(UseContainerItem) == "function" then
+    UseContainerItem(bag, slot)
+    return true
+  end
+  return false
+end
+
+-- classID, subclassID for an item without a server round trip, or nil.
+function Compat.itemClass(itemID)
+  if not itemID then
+    return nil
+  end
+  local classID, subclassID
+  if C_Item and C_Item.GetItemInfoInstant then
+    classID, subclassID = select(6, C_Item.GetItemInfoInstant(itemID))
+  elseif type(GetItemInfoInstant) == "function" then
+    classID, subclassID = select(6, GetItemInfoInstant(itemID))
+  end
+  return plainNumber(classID), plainNumber(subclassID)
+end
+
+-- Lowest durability over equipped slots 1..18, as a whole percent, or nil
+-- when nothing equipped has durability or the API is missing / secret.
+function Compat.lowestDurability()
+  if type(GetInventoryItemDurability) ~= "function" then
+    return nil
+  end
+  local low
+  for slot = 1, 18 do
+    local cur, max = GetInventoryItemDurability(slot)
+    cur, max = plainNumber(cur), plainNumber(max)
+    if cur and max and max > 0 then
+      local pct = math.floor(cur * 100 / max)
+      if not low or pct < low then
+        low = pct
+      end
+    end
+  end
+  return low
+end
+
+-- Count reported for the ammo slot (inventory slot 0), or nil.
+function Compat.ammoSlotCount()
+  if type(GetInventoryItemID) == "function" then
+    local id = GetInventoryItemID("player", 0)
+    if Compat.isSecret(id) or not id then
+      return nil
+    end
+  end
+  if type(GetInventoryItemCount) == "function" then
+    return plainNumber(GetInventoryItemCount("player", 0))
+  end
+  return nil
+end
+
+function Compat.money()
+  if type(GetMoney) == "function" then
+    return plainNumber(GetMoney())
+  end
+  return nil
+end
+
+-- Does the open merchant repair? true / false, or nil when unknown.
+function Compat.canMerchantRepair()
+  if type(CanMerchantRepair) ~= "function" then
+    return nil
+  end
+  local v = CanMerchantRepair()
+  if Compat.isSecret(v) then
+    return nil
+  end
+  return v and true or false
+end
+
+-- Cost to repair everything, in copper, or nil.
+function Compat.repairAllCost()
+  if type(GetRepairAllCost) ~= "function" then
+    return nil
+  end
+  return plainNumber((GetRepairAllCost()))
+end
+
+function Compat.repairAll()
+  if type(RepairAllItems) == "function" then
+    RepairAllItems()
+    return true
+  end
+  return false
+end
+
+-- Item IDs the open merchant sells, or nil when the API is missing.
+function Compat.merchantItemIDs()
+  if type(GetMerchantNumItems) ~= "function" or type(GetMerchantItemID) ~= "function" then
+    return nil
+  end
+  local out = {}
+  local n = plainNumber(GetMerchantNumItems()) or 0
+  for i = 1, n do
+    local id = plainNumber(GetMerchantItemID(i))
+    if id then
+      out[#out + 1] = id
+    end
+  end
+  return out
+end
+
 -- /tl apicheck: which Mainline C_ functions and classic globals answer on
 -- this client. One line each, "yes" or "no".
 Compat.API_CHECK = {
@@ -1128,6 +1319,24 @@ Compat.API_CHECK = {
   { "UnitIsAFK", function() return UnitIsAFK end },
   { "time", function() return time end },
   { "issecretvalue", function() return issecretvalue end },
+  -- 0.13.0 vendor stops (junk sell, repair, durability, ammo, restock)
+  { "C_Container.GetContainerNumSlots", function() return C_Container and C_Container.GetContainerNumSlots end },
+  { "C_Container.GetContainerItemInfo", function() return C_Container and C_Container.GetContainerItemInfo end },
+  { "C_Container.UseContainerItem", function() return C_Container and C_Container.UseContainerItem end },
+  { "GetContainerNumSlots", function() return GetContainerNumSlots end },
+  { "GetContainerItemInfo", function() return GetContainerItemInfo end },
+  { "UseContainerItem", function() return UseContainerItem end },
+  { "C_Item.GetItemInfoInstant", function() return C_Item and C_Item.GetItemInfoInstant end },
+  { "GetItemInfoInstant", function() return GetItemInfoInstant end },
+  { "GetInventoryItemDurability", function() return GetInventoryItemDurability end },
+  { "GetInventoryItemID", function() return GetInventoryItemID end },
+  { "GetInventoryItemCount", function() return GetInventoryItemCount end },
+  { "GetMoney", function() return GetMoney end },
+  { "CanMerchantRepair", function() return CanMerchantRepair end },
+  { "GetRepairAllCost", function() return GetRepairAllCost end },
+  { "RepairAllItems", function() return RepairAllItems end },
+  { "GetMerchantNumItems", function() return GetMerchantNumItems end },
+  { "GetMerchantItemID", function() return GetMerchantItemID end },
 }
 
 function Compat.apiReport()

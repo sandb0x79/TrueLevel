@@ -634,6 +634,7 @@ function Engine.resolve(guide, world, progress)
     travel = planned and planned.travel or nil,
     train = planned and planned.train or nil,
     bindHint = planned and planned.bindHint or nil,
+    vendor = planned and planned.vendor or nil,
     whyList = planned and planned.whyList or nil,
     later = planned and planned.later or nil,
     grey = planned and planned.grey or nil,

@@ -55,6 +55,12 @@ local function apply(key, value)
   end
 end
 
+-- 0.13.0 vendor settings that change planner stops re-plan on change.
+local VENDOR_PLAN_KEYS = {
+  repairReminder = true, repairThreshold = true, restockReminders = true,
+  ammoThreshold = true, foodThreshold = true,
+}
+
 function Settings.set(key, value)
   local db = ns.accountDB or TrueLevelAccountDB
   if not db then
@@ -87,10 +93,16 @@ function Settings.set(key, value)
     end
   elseif key == "areaOpacity" then
     value = ns.Display.clampAreaOpacity(value)
+  elseif key == "repairThreshold" then
+    value = ns.Vendor.clampRepairThreshold(value)
+  elseif key == "ammoThreshold" then
+    value = ns.Vendor.clampAmmoThreshold(value)
+  elseif key == "foodThreshold" then
+    value = ns.Vendor.clampFoodThreshold(value)
   end
   db.settings[key] = value
   apply(key, value)
-  if (key == "efficiencyMode" or key == "overLevel" or key == "overMobLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" or key == "trainerReminders" or key == "crowdAutoSwitch" or key == "autoSkipGrey") and ns.App then
+  if (key == "efficiencyMode" or key == "overLevel" or key == "overMobLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" or key == "trainerReminders" or key == "crowdAutoSwitch" or key == "autoSkipGrey" or VENDOR_PLAN_KEYS[key]) and ns.App then
     ns.App:resolve("settings")
   end
 end
@@ -262,6 +274,15 @@ function SettingsUI:create()
   widgets[#widgets + 1] = checkbox(panel, "Auto-skip grey quests (grey quests in your log are named once)", "autoSkipGrey", -934)
   widgets[#widgets + 1] = checkbox(panel, "Show leveling timer (time on level, XP/h, next level)", "showTimer", -960)
 
+  -- 0.13.0 vendor stops (Core/Vendor.lua)
+  widgets[#widgets + 1] = checkbox(panel, "Auto-sell grey items at any merchant", "autoSellJunk", -986)
+  widgets[#widgets + 1] = checkbox(panel, "Auto-repair when affordable", "autoRepair", -1012)
+  widgets[#widgets + 1] = checkbox(panel, "Repair stop when durability is low", "repairReminder", -1038)
+  widgets[#widgets + 1] = checkbox(panel, "Restock stops (hunter ammo, food, water)", "restockReminders", -1064)
+  widgets[#widgets + 1] = slider(panel, "Repair below durability %", "repairThreshold", -1100, 5, 90, 5, "%.0f", ns.Vendor.clampRepairThreshold)
+  widgets[#widgets + 1] = slider(panel, "Ammo below", "ammoThreshold", -1150, 0, 1000, 50, "%.0f", ns.Vendor.clampAmmoThreshold)
+  widgets[#widgets + 1] = slider(panel, "Food / water below", "foodThreshold", -1200, 0, 40, 1, "%.0f", ns.Vendor.clampFoodThreshold)
+
   widgets[#widgets + 1] = cycle(panel, "Efficiency", "efficiencyMode", -440, EFFICIENCY_MODES, ns.Display.efficiencyModeLabel)
   widgets[#widgets + 1] = slider(panel, "Max quest level above you", "overLevel", -468, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)
   widgets[#widgets + 1] = slider(panel, "Max mob level above you", "overMobLevel", -518, 0, 10, 1, "%.0f", ns.Display.clampOverMobLevel)
@@ -292,7 +313,7 @@ function SettingsUI:create()
 
   -- Other addons: built on first show, because addons that load after
   -- TrueLevel are not known when this panel is created.
-  local otherY = -998
+  local otherY = -1250
   local function buildOther()
     if panel._otherBuilt or not ns.Coexist then
       return

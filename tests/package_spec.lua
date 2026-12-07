@@ -65,7 +65,7 @@ H.describe("addon zip layout", function()
     H.isTrue(listing:find("TrueLevel/DB/Inns.lua", 1, true) ~= nil)
     H.isTrue(listing:find("TrueLevel/DB/FlightMasters.lua", 1, true) ~= nil)
     H.isTrue(listing:find("TrueLevel/Core/Travel.lua", 1, true) ~= nil)
-    for _, rel in ipairs({ "Core/Trainer.lua", "Core/Coexist.lua", "Core/Crowd.lua", "UI/HearthButton.lua", "UI/FlightMarker.lua", "Core/Timer.lua" }) do
+    for _, rel in ipairs({ "Core/Trainer.lua", "Core/Coexist.lua", "Core/Crowd.lua", "UI/HearthButton.lua", "UI/FlightMarker.lua", "Core/Timer.lua", "Core/Vendor.lua" }) do
       H.isTrue(listing:find("TrueLevel/" .. rel, 1, true) ~= nil, "zip is missing " .. rel)
     end
     local rootToc = listing:match("\nTrueLevel%.toc\n") or listing:match("^TrueLevel%.toc\n")

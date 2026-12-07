@@ -60,6 +60,14 @@ function Progress.defaultsAccount()
       autoSkipGrey = true,
       -- 0.12.0 leveling timer line in the window footer
       showTimer = true,
+      -- 0.13.0 vendor stops (Core/Vendor.lua)
+      autoSellJunk = true,
+      autoRepair = true,
+      repairReminder = true,
+      repairThreshold = 30,
+      restockReminders = true,
+      ammoThreshold = 200,
+      foodThreshold = 10,
     },
     -- 0.10.1: lowest UnitLevel seen per objective npc id (bounded).
     mobLevels = {},

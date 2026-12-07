@@ -85,6 +85,15 @@ function Display.bindLine(result)
   return b.step.text
 end
 
+-- 0.13.0 vendor lines (repair, ammo, food, water), one per need.
+function Display.vendorLine(result)
+  local v = result and result.vendor
+  if not v or not v.lines or #v.lines == 0 then
+    return nil
+  end
+  return table.concat(v.lines, "\n")
+end
+
 -- Train and set-hearth lines share the reminder slot.
 -- 0.10.0: "Crowded here: try X (N yd)" from Planner.crowdCheck.
 function Display.crowdLine(result)
@@ -106,6 +115,10 @@ function Display.reminderLines(result)
   if b then
     bits[#bits + 1] = b
   end
+  local v = Display.vendorLine(result)
+  if v then
+    bits[#bits + 1] = v
+  end
   if #bits == 0 then
     return nil
   end
@@ -116,7 +129,7 @@ function Display.kindIcon(kind)
   if kind == "turnin" then
     return "Interface\\GossipFrame\\ActiveQuestIcon"
   end
-  if kind == "buy" then
+  if kind == "buy" or kind == "vendor" then
     return "Interface\\GossipFrame\\VendorGossipIcon"
   end
   if kind == "accept" or kind == "complete" then

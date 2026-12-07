@@ -257,6 +257,10 @@ local GUARDED = {
   "UnitLevel", "OpenWorldMap", "GetQuestLink", "ChatEdit_InsertLink",
   -- 0.12.0 leveling timer
   "UnitXP", "UnitXPMax", "UnitIsAFK",
+  -- 0.13.0 vendor stops
+  "GetContainerNumSlots", "GetContainerItemInfo", "UseContainerItem", "GetItemInfoInstant",
+  "GetInventoryItemDurability", "GetInventoryItemID", "GetInventoryItemCount", "GetMoney",
+  "CanMerchantRepair", "GetRepairAllCost", "RepairAllItems", "GetMerchantNumItems", "GetMerchantItemID",
 }
 
 local function stripComments(src)
