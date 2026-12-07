@@ -763,6 +763,38 @@ local function vendorSkipTitle(id)
   return base
 end
 
+-- 0.14.2: a saved skipped id whose step no longer exists (a guide re-keyed
+-- its quest ids) must not show raw in the Skipped list. Generated ids (db-,
+-- tl-, alliance-, horde-) are not in the guide on purpose and are kept.
+local function isStaleSkipId(guide, id)
+  if not guide or type(id) ~= "string" then
+    return false
+  end
+  if id:find("^db%-") or id:find("^tl%-") or id:find("^alliance%-") or id:find("^horde%-") then
+    return false
+  end
+  return Engine.findStep(guide, id) == nil
+end
+
+function Engine.pruneStaleSkips(progress, guide)
+  if not progress or not guide then
+    return
+  end
+  for id in pairs(progress.skipped or {}) do
+    if isStaleSkipId(guide, id) then
+      progress.skipped[id] = nil
+    end
+  end
+  local order = progress.skipOrder
+  if order then
+    for i = #order, 1, -1 do
+      if order[i].scope == "step" and isStaleSkipId(guide, order[i].id) then
+        table.remove(order, i)
+      end
+    end
+  end
+end
+
 -- 0.11.0 Skipped (N): one entry per skipped quest, plus one per skipped
 -- step that is not part of a skipped quest. Sorted by title.
 -- Each entry: { key, title, quest = q } or { key, title, id = stepId }.
@@ -775,6 +807,7 @@ function Engine.skipList(progress, guide)
   for q in pairs(quests) do
     out[#out + 1] = { key = "q" .. tostring(q), quest = q, title = questTitle(guide, q) }
   end
+  Engine.pruneStaleSkips(progress, guide)
   for id in pairs(progress.skipped or {}) do
     local q = questOfId(guide, id)
     if not (q and quests[q]) then

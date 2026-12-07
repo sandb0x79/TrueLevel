@@ -202,6 +202,20 @@ H.describe("0.11.0 B Skipped (N) list and unskip one", function()
     -- Negative control: nothing skipped, no line.
     H.isNil(ns.Display.skippedLine(ns.Progress.newEmpty(), g))
   end)
+
+  H.it("0.14.2 stale saved step ids are pruned, generated ids still show", function()
+    local g = { id = "stale-test", steps = { { id = "go", kind = "goto", title = "Somewhere" } } }
+    local p = ns.Progress.newEmpty()
+    p.skipped["a30-185-a"] = true
+    p.skipped["tl-vendor-repair-34"] = true
+    p.skipOrder = { { id = "a30-185-a", scope = "step" } }
+    local list = ns.Engine.skipList(p, g)
+    H.eq(#list, 1)
+    H.eq(list[1].title, "Repair stop (level 34)")
+    H.isNil(p.skipped["a30-185-a"])
+    H.eq(#p.skipOrder, 0)
+    H.isTrue(p.skipped["tl-vendor-repair-34"])
+  end)
 end)
 
 H.describe("0.11.0 B auto-skip grey quests", function()
