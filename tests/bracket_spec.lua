@@ -50,9 +50,12 @@ H.describe("guide selection by faction and level", function()
     H.eq(g.id, "alliance-45-60")
   end)
 
-  H.it("a level 29 Alliance player is sent to the 30-45 ding, not 1-10", function()
+  H.it("a level 29 Alliance player uses the quest DB, not the 30-45 ding or 1-10", function()
+    -- v0.5.0: curated 10-30 does not exist, so the DB-backed synthetic guide
+    -- covers Westfall through Wetlands instead of parking at Rebel Camp.
     local g = ns.Registry.pickDefault({ faction = "Alliance", race = "NightElf", level = 29 })
-    H.eq(g.id, "alliance-30-45")
+    H.eq(g.id, "db-alliance")
+    H.isTrue(g.synthetic)
   end)
 
   H.it("chains 30-45 to 45-60 via nextGuide", function()
@@ -65,6 +68,7 @@ H.describe("guide selection by faction and level", function()
   H.it("does not pick a Horde player an Alliance guide", function()
     local g = ns.Registry.pickDefault({ faction = "Horde", race = "Orc", level = 34 })
     H.isTrue(g == nil or g.faction ~= "Alliance", "horde must not receive an Alliance guide")
+    H.eq(g.id, "db-horde")
   end)
 end)
 

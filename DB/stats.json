@@ -1,0 +1,17 @@
+{
+  "quests": 5963,
+  "foreverNew": 1382,
+  "disabled": 1,
+  "dungeonOrRaid": 679,
+  "repeatable": 786,
+  "alliance": 2083,
+  "horde": 1794,
+  "both": 2086,
+  "withStarter": 5647,
+  "npcs": 6650,
+  "objects": 973,
+  "items": 1583,
+  "entitiesWithCoords": 5691,
+  "zonesIndexed": 52,
+  "missingName": 131
+}

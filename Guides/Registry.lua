@@ -58,9 +58,41 @@ local function containsLevel(guide, level)
   return level >= minL and level <= maxL
 end
 
+function Registry.ensureSynthetic(world)
+  local faction = world and world.faction
+  if faction ~= "Alliance" and faction ~= "Horde" then
+    faction = "Alliance"
+  end
+  local id = "db-" .. string.lower(faction)
+  if guides[id] then
+    return guides[id]
+  end
+  local guide = {
+    id = id,
+    title = faction .. " leveling (quest DB)",
+    faction = faction,
+    minLevel = 1,
+    maxLevel = 60,
+    verified = "partial",
+    synthetic = true,
+    steps = {
+      {
+        id = id .. "-boot",
+        kind = "ding",
+        level = 1,
+        optional = true,
+        text = "Open-world leveling from the Forever quest database.",
+      },
+    },
+  }
+  guides[id] = guide
+  return guide
+end
+
 -- Pick the faction (and race, when in-band) guide whose level bracket fits.
 -- If two overlap at a boundary, the higher minLevel wins (45 beats 30-45 at 45).
--- If none contain the player, pick the next bracket up so a 29 sees the 30 ding.
+-- If none contain the player, use the quest DB (Alliance 10-30 / Horde / TN)
+-- rather than jumping to the next curated ding.
 function Registry.pickDefault(world)
   world = world or {}
   local level = world.level or 1
@@ -85,6 +117,11 @@ function Registry.pickDefault(world)
   end
   if best then
     return best
+  end
+  -- No curated bracket contains this level: use the quest DB so Alliance
+  -- 10-30, Thousand Needles, and Horde still get a planner.
+  if ns.QuestDB and ns.QuestDB.ready() then
+    return Registry.ensureSynthetic(world)
   end
   if upcoming then
     return upcoming

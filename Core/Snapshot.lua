@@ -70,11 +70,35 @@ function Snapshot.capture(guide)
   end
 
   local ids = collectQuestIds(guide)
+  if ns.QuestDB and ns.QuestDB.ready() then
+    local extra = ns.QuestDB.relevantIds(world)
+    local seen = {}
+    for i = 1, #ids do
+      seen[ids[i]] = true
+    end
+    for i = 1, #extra do
+      if not seen[extra[i]] then
+        seen[extra[i]] = true
+        ids[#ids + 1] = extra[i]
+      end
+    end
+  end
+
+  local allDone = C.getAllCompletedQuestIDs and C.getAllCompletedQuestIDs()
+  if type(allDone) == "table" then
+    for i = 1, #allDone do
+      world.completed[allDone[i]] = true
+    end
+  else
+    for i = 1, #ids do
+      if C.isQuestCompleted(ids[i]) then
+        world.completed[ids[i]] = true
+      end
+    end
+  end
+
   for i = 1, #ids do
     local q = ids[i]
-    if C.isQuestCompleted(q) then
-      world.completed[q] = true
-    end
     if C.isOnQuest(q) then
       world.onQuest[q] = {
         complete = C.isQuestCompleteInLog(q),

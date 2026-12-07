@@ -29,6 +29,15 @@ function Compat.isQuestCompleted(questID)
   return false
 end
 
+-- Forever/modern client may expose the full completed set in one call.
+-- Assumed until playtested; Snapshot falls back to per-id flags if nil.
+function Compat.getAllCompletedQuestIDs()
+  if has(C_QuestLog, "GetAllCompletedQuestIDs") then
+    return C_QuestLog.GetAllCompletedQuestIDs()
+  end
+  return nil
+end
+
 function Compat.isOnQuest(questID)
   if not questID then
     return false

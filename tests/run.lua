@@ -22,5 +22,7 @@ dofile(root .. "/tests/snapshot_spec.lua")
 dofile(root .. "/tests/bracket_spec.lua")
 dofile(root .. "/tests/display_spec.lua")
 dofile(root .. "/tests/planner_spec.lua")
+dofile(root .. "/tests/questdb_spec.lua")
+dofile(root .. "/tests/planner_db_spec.lua")
 
 harness.summary()

@@ -146,6 +146,13 @@ function Planner.score(step, world, focusMapID, index)
   if step.optional then
     s = s - 90
   end
+  if step.fromDB then
+    -- Curated route steps win ties so speed tricks stay the backbone.
+    s = s - 200
+  end
+  if step.grey then
+    s = s - 250
+  end
   local qlevel = step.qlevel
   if qlevel and world.level then
     -- Prefer on-level work over something already going grey.
@@ -282,10 +289,102 @@ local function groupByMap(cands)
   return byMap
 end
 
+local function hasQuestKind(cands, quest, kind)
+  for i = 1, #cands do
+    local s = cands[i].step
+    if s.quest == quest and s.kind == kind then
+      return true
+    end
+  end
+  return false
+end
+
+local function shallow(step)
+  local copy = {}
+  for k, v in pairs(step) do
+    copy[k] = v
+  end
+  return copy
+end
+
+local function guideCoversMap(guide, mapID)
+  if not guide or not guide.steps or not mapID then
+    return false
+  end
+  for i = 1, #guide.steps do
+    local s = guide.steps[i]
+    local m = s.where and s.where.mapID
+    if m == mapID and questWorkKind(s.kind) then
+      return true
+    end
+  end
+  return false
+end
+
+local function isProductGuide(guide)
+  if not guide or not guide.id then
+    return false
+  end
+  if guide.synthetic then
+    return true
+  end
+  local id = guide.id
+  return id:find("^alliance%-") or id:find("^horde%-") or id:find("^db%-")
+end
+
+function Planner.mergeDB(cands, world, guide)
+  if not ns.QuestDB or not ns.QuestDB.ready() or not world then
+    return
+  end
+  -- Tiny unit-test guides must stay linear/zone-scored on their own steps.
+  if isProductGuide(guide) then
+    local extra = ns.QuestDB.candidates(world)
+    local index = 200000
+    for i = 1, #extra do
+      local step = extra[i]
+      if not hasQuestKind(cands, step.quest, step.kind) then
+        -- Curated files keep control of maps they already cover. Fill from the
+        -- DB on synthetic guides, uncovered maps (TN / 10-30), and in-log work
+        -- the file never mentioned.
+        local allow = true
+        if step.kind == "accept" and not (guide and guide.synthetic) then
+          local m = step.where and step.where.mapID
+          if m and guideCoversMap(guide, m) then
+            allow = false
+          end
+        end
+        if allow and Planner.isActionable(step, world, "need-" .. step.kind) then
+          index = index + 1
+          cands[#cands + 1] = { step = step, index = index, why = "db" }
+        end
+      end
+    end
+  end
+  -- Complete-step arrows should point at the nearest objective spawn,
+  -- not the quest-giver, when the DB has one.
+  for i = 1, #cands do
+    local st = cands[i].step
+    if st.kind == "complete" and st.quest and not st.fromDB then
+      local w = ns.QuestDB.objectiveWhere(st.quest, world)
+      if w and w.x then
+        local copy = shallow(st)
+        copy.where = w
+        cands[i].step = copy
+      end
+    end
+  end
+end
+
 function Planner.plan(guide, world, progress, reasons)
   progress = progress or ns.Progress.newEmpty()
   local cands = Planner.candidates(guide, world, progress, reasons)
+  Planner.mergeDB(cands, world, guide)
   local backbone = Planner.backbone(guide)
+  if #backbone == 0 or (guide and guide.synthetic) then
+    if ns.QuestDB and ns.QuestDB.ready() then
+      backbone = ns.QuestDB.backbone(world and world.faction)
+    end
+  end
   local byMap = groupByMap(cands)
   local focus, whyFocus = Planner.pickFocus(world, byMap, backbone)
 
