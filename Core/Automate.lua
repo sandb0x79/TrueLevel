@@ -206,21 +206,69 @@ function Automate.onDetail()
   return true
 end
 
-function Automate.onGossip()
+-- questID of the route step whose title matches, for lists that carry only
+-- titles. Same case-insensitive title match as Availability.gossipHasQuest.
+-- Ambiguity guards (0.12.1): the title must appear on exactly one offered
+-- entry (entries) and match exactly one distinct route quest, else nil.
+local function questIdByTitle(title, result, entries)
+  if type(title) ~= "string" or not result or not ns.Availability then
+    return nil
+  end
+  local want = title:lower()
+  local same = 0
+  for i = 1, #(entries or {}) do
+    local t = entries[i] and entries[i].title
+    if type(t) == "string" and t:lower() == want then
+      same = same + 1
+    end
+  end
+  if same > 1 then
+    return nil
+  end
+  local found, count = nil, 0
+  local function try(st)
+    if st and st.quest and ns.Availability.gossipHasQuest({ { title = title } }, nil, st.title) then
+      if st.quest ~= found then
+        found = st.quest
+        count = count + 1
+      end
+    end
+  end
+  try(result.current)
+  try(result.next)
+  local lists = { result.pickups, result.whyList }
+  for li = 1, #lists do
+    local list = lists[li]
+    if type(list) == "table" then
+      for i = 1, #list do
+        try(list[i])
+        try(list[i] and list[i].step)
+      end
+    end
+  end
+  if count == 1 then
+    return found
+  end
+  return nil
+end
+
+-- kind is "gossip" or "greeting" (from Events); it picks the Compat list
+-- and the select call.
+function Automate.onGossip(kind)
   local C = ns.Compat
   if not C or not C.availableQuests then
     return false
   end
-  local available = C.availableQuests()
-  local active = C.activeQuests and C.activeQuests() or {}
+  local available = C.availableQuests(kind)
+  local active = C.activeQuests and C.activeQuests(kind) or {}
   local result = ns.lastResult
   local did = false
   for i = 1, #available do
     local q = available[i]
-    local id = q and q.questID
+    local id = q and (q.questID or questIdByTitle(q.title, result, available))
     if id and Automate.shouldAccept(id, routeCtx(id)) then
       if C.selectAvailableQuest then
-        C.selectAvailableQuest(id, q.index)
+        C.selectAvailableQuest(id, q.index, kind)
         did = true
         break
       end
@@ -229,10 +277,13 @@ function Automate.onGossip()
   if not did and Automate.turninEnabled() then
     for i = 1, #active do
       local q = active[i]
-      local id = q and q.questID
-      if id and Automate.shouldTurnin(id, routeCtx(id, { turnin = true })) then
+      local id = q and (q.questID or questIdByTitle(q.title, result, active))
+      -- Only turn in an entry whose log entry is complete; an incomplete
+      -- one is skipped so a complete one later in the list still goes.
+      local complete = id and C.questIsComplete and C.questIsComplete(id)
+      if id and complete and Automate.shouldTurnin(id, routeCtx(id, { turnin = true })) then
         if C.selectActiveQuest then
-          C.selectActiveQuest(id, q.index)
+          C.selectActiveQuest(id, q.index, kind)
           did = true
           break
         end

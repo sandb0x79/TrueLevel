@@ -172,7 +172,7 @@ function Snapshot.capture(guide)
     world.dialogQuestID = C.dialogQuestID()
   end
   if C.availableQuests then
-    world.availableQuests = C.availableQuests()
+    world.availableQuests = C.availableQuests("gossip")
   end
 
   -- Scan the log so shared / unexpected quests still move the engine.
