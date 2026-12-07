@@ -77,10 +77,6 @@ function Events.bagsChanged()
   if not world or type(world.itemCount) ~= "table" then
     return true
   end
-  -- 0.13.0: food, water or ammo crossing a threshold changes a vendor stop.
-  if ns.Vendor and ns.Vendor.needsChanged and ns.Vendor.needsChanged(world) then
-    return true
-  end
   local C = ns.Compat
   if not C or not C.itemCount then
     return true
@@ -89,6 +85,12 @@ function Events.bagsChanged()
     if C.itemCount(itemId) ~= had then
       return true
     end
+  end
+  -- 0.13.0: food, water or ammo crossing a threshold changes a vendor stop.
+  -- Last, because it reads the (2 s cached) bag scan; the item counts above
+  -- are the cheap check.
+  if ns.Vendor and ns.Vendor.needsChanged and ns.Vendor.needsChanged(world) then
+    return true
   end
   return false
 end

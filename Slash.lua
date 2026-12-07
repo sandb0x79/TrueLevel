@@ -252,7 +252,7 @@ SlashCmdList["TRUELEVEL"] = function(msg)
   elseif cmd == "vendor" then
     -- 0.13.0 vendor stops: live state, read through Compat.
     local world = ns.lastWorld
-    local lines = ns.Vendor.report(ns.Vendor.readState(), (world and world.class) or ns.Compat.playerClass())
+    local lines = ns.Vendor.report(ns.Vendor.readState(true), (world and world.class) or ns.Compat.playerClass())
     for i = 1, #lines do
       ns.print(lines[i])
     end

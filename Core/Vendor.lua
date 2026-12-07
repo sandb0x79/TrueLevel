@@ -176,17 +176,34 @@ function Vendor.newSellPass(items, cap, priceOf)
 end
 
 -- Sell the next queued item. `io` = { read(bag, slot) -> item or nil,
--- use(bag, slot), isOpen() -> bool }. Before each sell the slot is read
--- again: an item that moved, changed or is no longer grey is passed over,
--- so a bag shuffle mid-pass can never sell a non-grey item. Stops for good
--- once the merchant closes. Returns true while there is more to do.
+-- use(bag, slot), isOpen() -> bool, inCombat() -> bool (optional) }.
+-- Before each sell the slot is read again: an item that moved, changed or
+-- is no longer grey is passed over, so a bag shuffle mid-pass can never
+-- sell a non-grey item. An item counts as sold only once its slot is seen
+-- empty (or changed) on the next step, so a refused sale is not counted.
+-- Stops for good once the merchant closes or combat starts. Returns true
+-- while there is more to do.
 function Vendor.sellStep(pass, io)
   if pass.done then
     return false
   end
+  local before = pass.pending
+  if before then
+    pass.pending = nil
+    local after = io.read(before.bag, before.slot)
+    if not after or after.itemID ~= before.itemID then
+      pass.sold = pass.sold + 1
+      pass.copper = pass.copper + (before.value or 0)
+    end
+  end
   if not io.isOpen() then
     pass.done = true
     pass.stopped = "closed"
+    return false
+  end
+  if io.inCombat and io.inCombat() then
+    pass.done = true
+    pass.stopped = "combat"
     return false
   end
   local nxt = table.remove(pass.queue, 1)
@@ -197,14 +214,10 @@ function Vendor.sellStep(pass, io)
   local now = io.read(nxt.bag, nxt.slot)
   if now and now.itemID == nxt.itemID and now.quality == 0 and not now.noValue and not now.locked then
     io.use(nxt.bag, nxt.slot)
-    pass.sold = pass.sold + 1
-    pass.copper = pass.copper + (nxt.value or 0)
+    pass.pending = nxt
   end
-  if #pass.queue == 0 then
-    pass.done = true
-    return false
-  end
-  return true
+  -- The last sale is settled on one more step, so keep going while pending.
+  return #pass.queue > 0 or pass.pending ~= nil
 end
 
 -- "repair", "unaffordable", "none" (cannot repair / nothing to repair) or
@@ -376,7 +389,8 @@ function Vendor.spotsIn(kind, mapID, world)
     local inns = ns.TravelDB and ns.TravelDB.inns
     local keepers = ns.TravelDB and ns.TravelDB.innkeepers
     if inns and keepers then
-      local horde = world and world.faction == "Horde"
+      -- A nil faction (unreadable) means both: no side is guessed.
+      local faction = world and world.faction
       local names = {}
       for name in pairs(keepers) do
         names[#names + 1] = name
@@ -386,7 +400,8 @@ function Vendor.spotsIn(kind, mapID, world)
         local name = names[i]
         local k = keepers[name]
         local hordeInn = Vendor.HORDE_INNS[name] and true or false
-        if inns[name] == mapID and hordeInn == horde then
+        local sideOk = faction == nil or hordeInn == (faction == "Horde")
+        if inns[name] == mapID and sideOk then
           out[#out + 1] = { npc = k[1], x = k[2], y = k[3], mapID = mapID, map = name }
         end
       end
@@ -526,8 +541,30 @@ local function accountDB()
   return ns.accountDB or TrueLevelAccountDB
 end
 
+-- 0.13.0 perf: the full bag scan (supplies plus grey junk) is cached for
+-- STATE_TTL seconds, so a BAG_UPDATE burst does not rescan every event.
+-- `fresh` forces a read: merchant show, /tl vendor. Vendor.invalidate()
+-- drops the cache (merchant close, after a sell pass).
+Vendor.STATE_TTL = 2
+local stateCache, stateAt
+
+function Vendor.invalidate()
+  stateCache, stateAt = nil, nil
+end
+
+function Vendor.readState(fresh)
+  local C = ns.Compat
+  local now = C and C.time and C.time() or nil
+  if not fresh and stateCache and now and stateAt and now >= stateAt and now - stateAt < Vendor.STATE_TTL then
+    return stateCache
+  end
+  local state = Vendor.scanState()
+  stateCache, stateAt = state, now
+  return state
+end
+
 -- Live bag / durability / supply state. Fields are nil when unreadable.
-function Vendor.readState()
+function Vendor.scanState()
   local C = ns.Compat
   local state = {}
   if not C then
@@ -610,14 +647,23 @@ function Vendor.learnMerchant()
   if ns.Util and ns.Util.toPercent then
     x, y = ns.Util.toPercent(x, y)
   end
-  local row = Vendor.classifyMerchant(C.merchantItemIDs and C.merchantItemIDs() or nil,
-    C.canMerchantRepair and C.canMerchantRepair(), C.itemClass)
+  -- `x and f() or nil` would turn a real false into nil, so branch.
+  local canRepair
+  if C.canMerchantRepair then
+    canRepair = C.canMerchantRepair()
+  end
+  local row = Vendor.classifyMerchant(C.merchantItemIDs and C.merchantItemIDs() or nil, canRepair, C.itemClass)
   row.x, row.y = x, y
   row.map = C.safeString(C.zoneText and C.zoneText()) or (C.mapName and C.mapName(zone)) or nil
   local faction = (C.playerFaction and C.playerFaction()) or "any"
   db.merchants = type(db.merchants) == "table" and db.merchants or {}
   db.merchants[faction] = db.merchants[faction] or {}
   db.merchants[faction][zone] = db.merchants[faction][zone] or {}
+  -- Unknown repair ability (nil) keeps what was learned on an earlier visit.
+  local old = db.merchants[faction][zone][npc]
+  if canRepair == nil and type(old) == "table" and old.repair then
+    row.repair = true
+  end
   db.merchants[faction][zone][npc] = row
   return row
 end
@@ -645,10 +691,17 @@ function Vendor.tryRepair()
   return decision
 end
 
+-- One pass at a time: Vendor.activePass is the token. A second
+-- MERCHANT_SHOW while a pass runs gets the running pass back.
+Vendor.activePass = nil
+
 function Vendor.startSelling()
   local C = ns.Compat
   if Vendor.setting("autoSellJunk") == false or not C or not C.bagItems then
     return nil
+  end
+  if Vendor.activePass and not Vendor.activePass.done then
+    return Vendor.activePass
   end
   local items = C.bagItems()
   if not items then
@@ -658,17 +711,26 @@ function Vendor.startSelling()
   if #pass.queue == 0 then
     return pass
   end
+  Vendor.activePass = pass
   local io = {
     read = C.containerItem,
     use = C.useContainerItem,
     isOpen = function()
       return Vendor.merchantOpen
     end,
+    inCombat = C.inCombatLockdown,
   }
   local function tick()
+    if Vendor.activePass ~= pass then
+      return
+    end
     if Vendor.sellStep(pass, io) then
       C.after(Vendor.SELL_DELAY, tick)
-    elseif pass.sold > 0 then
+      return
+    end
+    Vendor.activePass = nil
+    Vendor.invalidate()
+    if pass.sold > 0 then
       say("Sold " .. pass.sold .. " grey item" .. (pass.sold == 1 and "" or "s")
         .. " for " .. ns.Trainer.money(pass.copper))
     end
@@ -681,6 +743,7 @@ end
 -- while in combat lockdown, to stay clear of taint on a modern client.
 function Vendor.onMerchantShow()
   Vendor.merchantOpen = true
+  Vendor.invalidate()
   Vendor.learnMerchant()
   local C = ns.Compat
   if C and C.inCombatLockdown and C.inCombatLockdown() then
@@ -692,4 +755,6 @@ end
 
 function Vendor.onMerchantClosed()
   Vendor.merchantOpen = false
+  Vendor.activePass = nil
+  Vendor.invalidate()
 end

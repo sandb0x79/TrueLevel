@@ -70,7 +70,7 @@ H.describe("0.13.0 vendor: junk selection never sells non-grey", function()
     local pass = V.newSellPass(bags, 40)
     local io = {
       read = function(b, s) return live[b .. ":" .. s] end,
-      use = function(b, s) used[#used + 1] = b .. ":" .. s end,
+      use = function(b, s) used[#used + 1] = b .. ":" .. s; live[b .. ":" .. s] = nil end,
       isOpen = function() return true end,
     }
     while V.sellStep(pass, io) do end
@@ -436,5 +436,94 @@ H.describe("0.13.0 vendor: learning a merchant", function()
       H.isNil(V.learnMerchant())
       H.isNil(ns.accountDB.merchants)
     end)
+  end)
+end)
+
+H.describe("0.13.0 fix round: far stops, skip titles, sell pass, learning", function()
+  H.it("a far water need is a window line only, the zone-done step stays current", function()
+    freshDBs()
+    local w = at({ class = "PRIEST", merchants = {}, vendorState = { food = 50, water = 1 }, x = 20, y = 20 })
+    local r = ns.Engine.resolve(guide({}), w, ns.Progress.newEmpty())
+    H.isTrue(r.current == nil or not r.current.vendorStop, tostring(r.current and r.current.id))
+    H.isTrue((ns.Display.vendorLine(r) or ""):find("water", 1, true) ~= nil, tostring(ns.Display.vendorLine(r)))
+  end)
+
+  H.it("negative control: the same need beside the innkeeper is the current stop", function()
+    freshDBs()
+    local w = at({ class = "PRIEST", merchants = {}, vendorState = { food = 50, water = 1 } })
+    local r = ns.Engine.resolve(guide({}), w, ns.Progress.newEmpty())
+    H.eq(r.current and r.current.vendorNeed, "water")
+  end)
+
+  H.it("skipped vendor ids get readable titles", function()
+    local p = ns.Progress.newEmpty()
+    p.skipped["tl-vendor-repair-34"] = true
+    p.skipped["tl-vendor-food-34"] = true
+    p.skipped["tl-vendor-water-34"] = true
+    p.skipped["tl-vendor-ammo-34"] = true
+    local titles = {}
+    for _, e in ipairs(ns.Engine.skipList(p, guide({}))) do
+      titles[e.title] = true
+    end
+    H.isTrue(titles["Repair stop (level 34)"] and titles["Food restock"]
+      and titles["Water restock"] and titles["Ammo restock"])
+  end)
+
+  H.it("sell pass: only emptied slots are counted, combat stops it", function()
+    local live = { ["0:1"] = item(0, 1, 101, 0), ["0:2"] = item(0, 2, 102, 0), ["0:3"] = item(0, 3, 103, 0) }
+    local pass = V.newSellPass({ live["0:1"], live["0:2"], live["0:3"] }, 40, function() return 10 end)
+    local io = {
+      read = function(b, s) return live[b .. ":" .. s] end,
+      use = function(b, s)
+        if s ~= 2 then -- the sale of slot 2 is refused: it stays full
+          live[b .. ":" .. s] = nil
+        end
+      end,
+      isOpen = function() return true end,
+    }
+    while V.sellStep(pass, io) do end
+    H.eq(pass.sold, 2, "refused sale must not count")
+    H.eq(pass.copper, 20)
+    -- Combat starts after the first sale: the pass stops there.
+    local live2 = { ["0:1"] = item(0, 1, 101, 0), ["0:2"] = item(0, 2, 102, 0) }
+    local p2 = V.newSellPass({ live2["0:1"], live2["0:2"] }, 40)
+    local n = 0
+    local io2 = {
+      read = function(b, s) return live2[b .. ":" .. s] end,
+      use = function(b, s) n = n + 1; live2[b .. ":" .. s] = nil end,
+      isOpen = function() return true end,
+      inCombat = function() return n >= 1 end,
+    }
+    while V.sellStep(p2, io2) do end
+    H.eq(n, 1)
+    H.eq(p2.stopped, "combat")
+  end)
+
+  H.it("learnMerchant keeps a learned repair flag when the API is unknown", function()
+    local function visit(canRepair)
+      with({
+        UnitName = function() return "Test Smith" end,
+        UnitFactionGroup = function() return "Alliance" end,
+        CanMerchantRepair = canRepair == nil and NIL or function() return canRepair end,
+        GetMerchantNumItems = function() return 0 end,
+        C_Map = {
+          GetBestMapForUnit = function() return DUST end,
+          GetPlayerMapPosition = function() return { x = 0.665, y = 0.457, GetXY = function(self) return self.x, self.y end } end,
+        },
+      }, function() V.learnMerchant() end)
+    end
+    freshDBs()
+    visit(true)
+    visit(nil)
+    H.isTrue(ns.accountDB.merchants.Alliance[DUST]["Test Smith"].repair)
+    visit(false)
+    H.isTrue(ns.accountDB.merchants.Alliance[DUST]["Test Smith"].repair == false)
+  end)
+
+  H.it("innkeepers: a nil faction means both sides", function()
+    freshDBs()
+    local w = at({ class = "PRIEST", merchants = {}, vendorState = { water = 1 } })
+    w.faction = nil
+    H.eq(#V.stops(w), 1)
   end)
 end)

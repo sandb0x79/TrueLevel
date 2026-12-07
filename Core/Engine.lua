@@ -742,6 +742,26 @@ local function questTitle(guide, q)
   return "Quest " .. tostring(q)
 end
 
+-- 0.13.0: "tl-vendor-<need>-<level>" ids get a readable skip-list title.
+local VENDOR_SKIP_TITLE = {
+  repair = "Repair stop",
+  food = "Food restock",
+  water = "Water restock",
+  ammo = "Ammo restock",
+}
+
+local function vendorSkipTitle(id)
+  local need, level = tostring(id):match("^tl%-vendor%-(%a+)%-(%d+)$")
+  local base = need and VENDOR_SKIP_TITLE[need]
+  if not base then
+    return nil
+  end
+  if need == "repair" then
+    return base .. " (level " .. level .. ")"
+  end
+  return base
+end
+
 -- 0.11.0 Skipped (N): one entry per skipped quest, plus one per skipped
 -- step that is not part of a skipped quest. Sorted by title.
 -- Each entry: { key, title, quest = q } or { key, title, id = stepId }.
@@ -758,7 +778,7 @@ function Engine.skipList(progress, guide)
     local q = questOfId(guide, id)
     if not (q and quests[q]) then
       local step = guide and Engine.findStep(guide, id)
-      local title = (step and (step.title or step.text)) or (q and questTitle(guide, q)) or tostring(id)
+      local title = vendorSkipTitle(id) or (step and (step.title or step.text)) or (q and questTitle(guide, q)) or tostring(id)
       out[#out + 1] = { key = "s" .. tostring(id), id = id, title = title }
     end
   end

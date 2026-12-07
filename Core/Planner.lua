@@ -2577,6 +2577,9 @@ function Planner.plan(guide, world, progress, reasons)
       local st = e.step
       if Planner.isDeferred(st, from) then
         -- keep in-log, never current
+      elseif st.vendorStop and (e.yards or 4000) > Planner.NEAR_YARDS then
+        -- 0.13.0: a far vendor stop is only a window line (Vendor.planInfo),
+        -- never current, so it cannot pre-empt zone-done, heldStay or travel
       elseif Planner.isGreyInLog(st, from) then
         -- 0.11.0: grey in-log work is a one-time notice, never forced
       elseif skipDemoted and crowdDemoted(st) then

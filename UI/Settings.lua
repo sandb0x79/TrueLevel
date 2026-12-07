@@ -241,9 +241,25 @@ function SettingsUI:create()
   if self.panel then
     return
   end
-  local panel = CreateFrame("Frame", "TrueLevelOptionsPanel")
-  panel.name = "TrueLevel"
-  panel:Hide()
+  -- 0.13.0: the options are taller than any canvas or the fallback frame,
+  -- so `host` (what the Settings canvas registers, or the standalone frame)
+  -- holds a scroll frame and `panel` is its tall content. Built at load,
+  -- out of combat, nothing protected.
+  local host = CreateFrame("Frame", "TrueLevelOptionsPanel")
+  host.name = "TrueLevel"
+  host:Hide()
+  local scroll = CreateFrame("ScrollFrame", "TrueLevelOptionsScroll", host, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", 4, -6)
+  scroll:SetPoint("BOTTOMRIGHT", -28, 6)
+  local panel = CreateFrame("Frame", nil, scroll)
+  panel:SetSize(520, 1700)
+  scroll:SetScrollChild(panel)
+  scroll:EnableMouseWheel(true)
+  scroll:SetScript("OnSizeChanged", function(_, w)
+    if w and w > 100 then
+      panel:SetWidth(w)
+    end
+  end)
 
   local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
   title:SetPoint("TOPLEFT", 16, -16)
@@ -358,7 +374,7 @@ function SettingsUI:create()
     widgets[#widgets + 1] = checkbox(panel, "Show the login note about other addons", "coexistMuted", y, true)
   end
 
-  panel:SetScript("OnShow", function()
+  host:SetScript("OnShow", function()
     buildOther()
     for i = 1, #widgets do
       if widgets[i]._refresh then
@@ -367,8 +383,8 @@ function SettingsUI:create()
     end
   end)
 
-  self.kind = ns.Compat.registerOptionsCategory(panel, "TrueLevel")
-  self.panel = panel
+  self.kind = ns.Compat.registerOptionsCategory(host, "TrueLevel")
+  self.panel = host
   self.widgets = widgets
 end
 
@@ -383,7 +399,7 @@ function SettingsUI:toggle()
   local f = self.panel
   f:SetParent(UIParent)
   f:ClearAllPoints()
-  f:SetSize(420, 910)
+  f:SetSize(440, 640)
   f:SetPoint("CENTER", 180, 20)
   f:SetFrameStrata("DIALOG")
   if f.SetBackdrop then
