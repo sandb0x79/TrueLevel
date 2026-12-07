@@ -336,6 +336,56 @@ function QuestDB.hasListedObjectives(id)
   return nonemptyIds(q[17]) or nonemptyIds(q[18]) or nonemptyIds(q[19])
 end
 
+-- Max creature level among kill/loot targets. Sparse Lv from DB/MobLevels.lua.
+function QuestDB.npcMaxLevel(npcId)
+  if not npcId or not ns._QD or not ns._QD.Lv then
+    return nil
+  end
+  return ns._QD.Lv[npcId]
+end
+
+function QuestDB.objectiveMobLevel(id)
+  local q = QuestDB.row(id)
+  if not q then
+    return nil
+  end
+  local best
+  local function consider(npcId)
+    local lv = QuestDB.npcMaxLevel(npcId)
+    if lv and (not best or lv > best) then
+      best = lv
+    end
+  end
+  if type(q[17]) == "table" then
+    for i = 1, #q[17] do
+      consider(q[17][i])
+    end
+  end
+  if type(q[19]) == "table" and ns._QD.I then
+    for i = 1, #q[19] do
+      local drop = ns._QD.I[q[19][i]]
+      local npcs = drop and drop[1]
+      if type(npcs) == "table" then
+        for j = 1, #npcs do
+          consider(npcs[j])
+        end
+      end
+    end
+  end
+  return best
+end
+
+function QuestDB.isKillLootObjective(id)
+  local q = QuestDB.row(id)
+  if not q then
+    return false
+  end
+  if QuestDB.talkToOtherNpc(id) then
+    return false
+  end
+  return nonemptyIds(q[17]) or nonemptyIds(q[19])
+end
+
 function QuestDB.starterNpcId(id)
   local q = QuestDB.row(id)
   if not q or not nonemptyIds(q[9]) then

@@ -255,7 +255,7 @@ function SettingsUI:create()
   widgets[#widgets + 1] = checkbox(panel, "Auto-pick highest vendor-value reward", "autoPickReward", -408)
 
   widgets[#widgets + 1] = cycle(panel, "Efficiency", "efficiencyMode", -440, EFFICIENCY_MODES, ns.Display.efficiencyModeLabel)
-  widgets[#widgets + 1] = slider(panel, "Skip quests more than N levels above you", "overLevel", -468, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)
+  widgets[#widgets + 1] = slider(panel, "Max quest level above you", "overLevel", -468, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)
 
   widgets[#widgets + 1] = slider(panel, "Window scale", "scale", -518, 0.7, 1.6, 0.05, "%.2f", ns.Display.clampScale)
   widgets[#widgets + 1] = slider(panel, "Font size", "fontScale", -568, 0.8, 1.6, 0.05, "%.2f", ns.Display.clampFontScale)

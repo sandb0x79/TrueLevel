@@ -91,6 +91,18 @@ function Automate.shouldAccept(questID, ctx)
   if ctx.elite and mode ~= "all" then
     return false, "elite"
   end
+  -- Red (+4 or more, or above Max quest level above you + 1) is never
+  -- auto-accepted, even on the route.
+  local player = ctx.level
+  if not player and ns.lastWorld then
+    player = ns.lastWorld.level
+  end
+  if player and ns.Planner and ns.Planner.isDeferred then
+    local step = { kind = "accept", quest = questID, qlevel = ctx.qlevel }
+    if ns.Planner.isDeferred(step, { level = player }) then
+      return false, "over-level"
+    end
+  end
   if mode == "all" then
     return true, "all"
   end
@@ -161,6 +173,7 @@ local function routeCtx(questID, extra)
   local world = ns.lastWorld or {}
   local result = ns.lastResult
   extra.route = extra.route or Automate.isRouteQuest(questID, result)
+  extra.level = extra.level or world.level
   extra.elite = extra.elite
   if extra.elite == nil and ns.QuestDB and ns.QuestDB.isDungeon then
     extra.elite = ns.QuestDB.isDungeon(questID)

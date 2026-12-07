@@ -1307,3 +1307,12 @@ TrueLevel = TrueLevel or {}
 dofile("tools/build_chains.lua")
 -- Compact kill/loot/object area clusters (1–3 circles per zone).
 dofile("tools/build_areas.lua")
+-- Sparse objective-creature max levels (Questie Forever npcData when present).
+do
+  local npc = "/tmp/foreverNpcDB.lua"
+  local f = io.open(npc, "r")
+  if f then
+    f:close()
+    dofile("tools/build_moblevels.lua")
+  end
+end

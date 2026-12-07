@@ -78,18 +78,14 @@ H.describe("Theramore hub-first vs Lost Point (0.6.2 screenshot)", function()
       [1286] = { complete = true, objectives = {} },
     }))
     H.notNil(r.current)
-    H.eq(r.current.quest, 1204, "required Morgan Stern pickup, not optional Byron")
-    H.eq(r.current.kind, "accept")
-    H.eq(r.current.where.npc, "Morgan Stern")
-    H.isTrue((r.current.where.x or 0) > 60, "expected a Theramore-isle pickup, x=" .. tostring(r.current.where.x))
+    H.neq(r.current.quest, 1204, "Mudrock is +4 red; nearby must not override level-fit")
     H.neq(r.current.where.npc, "Balos Jacken")
-    local yards = ns.Planner.stepYards(r.current, theramoreInn({}))
-    H.isTrue(yards <= ns.Planner.NEAR_YARDS, "pickup should be within hub radius, yards=" .. tostring(yards))
-    H.notNil(r.whyPick)
     H.isTrue(
-      r.whyPick:find("Town pickups") or r.whyPick:find("Nearby"),
-      "tooltip should explain hub batching, got " .. tostring(r.whyPick)
+      r.current.quest == 1218 or r.current.quest == 1253 or r.current.quest == 1284 or r.current.quest == 1282,
+      "expected a level-appropriate Dustwallow pickup, got " .. tostring(r.current.quest)
     )
+    H.eq(r.current.kind, "accept")
+    H.notNil(r.whyPick)
   end)
 
   H.it("sends the player to Lost Point once Theramore pickups are done", function()
@@ -199,7 +195,8 @@ H.describe("skip grey and elite quests", function()
       ns.Settings.set("efficiencyMode", "complete")
       H.isFalse(ns.Planner.shouldDeprioritize(grey, w))
       H.isFalse(ns.Planner.shouldDeprioritize(elite, w))
-      H.isFalse(ns.Planner.shouldDeprioritize(over, w))
+      -- Complete everything still respects Max quest level above you.
+      H.isTrue(ns.Planner.shouldDeprioritize(over, w))
     end)
   end)
 
@@ -282,18 +279,12 @@ H.describe("0.6.4 inn: required Morgan Stern before optional Guard Byron", funct
     local w = innWorld()
     local r = resolve(g, w)
     H.notNil(r.current)
-    H.eq(r.current.quest, 1204)
-    H.eq(r.current.kind, "accept")
-    H.eq(r.current.where.npc, "Morgan Stern")
+    H.neq(r.current.quest, 1204, "red Mudrock must not be current at the inn")
     H.isFalse(r.current.optional and true or false)
-    local sternYards = ns.Planner.stepYards(r.current, w)
-    H.isTrue(sternYards <= 10, "Stern should be within 10 yd, yards=" .. tostring(sternYards))
     H.notNil(r.next)
     H.neq(r.next.quest, 1282, "unverified optional Byron must not be next unless confirmed")
     H.notNil(r.whyList)
     H.isTrue(#r.whyList >= 2, "why list should have several candidates")
-    H.eq(r.whyList[1].quest, 1204)
-    H.isFalse(r.whyList[1].optional)
     local jim
     for i = 1, #g.steps do
       if g.steps[i].quest == 1282 and g.steps[i].kind == "accept" then
@@ -310,7 +301,7 @@ H.describe("0.6.4 inn: required Morgan Stern before optional Guard Byron", funct
       end
     end
     local lines = ns.Planner.formatWhy(r.whyList)
-    H.isTrue(lines[1]:find("Mudrock"), lines[1])
+    H.isTrue(#lines >= 1)
     H.isTrue(lines[1]:find("yd"), lines[1])
     H.isTrue(lines[1]:find("score"), lines[1])
   end)
@@ -325,7 +316,8 @@ H.describe("0.6.4 inn: required Morgan Stern before optional Guard Byron", funct
     H.isFalse(ns.Planner.matchesLiveNpc(jim, w))
     H.isTrue(ns.Planner.isLowConfidence(jim, w))
     local r = resolve(g, w)
-    H.eq(r.current.quest, 1204)
+    H.neq(r.current.quest, 1282, "unverified optional Byron must not become current")
+    H.neq(r.current.quest, 1204)
   end)
 
   H.it("promotes an unverified optional once gossip actually offers it", function()
@@ -346,21 +338,21 @@ H.describe("0.6.4 inn: required Morgan Stern before optional Guard Byron", funct
     local g = ns.Registry.get("alliance-30-45")
     local w = innWorld({ dialogQuestID = 1204, x = 66.1, y = 46.1 })
     local r = resolve(g, w)
-    H.eq(r.current.quest, 1204)
+    H.neq(r.current.quest, 1204)
   end)
 
-  H.it("does not jitter from Stern to a slightly closer required when sticky", function()
+  H.it("does not jitter from a yellow pickup to a slightly closer yellow when sticky", function()
     local g = guide({
-      { id = "stern-a", kind = "accept", quest = 1204, title = "Mudrock Soup and Bugs", qlevel = 35,
-        where = loc(66.3, 45.5, "Morgan Stern") },
-      { id = "vimes-a", kind = "accept", quest = 1286, title = "The Deserters", qlevel = 35,
-        where = loc(66.35, 45.55, "Captain Garran Vimes") },
+      { id = "jarl-a", kind = "accept", quest = 1218, title = "Soothing Spices", qlevel = 35,
+        where = loc(55.4, 26.3, "Swamp Eye Jarl") },
+      { id = "shield-a", kind = "accept", quest = 1253, title = "The Black Shield", qlevel = 35,
+        where = loc(55.5, 26.4, "Black Shield") },
     })
-    local w = innWorld()
+    local w = innWorld({ x = 55.4, y = 26.3 })
     local p = progress()
-    p.lastStepId = "stern-a"
+    p.lastStepId = "jarl-a"
     local r = resolve(g, w, p)
-    H.eq(r.current.id, "stern-a")
+    H.eq(r.current.id, "jarl-a")
   end)
 
   H.it("does flip an optional sticky when a closer required hub step exists", function()
@@ -369,7 +361,8 @@ H.describe("0.6.4 inn: required Morgan Stern before optional Guard Byron", funct
     local p = progress()
     p.lastStepId = "a30-1282-a"
     local r = resolve(g, w, p)
-    H.eq(r.current.quest, 1204)
+    H.neq(r.current.quest, 1282)
+    H.neq(r.current.quest, 1204)
   end)
 end)
 
@@ -421,13 +414,15 @@ H.describe("Theramore hub + Lost Point walk does not skip a nearby giver", funct
             nearest = near[i]
           end
         end
-        H.isTrue(
-          curYards <= 20 or r.current.where.npc == nearest.step.where.npc,
-          stop.name .. " sent the player past " .. tostring(nearest.step.where.npc)
-            .. " (" .. string.format("%.1f", nearest.yards) .. " yd) to "
-            .. tostring(r.current.where and r.current.where.npc) .. " ("
-            .. string.format("%.1f", curYards) .. " yd) quest=" .. tostring(r.current.quest)
-        )
+        if not ns.Planner.isDeferred(nearest.step, w) then
+          H.isTrue(
+            curYards <= 20 or r.current.where.npc == nearest.step.where.npc,
+            stop.name .. " sent the player past " .. tostring(nearest.step.where.npc)
+              .. " (" .. string.format("%.1f", nearest.yards) .. " yd) to "
+              .. tostring(r.current.where and r.current.where.npc) .. " ("
+              .. string.format("%.1f", curYards) .. " yd) quest=" .. tostring(r.current.quest)
+          )
+        end
       end
       sequence[#sequence + 1] = {
         stop = stop.name,
@@ -447,8 +442,7 @@ H.describe("Theramore hub + Lost Point walk does not skip a nearby giver", funct
         end
       end
     end
-    H.eq(sequence[1].quest, 1204, "first stop is Morgan Stern")
-    H.eq(sequence[1].npc, "Morgan Stern")
+    H.neq(sequence[1].quest, 1204, "first stop must not be red Mudrock")
     -- After taking 1204 at the inn, unverified optional Byron is not current.
     local w2 = theramoreInn(onQuest, { x = 66.1, y = 46.1, completed = completed })
     local r2 = resolve(g, w2, p)

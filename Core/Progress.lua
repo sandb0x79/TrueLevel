@@ -42,7 +42,7 @@ function Progress.defaultsAccount()
       minimapAngle = -140,
       recorder = true,
       efficiencyMode = "balanced",
-      overLevel = 3,
+      overLevel = 2,
       autoAccept = "route",
       autoTurnin = true,
       autoPickReward = false,

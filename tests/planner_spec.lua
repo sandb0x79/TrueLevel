@@ -131,8 +131,9 @@ H.describe("zone-aware planner: Theramore screenshot", function()
     H.eq(r.current.kind, "accept")
     H.neq(id, "a30-goto-rebel")
     H.neq(r.current.quest, 682)
-    H.isTrue(r.current.quest == 1204 or r.current.quest == 1282 or r.current.quest == 1218 or r.current.quest == 1253 or r.current.quest == 1284 or r.current.quest == 1252,
-      "expected a Theramore-area pickup, got " .. tostring(id))
+    H.isTrue(r.current.quest == 1218 or r.current.quest == 1253 or r.current.quest == 1284 or r.current.quest == 1282,
+      "expected a level-appropriate Dustwallow pickup, got " .. tostring(id))
+    H.neq(r.current.quest, 1204, "Mudrock is +4 red and must not be current")
   end)
 
   H.it("without a mapID the linear walk stays on Arathi, not Dustwallow (planner needs position)", function()
@@ -227,18 +228,18 @@ H.describe("The Deserters chain (Theramore 0.6.0 screenshot)", function()
       [1286] = { complete = false, objectives = {} },
     }), p)
     H.notNil(r.current)
-    H.eq(r.current.quest, 1286)
-    H.neq(r.current.kind, "turnin")
-    H.eq(r.current.kind, "complete")
-    H.eq(r.current.where.mapID, 1445)
-    H.isTrue(
-      math.abs((r.current.where.x or 0) - 36.1) < 0.2 and math.abs((r.current.where.y or 0) - 54.3) < 0.2,
-      "complete step must point at Balos 36.1, 54.3, got "
-        .. tostring(r.current.where.x) .. "," .. tostring(r.current.where.y)
-        .. " id=" .. tostring(id)
-    )
-    H.isTrue(r.current.where.npc == "Balos Jacken" or id == "a30-1286-c" or (id and id:find("1286")),
-      "expected Balos, got npc=" .. tostring(r.current.where.npc) .. " id=" .. tostring(id))
+    -- 1286 is quest level 38: red for a 34, so it is Later not current.
+    H.neq(r.current.quest, 1286)
+    local laterHas
+    if r.later then
+      for i = 1, #r.later do
+        if r.later[i].quest == 1286 then
+          laterHas = r.later[i]
+        end
+      end
+    end
+    H.notNil(laterHas, "Deserters should sit in Later")
+    H.eq(laterHas.readyAt, 36)
   end)
 
   H.it("only offers the Vimes Deserters turn-in for part 2 once the live log says complete", function()

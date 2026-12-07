@@ -210,6 +210,24 @@ function Display.pickupHint(pickups, maxN)
   return (L["PICK_UP"] or "Pick up") .. ": " .. table.concat(names, " · ")
 end
 
+function Display.laterHint(later)
+  if not later or #later == 0 then
+    return ""
+  end
+  local L = ns.L or {}
+  local s = later[1]
+  local at = s.readyAt
+  if not at and ns.Planner and ns.Planner.readyAtLevel then
+    at = ns.Planner.readyAtLevel(s, ns.lastWorld)
+  end
+  local title = ns.Util.stepTitle(s)
+  local prefix = L["LATER"] or "Later"
+  if at then
+    return prefix .. " (" .. tostring(at) .. "): " .. title
+  end
+  return prefix .. ": " .. title
+end
+
 function Display.awayHint(away)
   if not away or #away == 0 then
     return ""
@@ -268,7 +286,7 @@ function Display.clampArrowSize(s)
 end
 
 function Display.clampOverLevel(n)
-  return Display.clamp(n, 0, 10, 3)
+  return Display.clamp(n, 0, 10, 2)
 end
 
 function Display.clampAreaOpacity(a)
@@ -316,6 +334,10 @@ function Display.tooltipLines(result, world)
   local chain = Display.chainLine(result, world)
   if chain and chain ~= "" and (not why or not why:find(chain, 1, true)) then
     lines[#lines + 1] = chain
+  end
+  local later = Display.laterHint(result and result.later)
+  if later and later ~= "" then
+    lines[#lines + 1] = later
   end
   return lines
 end

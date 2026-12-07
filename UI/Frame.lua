@@ -206,8 +206,16 @@ function UI:create()
   pickupLine:SetTextColor(0.85, 0.78, 0.45)
   self.pickupLine = pickupLine
 
+  local laterLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  laterLine:SetPoint("TOPLEFT", pickupLine, "BOTTOMLEFT", 0, -2)
+  laterLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+  laterLine:SetJustifyH("LEFT")
+  laterLine:SetWordWrap(false)
+  laterLine:SetTextColor(0.78, 0.55, 0.32)
+  self.laterLine = laterLine
+
   local awayLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  awayLine:SetPoint("TOPLEFT", pickupLine, "BOTTOMLEFT", 0, -2)
+  awayLine:SetPoint("TOPLEFT", laterLine, "BOTTOMLEFT", 0, -2)
   awayLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
   awayLine:SetJustifyH("LEFT")
   awayLine:SetWordWrap(false)
@@ -306,6 +314,7 @@ function UI:create()
     { fs = objectives, base = 13 },
     { fs = nextLine, base = 11 },
     { fs = pickupLine, base = 11 },
+    { fs = laterLine, base = 11 },
     { fs = awayLine, base = 11 },
   }
   self:createMenu()
@@ -371,6 +380,9 @@ function UI:reflow()
   end
   if self.pickupLine then
     self.pickupLine:SetWidth(wrap)
+  end
+  if self.laterLine then
+    self.laterLine:SetWidth(wrap)
   end
   if self.awayLine then
     self.awayLine:SetWidth(wrap)
@@ -544,6 +556,7 @@ function UI:fitHeight()
   h = h + stringHeight(self.objectives) + 6
   h = h + stringHeight(self.nextLine) + 4
   h = h + stringHeight(self.pickupLine) + 2
+  h = h + stringHeight(self.laterLine) + 2
   h = h + stringHeight(self.awayLine) + 10
   h = h + 24 + 10
   local _, savedH = ns.Progress.getFrameSize()
@@ -577,6 +590,9 @@ function UI:showEmpty(msg)
   if self.pickupLine then
     self.pickupLine:SetText("")
   end
+  if self.laterLine then
+    self.laterLine:SetText("")
+  end
   if self.awayLine then
     self.awayLine:SetText("")
   end
@@ -602,6 +618,9 @@ function UI:render(guide, result, world)
     self.nextLine:SetText("")
     if self.pickupLine then
       self.pickupLine:SetText("")
+    end
+    if self.laterLine then
+      self.laterLine:SetText("")
     end
     if self.awayLine then
       self.awayLine:SetText("")
@@ -662,6 +681,9 @@ function UI:render(guide, result, world)
 
   if self.pickupLine then
     self.pickupLine:SetText(ns.Display.pickupHint(result.pickups, 3) or "")
+  end
+  if self.laterLine then
+    self.laterLine:SetText(ns.Display.laterHint(result.later) or "")
   end
   if self.awayLine then
     self.awayLine:SetText(ns.Display.awayHint(result.away) or "")

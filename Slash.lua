@@ -133,6 +133,18 @@ SlashCmdList["TRUELEVEL"] = function(msg)
     for i = 1, #lines do
       ns.print(lines[i])
     end
+    local later = result and result.later
+    if (not later or #later == 0) and ns.Planner and ns.lastWorld then
+      local guide = ns.App and ns.App:activeGuide()
+      if guide then
+        local planned = ns.Planner.plan(guide, ns.lastWorld, ns.Progress.forGuide(guide.id))
+        later = planned and planned.later
+      end
+    end
+    local laterLines = ns.Planner and ns.Planner.formatLater and ns.Planner.formatLater(later) or {}
+    for i = 1, #laterLines do
+      ns.print(laterLines[i])
+    end
   elseif cmd == "arrowdebug" then
     local lines
     if ns.Arrow and ns.Arrow.debugLines then

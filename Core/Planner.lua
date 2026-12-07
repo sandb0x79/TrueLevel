@@ -166,7 +166,7 @@ end
 function Planner.overLevelLimit()
   local n = ns.Settings and tonumber(ns.Settings.get("overLevel"))
   if not n then
-    return 3
+    return 2
   end
   if n < 0 then
     return 0
@@ -177,6 +177,131 @@ function Planner.overLevelLimit()
   return n
 end
 
+-- Published quest level (guide or DB). Spawn-table outliers do not change
+-- this: Later (level X) is quest − max-above-you, so Mudrock 38 → Later 36.
+function Planner.questLevel(step)
+  if not step then
+    return 0
+  end
+  local ql = tonumber(step.qlevel) or 0
+  if step.quest and ns.QuestDB and ns.QuestDB.row then
+    local q = ns.QuestDB.row(step.quest)
+    if q and tonumber(q[2]) and q[2] > ql then
+      ql = q[2]
+    end
+  end
+  return ql
+end
+
+-- Tougher of quest level and kill/loot target max. Used for XP/min and
+-- kill-time, not for the red/Later cutoff (borers at 43 must not hide a 38).
+function Planner.combatLevel(step, world)
+  local ql = Planner.questLevel(step)
+  local mob = step.mobLevel
+  if not mob and step.quest and ns.QuestDB and ns.QuestDB.objectiveMobLevel then
+    mob = ns.QuestDB.objectiveMobLevel(step.quest)
+  end
+  if mob and mob > ql then
+    ql = mob
+  end
+  if ql <= 0 then
+    return (world and world.level) or 1
+  end
+  return ql
+end
+
+function Planner.effectiveLevel(step, world)
+  return Planner.combatLevel(step, world)
+end
+
+function Planner.levelDiff(step, world)
+  local player = (world and world.level) or 1
+  return Planner.effectiveLevel(step, world) - player
+end
+
+-- grey / green / yellow / orange / red relative to the player.
+-- Ideal band is about -5 through Max quest level above you (default +2).
+function Planner.levelBand(step, world)
+  if not step then
+    return "yellow"
+  end
+  local player = (world and world.level) or 1
+  local ql = Planner.questLevel(step)
+  if ql <= 0 then
+    ql = Planner.effectiveLevel(step, world)
+  end
+  if ns.Engine and ql <= ns.Engine.greyLevel(player) then
+    return "grey"
+  end
+  local diff = ql - player
+  local cap = Planner.overLevelLimit()
+  if diff >= cap + 2 then
+    return "red"
+  end
+  if diff == cap + 1 then
+    return "orange"
+  end
+  if diff > cap then
+    return "red"
+  end
+  if diff >= -2 then
+    return "yellow"
+  end
+  return "green"
+end
+
+function Planner.isKillObjective(step)
+  if not step or (step.kind ~= "complete" and step.kind ~= "use") then
+    return false
+  end
+  if step.kill or step.mobLevel then
+    return true
+  end
+  if step.quest and ns.QuestDB and ns.QuestDB.isKillLootObjective then
+    return ns.QuestDB.isKillLootObjective(step.quest)
+  end
+  return false
+end
+
+function Planner.isGrouped(world)
+  if world and world.grouped then
+    return true
+  end
+  if GetNumGroupMembers then
+    local n = GetNumGroupMembers()
+    if n and n > 0 then
+      return true
+    end
+  end
+  return false
+end
+
+-- Player level at which a deferred quest is allowed again (quest − cap).
+function Planner.readyAtLevel(step, world)
+  local ql = Planner.questLevel(step)
+  if ql <= 0 then
+    ql = Planner.effectiveLevel(step, world)
+  end
+  local cap = Planner.overLevelLimit()
+  local at = ql - cap
+  if at < 1 then
+    at = 1
+  end
+  return at
+end
+
+-- Red in-log work is kept, but is never the current step. Ready turn-ins
+-- of already-complete quests stay fine even when the quest is over-level.
+function Planner.isDeferred(step, world)
+  if not step or not questWorkKind(step.kind) then
+    return false
+  end
+  if step.kind == "turnin" then
+    return false
+  end
+  return Planner.levelBand(step, world) == "red"
+end
+
 function Planner.isGrey(step, world)
   if not step then
     return false
@@ -184,11 +309,7 @@ function Planner.isGrey(step, world)
   if step.grey then
     return true
   end
-  local qlevel = step.qlevel
-  if qlevel and world and world.level and ns.Engine then
-    return qlevel <= ns.Engine.greyLevel(world.level)
-  end
-  return false
+  return Planner.levelBand(step, world) == "grey"
 end
 
 -- Vanilla-ish quest XP, scaled by colour so grey is almost worthless.
@@ -200,20 +321,21 @@ function Planner.xpScale(qlevel, playerLevel)
     return 0.02
   end
   local diff = qlevel - playerLevel
-  if diff > Planner.overLevelLimit() then
-    return 0.12
+  local cap = Planner.overLevelLimit()
+  if diff >= cap + 2 then
+    return 0.08
   end
-  if diff >= 3 then
-    return 1.05
+  if diff == cap + 1 then
+    return 0.32
   end
   if diff >= -2 then
     return 1.0
   end
-  return 0.5
+  return 0.55
 end
 
 function Planner.estimatedXP(step, world)
-  local qlevel = (step and step.qlevel) or (world and world.level) or 1
+  local qlevel = Planner.effectiveLevel(step, world)
   local player = (world and world.level) or qlevel
   return (45 + qlevel * 70) * Planner.xpScale(qlevel, player)
 end
@@ -312,7 +434,7 @@ function Planner.chainLabel(step, world)
   return bit
 end
 
-function Planner.objectiveSeconds(step)
+function Planner.objectiveSeconds(step, world)
   if not step then
     return 20
   end
@@ -321,10 +443,19 @@ function Planner.objectiveSeconds(step)
     return 12
   end
   if kind == "complete" or kind == "use" then
+    local sec = 25
     if step.quest and ns.QuestDB and ns.QuestDB.hasListedObjectives and ns.QuestDB.hasListedObjectives(step.quest) then
-      return 75
+      sec = 75
     end
-    return 25
+    if Planner.isKillObjective(step) then
+      local diff = Planner.levelDiff(step, world)
+      if diff >= 3 then
+        -- Lower hit chance and more damage taken: a +3 kill takes ~2× as
+        -- long, +4 and up much more. That tanks XP/min even when nearby.
+        sec = sec * (1.55 + 0.45 * (diff - 2))
+      end
+    end
+    return sec
   end
   return 20
 end
@@ -387,20 +518,21 @@ function Planner.playerAnchor(world, mapID)
 end
 
 function Planner.shouldDeprioritize(step, world)
-  local mode = Planner.settingsMode()
-  if mode == "complete" or not step then
+  if not step then
     return false
   end
-  if step.kind ~= "accept" then
+  -- Complete everything still respects Max quest level above you.
+  if Planner.isDeferred(step, world) then
+    return true
+  end
+  local mode = Planner.settingsMode()
+  if mode == "complete" then
     return false
   end
   if step.elite or step.group then
     return true
   end
   if step.quest and ns.QuestDB and ns.QuestDB.isDungeon and ns.QuestDB.isDungeon(step.quest) then
-    return true
-  end
-  if step.qlevel and world and world.level and step.qlevel > world.level + Planner.overLevelLimit() then
     return true
   end
   if Planner.isGrey(step, world) then
@@ -479,7 +611,7 @@ function Planner.hubHasWork(cands, world)
   local mode = Planner.settingsMode()
   for i = 1, #cands do
     local step = cands[i].step
-    if questWorkKind(step.kind) and not Planner.shouldDeprioritize(step, world) and not Planner.isGrey(step, world) then
+    if questWorkKind(step.kind) and not Planner.shouldDeprioritize(step, world) and not Planner.isGrey(step, world) and not Planner.isDeferred(step, world) then
       local yards = Planner.stepYards(step, world)
       if not step.optional and yards <= Planner.NEAR_YARDS then
         return true
@@ -591,6 +723,17 @@ function Planner.nearbyWeight(step, yards, world)
   if not step or not questWorkKind(step.kind) then
     return 50
   end
+  if Planner.isDeferred(step, world) then
+    return 95
+  end
+  local band = Planner.levelBand(step, world)
+  local combatDiff = Planner.levelDiff(step, world)
+  if Planner.isKillObjective(step) and not Planner.isGrouped(world) and combatDiff >= 3 then
+    return 42 + yards / 1000
+  end
+  if band == "orange" and Planner.isKillObjective(step) and not Planner.isGrouped(world) then
+    return 42 + yards / 1000
+  end
   if Planner.shouldDeprioritize(step, world) or Planner.isGrey(step, world) then
     return 60
   end
@@ -661,9 +804,26 @@ function Planner.buildWhyList(ranked, world, n)
       reason = e.why,
       chain = Planner.chainLabel(st, world),
       lowConfidence = Planner.isLowConfidence(st, world) and true or false,
+      later = Planner.isDeferred(st, world) and true or false,
+      readyAt = Planner.isDeferred(st, world) and Planner.readyAtLevel(st, world) or nil,
+      band = Planner.levelBand(st, world),
     }
   end
   return out
+end
+
+function Planner.formatLater(later)
+  local lines = {}
+  if not later or #later == 0 then
+    return lines
+  end
+  for i = 1, #later do
+    local s = later[i]
+    local at = s.readyAt or Planner.readyAtLevel(s)
+    local title = s.title or (ns.Util and ns.Util.stepTitle and ns.Util.stepTitle(s)) or tostring(s.quest or s.id)
+    lines[#lines + 1] = "Later (" .. tostring(at) .. "): " .. title
+  end
+  return lines
 end
 
 function Planner.formatWhy(whyList)
@@ -688,6 +848,12 @@ function Planner.formatWhy(whyList)
     end
     if e.lowConfidence then
       flags[#flags + 1] = "low-confidence"
+    end
+    if e.later then
+      flags[#flags + 1] = "later@" .. tostring(e.readyAt or "?")
+    end
+    if e.band and e.band ~= "yellow" and e.band ~= "green" then
+      flags[#flags + 1] = e.band
     end
     if e.reason and e.reason ~= "" then
       flags[#flags + 1] = tostring(e.reason)
@@ -765,11 +931,24 @@ function Planner.score(step, world, focusMapID, index, ctx)
 
   local s = 10000
   local kind = step.kind
+  local band = Planner.levelBand(step, world)
+  local combatDiff = Planner.levelDiff(step, world)
+  if band == "orange" then
+    s = s - 12000
+    if Planner.isKillObjective(step) and not Planner.isGrouped(world) then
+      s = s - 18000
+    end
+  elseif band == "green" or band == "yellow" then
+    s = s + 2400
+  end
+  if Planner.isKillObjective(step) and not Planner.isGrouped(world) and combatDiff >= 3 then
+    s = s - 9000 * (combatDiff - 2)
+  end
   -- Nearby *required* quest work always beats a far target. Optional steps
   -- used to get the same +80000, and a −90 optional penalty could not win
   -- against XP/min or a noisy distance. They only get a smaller "while
-  -- you're here" bump inside 30 yd.
-  if yards <= Planner.NEAR_YARDS and not grey and questWorkKind(kind) then
+  -- you're here" bump inside 30 yd. Red/over-level work does not get this.
+  if yards <= Planner.NEAR_YARDS and not grey and questWorkKind(kind) and band ~= "red" then
     if step.optional then
       if yards <= Planner.WHILE_HERE_YARDS then
         s = s + 25000
@@ -846,7 +1025,7 @@ function Planner.score(step, world, focusMapID, index, ctx)
     travelT = travelT / math.min(cluster, 4)
     xp = xp + (cluster - 1) * xp * 0.35
   end
-  local xpm = xp / math.max(travelT + Planner.objectiveSeconds(step), 10)
+  local xpm = xp / math.max(travelT + Planner.objectiveSeconds(step, world), 10)
   local xpmW = 8
   if mode == "maxxp" then
     xpmW = 18
@@ -913,13 +1092,19 @@ local function appendChain(text, step, world)
   return text
 end
 
-local function zoneHasQuestWork(cands)
+local function zoneHasQuestWork(cands, world, requireFit)
   if not cands then
     return false
   end
   for i = 1, #cands do
-    if questWorkKind(cands[i].step.kind) then
-      return true
+    local step = cands[i].step
+    if questWorkKind(step.kind) then
+      if not requireFit then
+        return true
+      end
+      if not Planner.isDeferred(step, world) and not Planner.isGrey(step, world) then
+        return true
+      end
     end
   end
   return false
@@ -931,7 +1116,7 @@ end
 
 function Planner.pickFocus(world, byMap, backbone)
   local here = world and world.mapID
-  if here and zoneHasQuestWork(byMap[here]) then
+  if here and zoneHasQuestWork(byMap[here], world, true) then
     return here, "here"
   end
 
@@ -941,7 +1126,7 @@ function Planner.pickFocus(world, byMap, backbone)
   -- backbone index (so Arathi leftovers do not yank you backward).
   local bestMap, bestIdx
   for mapID, cands in pairs(byMap) do
-    if zoneHasQuestWork(cands) then
+    if zoneHasQuestWork(cands, world, true) then
       local hasLog = false
       for i = 1, #cands do
         local q = cands[i].step.quest
@@ -967,7 +1152,7 @@ function Planner.pickFocus(world, byMap, backbone)
 
   local startAt = hereIdx or 1
   for i = startAt, #backbone do
-    if zoneHasQuestWork(byMap[backbone[i]]) then
+    if zoneHasQuestWork(byMap[backbone[i]], world, true) then
       return backbone[i], "backbone"
     end
   end
@@ -980,7 +1165,7 @@ function Planner.pickFocus(world, byMap, backbone)
   -- Only earlier-zone leftovers remain.
   local leftover, leftoverIdx
   for mapID, cands in pairs(byMap) do
-    if zoneHasQuestWork(cands) then
+    if zoneHasQuestWork(cands, world, true) or zoneHasQuestWork(cands, world, false) then
       local idx = Planner.backboneIndex(backbone, mapID) or 1000
       if not leftoverIdx or idx < leftoverIdx then
         leftoverIdx = idx
@@ -1125,6 +1310,148 @@ function Planner.mergeDB(cands, world, guide)
   end
 end
 
+local ALLIANCE_HUBS = {
+  { mapID = 1434, map = "Stranglethorn Vale", hub = "Rebel Camp", x = 38.0, y = 3.4, lo = 30, hi = 37 },
+  { mapID = 1443, map = "Desolace", hub = "Nijel's Point", x = 66.4, y = 11.8, lo = 30, hi = 39 },
+  { mapID = 1417, map = "Arathi Highlands", hub = "Refuge Pointe", x = 45.8, y = 47.6, lo = 30, hi = 40 },
+  { mapID = 1424, map = "Hillsbrad Foothills", hub = "Southshore", x = 49.3, y = 52.3, lo = 20, hi = 33 },
+  { mapID = 1445, map = "Dustwallow Marsh", hub = "Theramore", x = 67.5, y = 47.9, lo = 35, hi = 45 },
+  { mapID = 1435, map = "Swamp of Sorrows", hub = "the Harborage", x = 26.0, y = 31.4, lo = 35, hi = 45 },
+  { mapID = 1446, map = "Tanaris", hub = "Gadgetzan", x = 51.0, y = 29.3, lo = 40, hi = 50 },
+  { mapID = 1444, map = "Feralas", hub = "Feathermoon Stronghold", x = 30.2, y = 43.2, lo = 40, hi = 50 },
+  { mapID = 1436, map = "Westfall", hub = "Sentinel Hill", x = 56.4, y = 52.6, lo = 10, hi = 20 },
+  { mapID = 1433, map = "Redridge Mountains", hub = "Lakeshire", x = 26.8, y = 44.3, lo = 15, hi = 25 },
+  { mapID = 1431, map = "Duskwood", hub = "Darkshire", x = 73.5, y = 46.9, lo = 18, hi = 30 },
+  { mapID = 1437, map = "Wetlands", hub = "Menethil Harbor", x = 9.5, y = 59.7, lo = 20, hi = 30 },
+  { mapID = 1440, map = "Ashenvale", hub = "Astranaar", x = 34.4, y = 48.0, lo = 18, hi = 30 },
+  { mapID = 1418, map = "Badlands", hub = "the Alliance camp", x = 53.8, y = 43.3, lo = 35, hi = 45 },
+}
+
+local HORDE_HUBS = {
+  { mapID = 1413, map = "The Barrens", hub = "the Crossroads", x = 52.2, y = 30.6, lo = 10, hi = 25 },
+  { mapID = 1441, map = "Thousand Needles", hub = "Freewind Post", x = 45.1, y = 49.1, lo = 25, hi = 35 },
+  { mapID = 1443, map = "Desolace", hub = "Shadowprey Village", x = 24.7, y = 68.7, lo = 30, hi = 39 },
+  { mapID = 1445, map = "Dustwallow Marsh", hub = "Brackenwall Village", x = 35.6, y = 31.9, lo = 35, hi = 45 },
+  { mapID = 1434, map = "Stranglethorn Vale", hub = "Grom'gol", x = 32.5, y = 29.4, lo = 30, hi = 37 },
+  { mapID = 1424, map = "Hillsbrad Foothills", hub = "Tarren Mill", x = 62.3, y = 20.8, lo = 20, hi = 33 },
+}
+
+local function kalimdor(mapID)
+  return mapID and mapID >= 1411 and mapID <= 1452 and not (
+    mapID == 1417 or mapID == 1418 or mapID == 1424 or mapID == 1425
+    or mapID == 1434 or mapID == 1435 or mapID == 1436 or mapID == 1437
+    or mapID == 1429 or mapID == 1431 or mapID == 1432 or mapID == 1433
+  )
+end
+
+function Planner.recommendZones(world, guide, skipMap)
+  local player = (world and world.level) or 1
+  local faction = (world and world.faction) or (guide and guide.faction) or "Alliance"
+  local hubs = faction == "Horde" and HORDE_HUBS or ALLIANCE_HUBS
+  local backbone = guide and Planner.backbone(guide) or {}
+  local here = world and world.mapID
+  local scored = {}
+  local cap = Planner.overLevelLimit()
+  for i = 1, #hubs do
+    local h = hubs[i]
+    if h.mapID ~= skipMap and h.mapID ~= here and player + 2 >= h.lo and player <= h.hi + 2 then
+      local ids = ns.QuestDB and ns.QuestDB.zoneQuests and ns.QuestDB.zoneQuests(h.mapID)
+      local n, xp = 0, 0
+      if ids then
+        for j = 1, #ids do
+          local qid = ids[j]
+          local q = ns.QuestDB.row(qid)
+          if q then
+            local ql = q[2] or 0
+            local diff = ql - player
+            local on = world.onQuest and world.onQuest[qid]
+            local done = world.completed and world.completed[qid]
+            if not on and not done and diff <= cap and diff >= -5 then
+              if ns.QuestDB.factionOf then
+                local f = ns.QuestDB.factionOf(q[4])
+                if not f or f == faction then
+                  n = n + 1
+                  xp = xp + ((45 + ql * 70) * Planner.xpScale(ql, player))
+                end
+              else
+                n = n + 1
+                xp = xp + (45 + ql * 70)
+              end
+            end
+          end
+        end
+      end
+      if n > 0 then
+        local travel = 1
+        if here and h.mapID then
+          local sameLand = kalimdor(here) == kalimdor(h.mapID)
+          travel = sameLand and 1.0 or 1.55
+        end
+        local prior = 1
+        local idx = Planner.backboneIndex(backbone, h.mapID)
+        local hereIdx = Planner.backboneIndex(backbone, here)
+        if idx and hereIdx and idx == hereIdx + 1 then
+          prior = 1.45
+        elseif idx then
+          prior = 1.15
+        end
+        local fit = 1
+        if player >= h.lo and player <= h.hi then
+          fit = 1.25
+        end
+        scored[#scored + 1] = {
+          hub = h,
+          n = n,
+          score = (n * 40 + xp / 80) * prior * fit / travel,
+        }
+      end
+    end
+  end
+  table.sort(scored, function(a, b)
+    return a.score > b.score
+  end)
+  local out = {}
+  for i = 1, math.min(2, #scored) do
+    out[#out + 1] = scored[i].hub
+  end
+  return out
+end
+
+function Planner.zoneAdviceStep(world, guide, skipMap)
+  local recs = Planner.recommendZones(world, guide, skipMap)
+  if #recs == 0 then
+    return nil, recs
+  end
+  local a, b = recs[1], recs[2]
+  local text
+  if b then
+    text = "Head to " .. a.map .. " (" .. a.hub .. ") or " .. b.map .. " (" .. b.hub .. ")."
+  else
+    text = "Head to " .. a.map .. " (" .. a.hub .. ")."
+  end
+  if skipMap == 1445 or (world and world.mapID == 1445) then
+    text = text .. " Fly from Theramore when you can."
+  elseif skipMap == 1437 or (world and world.mapID == 1437) then
+    text = text .. " Fly from Menethil Harbor when you can."
+  end
+  local step = {
+    id = "tl-zone-" .. tostring(a.mapID),
+    kind = "goto",
+    title = a.map,
+    text = text,
+    where = {
+      mapID = a.mapID,
+      map = a.map,
+      x = a.x,
+      y = a.y,
+      npc = a.hub,
+    },
+    qlevel = world and world.level or a.lo,
+    zoneAdvice = true,
+  }
+  return step, recs
+end
+
 function Planner.plan(guide, world, progress, reasons)
   progress = progress or ns.Progress.newEmpty()
   local cands = Planner.candidates(guide, world, progress, reasons)
@@ -1175,15 +1502,37 @@ function Planner.plan(guide, world, progress, reasons)
   end
   rankFrom(from)
 
+  local function hasIdeal()
+    for i = 1, #ranked do
+      local st = ranked[i].step
+      if questWorkKind(st.kind) and not Planner.isDeferred(st, from) and not Planner.isGrey(st, from) then
+        local band = Planner.levelBand(st, from)
+        if band == "green" or band == "yellow" then
+          return true
+        end
+      end
+    end
+    return false
+  end
+
   local function firstUsable()
-    local fallback = ranked[1]
+    local ideal = hasIdeal()
     for i = 1, #ranked do
       local e = ranked[i]
-      if e.live or not Planner.isLowConfidence(e.step, from) then
+      local st = e.step
+      if Planner.isDeferred(st, from) then
+        -- keep in-log, never current
+      elseif Planner.isLowConfidence(st, from) and not e.live then
+        -- skip
+      elseif ideal and not questWorkKind(st.kind) then
+        -- skip taxi/goto while on-level quest work exists
+      elseif ideal and Planner.isKillObjective(st) and not Planner.isGrouped(from) and Planner.levelDiff(st, from) >= 3 then
+        -- skip +3 kill work when on-level quests exist
+      else
         return e, i
       end
     end
-    return fallback, 1
+    return nil
   end
 
   -- Stick the current step unless another candidate is clearly better
@@ -1200,7 +1549,9 @@ function Planner.plan(guide, world, progress, reasons)
     local win = ranked[1]
     if sticky and win and win.step.id ~= stickyId then
       local keep = true
-      if Planner.isLowConfidence(sticky.step, from) and not sticky.live then
+      if Planner.isDeferred(sticky.step, from) then
+        keep = false
+      elseif Planner.isLowConfidence(sticky.step, from) and not sticky.live then
         keep = false
       elseif sticky.step.optional and not win.step.optional and (win.weight or 50) < 25 then
         keep = false
@@ -1257,7 +1608,9 @@ function Planner.plan(guide, world, progress, reasons)
     rankFrom({ x = current.where.x, y = current.where.y, mapID = current.where.mapID or from.mapID })
     for i = 1, #ranked do
       local e = ranked[i]
-      if e.step.id ~= curId and (e.live or not Planner.isLowConfidence(e.step, from)) then
+      if e.step.id ~= curId
+        and not Planner.isDeferred(e.step, from)
+        and (e.live or not Planner.isLowConfidence(e.step, from)) then
         nextStep = e.step
         break
       end
@@ -1265,7 +1618,9 @@ function Planner.plan(guide, world, progress, reasons)
   else
     for i = 1, #ranked do
       local e = ranked[i]
-      if (not current or e.step.id ~= current.id) and (e.live or not Planner.isLowConfidence(e.step, from)) then
+      if (not current or e.step.id ~= current.id)
+        and not Planner.isDeferred(e.step, from)
+        and (e.live or not Planner.isLowConfidence(e.step, from)) then
         nextStep = e.step
         break
       end
@@ -1290,7 +1645,7 @@ function Planner.plan(guide, world, progress, reasons)
   if focus and byMap[focus] then
     for i = 1, #byMap[focus] do
       local step = byMap[focus][i].step
-      if step.kind == "accept" and (not current or step.id ~= current.id) then
+      if step.kind == "accept" and (not current or step.id ~= current.id) and not Planner.isDeferred(step, from) then
         pickups[#pickups + 1] = step
       end
     end
@@ -1337,6 +1692,48 @@ function Planner.plan(guide, world, progress, reasons)
     return ia < ib
   end)
 
+  local later, seenLater = {}, {}
+  for i = 1, #cands do
+    local step = cands[i].step
+    local q = step.quest
+    if q and ns.Engine.questOn(world, q) and Planner.isDeferred(step, world) and not seenLater[q] then
+      seenLater[q] = true
+      local copy = {}
+      for k, v in pairs(step) do
+        copy[k] = v
+      end
+      copy.readyAt = Planner.readyAtLevel(step, world)
+      copy.levelBand = "red"
+      later[#later + 1] = copy
+    end
+  end
+  table.sort(later, function(a, b)
+    if (a.readyAt or 0) ~= (b.readyAt or 0) then
+      return (a.readyAt or 0) < (b.readyAt or 0)
+    end
+    return (a.title or "") < (b.title or "")
+  end)
+
+  -- Other-zone leftovers that are not over-level stay in Away.
+  local awayFit = {}
+  for i = 1, #away do
+    if not seenLater[away[i].quest] then
+      awayFit[#awayFit + 1] = away[i]
+    end
+  end
+  away = awayFit
+
+  if not current then
+    local advice, recs = Planner.zoneAdviceStep(world, guide, focus)
+    if advice then
+      current = advice
+      whyPick = advice.text
+      currentIndex = 900000
+    end
+  elseif current and current.zoneAdvice then
+    whyPick = current.text
+  end
+
   return {
     current = current,
     next = nextStep,
@@ -1345,6 +1742,7 @@ function Planner.plan(guide, world, progress, reasons)
     focusWhy = whyFocus,
     pickups = pickups,
     away = away,
+    later = later,
     mode = focus and "zone" or "linear",
     whyPick = whyPick,
     whyList = whyList,

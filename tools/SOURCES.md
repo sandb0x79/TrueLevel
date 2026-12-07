@@ -129,4 +129,8 @@ breadcrumbs. `restXP` is unscaled base XP (45+qlevel*70); the planner
 scales and discounts it at runtime. Flag bits: leaves-zone, notable
 reward, big XP, elite follow-up, breadcrumb.
 
+`ns._QD.Lv[npcId] = maxLevel` — sparse creature max levels for kill/loot
+objectives (`DB/MobLevels.lua`, from Questie Forever npcData when present).
+Used at runtime for kill-time / XP/min, not for the Later (level X) cutoff.
+
 Empty lists are the token `n`.
