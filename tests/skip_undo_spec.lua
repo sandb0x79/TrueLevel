@@ -104,6 +104,57 @@ H.describe("0.11.0 B skip acts on the step the window shows", function()
     end)
   end)
 
+  H.it("skipping a generated zone-done or in-flight step records nothing", function()
+    withSettings(function()
+      loadApp()
+      local g = ns.Registry.get("alliance-30-45")
+      local w = bartoloWorld()
+      local cap = ns.App.capture
+      ns.App.capture = function() return w, g end
+      ns.Progress.setGuideId(g.id, true)
+      ns.App:resolve("test")
+      local function p() return ns.Progress.forGuide(g.id) end
+      local function generated()
+        local n = 0
+        for _, rec in ipairs(p().skipOrder) do
+          if rec.id and tostring(rec.id):find("^tl%-") then n = n + 1 end
+        end
+        return n
+      end
+      -- No quest on the target: no-op, no undo record.
+      ns.lastResult = { guideId = g.id, current = { id = "tl-zone-done-1445", zoneDone = true, target = { id = "x", kind = "goto" } } }
+      ns.App:skip()
+      ns.App:skipStep()
+      H.eq(generated(), 0)
+      H.isNil(p().skipped["tl-zone-done-1445"], "nothing hidden")
+      -- In flight: no-op.
+      ns.lastResult = { guideId = g.id, current = { id = "tl-inflight", inFlight = true } }
+      ns.App:skip()
+      H.eq(generated(), 0)
+      H.isNil(p().skipped["tl-inflight"])
+      -- Negative control: a target with a quest is skipped, under the quest id.
+      ns.lastResult = { guideId = g.id, current = { id = "tl-zone-done-1445", zoneDone = true, target = { id = "db-565-b", kind = "goto", quest = 565 } } }
+      ns.App:skip()
+      H.isTrue(p().skippedQuests[565])
+      H.isNil(p().skipped["tl-zone-done-1445"])
+      H.eq(p().skipOrder[#p().skipOrder].quest, 565, "undo record is for the quest")
+      ns.App.capture = cap
+    end)
+  end)
+
+  H.it("unskipEntry drops orphan undo records of any scope", function()
+    local p = ns.Progress.newEmpty()
+    local g = { id = "x", steps = { { id = "a", kind = "goto", quest = 7 } } }
+    ns.Engine.skipStep(p, g.steps[1])
+    H.eq(#p.skipOrder, 1)
+    ns.Engine.unskipEntry(p, g, { key = "q7", quest = 7, title = "t" })
+    H.eq(#p.skipOrder, 0, "step-scope record for quest 7 gone")
+    ns.Engine.skipStep(p, { id = "b", kind = "goto" })
+    ns.Engine.unskipEntry(p, g, { key = "sb", id = "b", title = "b" })
+    H.eq(#p.skipOrder, 0)
+    H.isNil(ns.Engine.unskip(p, g), "nothing left to undo")
+  end)
+
   H.it("the undo stack is bounded at 20", function()
     local p = ns.Progress.newEmpty()
     for i = 1, 25 do

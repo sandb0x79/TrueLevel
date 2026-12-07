@@ -198,9 +198,9 @@ function Display.whereHint(step, world)
   elseif step.locationUnverified and (not w.x or not w.y) then
     parts[#parts + 1] = (ns.L and ns.L["LOCATION_UNVERIFIED"]) or "location unverified"
   elseif world and w.mapID and ns.Travel and ns.Travel.crossing
-    and ns.Travel.crossing(world.mapID, step, world.faction) then
+    and ns.Travel.crossing(world.mapID, step, world.faction, world) then
     -- 0.11.0: never yards between continents; name the crossing instead.
-    parts[#parts + 1] = ns.Travel.crossing(world.mapID, step, world.faction).caption
+    parts[#parts + 1] = ns.Travel.crossing(world.mapID, step, world.faction, world).caption
   elseif world and w.x and world.x and world.y then
     local yards
     if ns.Compat and ns.Compat.worldDistance then

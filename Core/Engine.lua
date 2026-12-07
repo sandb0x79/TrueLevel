@@ -662,6 +662,11 @@ end
 -- (older skips stay skipped and remain in the Skipped list).
 Engine.UNDO_LIMIT = 20
 
+-- Steps the planner builds fresh every resolve; skipping one is a no-op.
+function Engine.isGeneratedId(id)
+  return type(id) == "string" and (id:find("^tl%-zone%-done%-") ~= nil or id == "tl-inflight")
+end
+
 local function pushUndo(progress, rec)
   progress.skipOrder = progress.skipOrder or {}
   local order = progress.skipOrder
@@ -673,7 +678,7 @@ end
 
 -- Skip the whole quest (pickup, objectives, turn-in). Persisted per character.
 function Engine.skip(progress, step, guide)
-  if not step then
+  if not step or Engine.isGeneratedId(step.id) then
     return
   end
   progress.pinnedStepId = nil
@@ -698,7 +703,7 @@ end
 -- Old single-step skip: hide this step only. Turn-ins still require
 -- IsComplete / finished objectives (see stepSatisfied).
 function Engine.skipStep(progress, step)
-  if not step then
+  if not step or Engine.isGeneratedId(step.id) then
     return
   end
   progress.skipped[step.id] = true
@@ -787,7 +792,8 @@ function Engine.unskipEntry(progress, guide, entry)
   local order = progress.skipOrder or {}
   for i = #order, 1, -1 do
     local rec = order[i]
-    if (q and rec.quest == q and rec.scope ~= "step") or (entry.id and rec.id == entry.id) then
+    -- Any scope: a record for this quest or id must not outlive the skip.
+    if (q and (rec.quest == q or (rec.id and questOfId(guide, rec.id) == q))) or (entry.id and rec.id == entry.id) then
       table.remove(order, i)
     end
   end

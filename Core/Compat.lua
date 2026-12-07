@@ -969,6 +969,19 @@ function Compat.onTaxi()
   return v and true or false
 end
 
+-- Run fn(index) after the player clicks a flight node. hooksecurefunc runs
+-- after the secure function and cannot taint it; a client without either
+-- global just gets false.
+function Compat.hookTakeTaxi(fn)
+  if type(hooksecurefunc) ~= "function" or type(TakeTaxiNode) ~= "function" then
+    return false
+  end
+  hooksecurefunc("TakeTaxiNode", function(index)
+    pcall(fn, index)
+  end)
+  return true
+end
+
 -- /tl apicheck: which Mainline C_ functions and classic globals answer on
 -- this client. One line each, "yes" or "no".
 Compat.API_CHECK = {

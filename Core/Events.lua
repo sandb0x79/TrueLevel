@@ -139,6 +139,9 @@ local seenEnteringWorld = false
 
 handlers.PLAYER_LOGIN = function()
   queueResolve("login")
+  if ns.Travel then
+    ns.Compat.hookTakeTaxi(ns.Travel.onTakeTaxi)
+  end
   if ns.Crowd then
     ns.Crowd.start()
   end
@@ -287,7 +290,17 @@ handlers.PLAYER_CONTROL_LOST = function()
   end
   return questEvent("control")()
 end
-handlers.PLAYER_CONTROL_GAINED = questEvent("control")
+-- UnitOnTaxi can still read true at this event; look again after a second
+-- so the window leaves "In flight" once the flight really ended.
+handlers.PLAYER_CONTROL_GAINED = function()
+  ns.Compat.after(1, function()
+    if ns.Travel and not ns.Compat.onTaxi() then
+      ns.Travel.landed()
+    end
+    queueResolve("control")
+  end)
+  return queueResolve("control")
+end
 handlers.TAXIMAP_OPENED = function()
   if ns.Recorder then
     ns.Recorder.onTaxi()

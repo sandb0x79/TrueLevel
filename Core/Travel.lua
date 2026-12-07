@@ -185,13 +185,37 @@ function Travel.fillWorld(world)
   end
   -- 0.11.0: on a taxi the window shows "In flight to X" and no new legs.
   world.onTaxi = ns.Compat and ns.Compat.onTaxi and ns.Compat.onTaxi() or false
-  world.taxiDest = Travel.flightDest
+  -- Only the node the player actually chose (TakeTaxiNode hook); without
+  -- it the window says plain "In flight" rather than a guessed place.
+  world.taxiDest = Travel.takenNode
   return world
 end
 
--- 0.11.0 the node the last fly leg named (session only). Read while
--- UnitOnTaxi is true to say where the flight lands.
+-- 0.11.0 the node the last fly leg advised (session only).
 Travel.flightDest = nil
+-- The node name the player picked on the taxi map, set by the
+-- TakeTaxiNode hook, cleared after landing.
+Travel.takenNode = nil
+
+-- Called by the TakeTaxiNode hook with the slot index clicked.
+function Travel.onTakeTaxi(index)
+  local nodes = ns.Compat and ns.Compat.taxiNodes and ns.Compat.taxiNodes()
+  if type(nodes) ~= "table" then
+    return
+  end
+  for i = 1, #nodes do
+    if nodes[i].slot == index then
+      Travel.takenNode = nodes[i].name
+      return
+    end
+  end
+  Travel.takenNode = nodes[index] and nodes[index].name or nil
+end
+
+-- After landing: forget the chosen node.
+function Travel.landed()
+  Travel.takenNode = nil
+end
 
 function Travel.noteFlight(result)
   local t = result and result.travel
@@ -276,14 +300,16 @@ Travel.CROSSINGS = {
 -- own zone wins over the faction's first listed crossing.
 -- Returns { continent, hint, caption, where }; caption is
 -- "<Continent>: <hint>", the text shown instead of yards.
-function Travel.crossing(fromMap, step, faction)
+function Travel.crossing(fromMap, step, faction, world)
   local toMap = step and step.where and step.where.mapID
   local U = ns.Util
   if not U or not U.crossContinent(fromMap, toMap) then
     return nil
   end
   local fromC, toC = U.continentOf(fromMap), U.continentOf(toMap)
-  local pick, inZone
+  -- In a dock zone, that dock; otherwise the faction-matching dock nearest
+  -- the player (same continent), falling back to the first listed.
+  local pick, inZone, nearest, nearestYards
   for i = 1, #Travel.CROSSINGS do
     local c = Travel.CROSSINGS[i]
     if c.from == fromC and c.to == toC and (not c.faction or not faction or c.faction == faction) then
@@ -291,15 +317,23 @@ function Travel.crossing(fromMap, step, faction)
       if not inZone and c.where.mapID == fromMap then
         inZone = c
       end
+      local here = world and world.x and world.y and Travel.distance(fromMap, world.x, world.y, c.where.mapID, c.where.x, c.where.y)
+      if here and (not nearestYards or here < nearestYards) then
+        nearest, nearestYards = c, here
+      end
     end
   end
-  pick = inZone or pick
+  pick = inZone or nearest or pick
   local name = U.continentName(toMap) or "Other continent"
   local hint = step.travel or (pick and pick.text) or ("Travel to " .. name)
+  local caption = name .. ": " .. hint
+  if pick and pick.where and pick.where.coordsVerified == false then
+    caption = caption .. " (dock location approximate)"
+  end
   return {
     continent = name,
     hint = hint,
-    caption = name .. ": " .. hint,
+    caption = caption,
     where = pick and pick.where or nil,
   }
 end
@@ -572,7 +606,7 @@ function Travel.arrowStep(result, world)
   end
   -- 0.11.0: another continent never shows yards. Aim at the dock on this
   -- side when one is listed, and caption "<Continent>: <hint>".
-  local cross = step and world and Travel.crossing(world.mapID, step, world.faction)
+  local cross = step and world and Travel.crossing(world.mapID, step, world.faction, world)
   if cross then
     local copy = {}
     for k, v in pairs(step) do

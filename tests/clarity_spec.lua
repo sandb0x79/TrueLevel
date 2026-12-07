@@ -146,14 +146,45 @@ H.describe("0.11.0 A2 no yards between continents", function()
     local step = { id = "s", kind = "goto", title = "Badlands",
       where = { mapID = BADLANDS, map = "Badlands", x = 42.2, y = 52.7 } }
     local aim = ns.Travel.arrowStep({ current = step }, w)
-    H.eq(aim.travelCaption, "Eastern Kingdoms: Boat from Theramore to Menethil Harbor")
+    H.eq(aim.travelCaption, "Eastern Kingdoms: Boat from Theramore to Menethil Harbor (dock location approximate)")
     H.eq(aim.where.mapID, DUST, "aims at the Theramore docks")
     -- A guide-provided travel hint wins over the table.
     step.travel = "Portal from Theramore"
-    H.eq(ns.Travel.arrowStep({ current = step }, w).travelCaption, "Eastern Kingdoms: Portal from Theramore")
+    H.eq(ns.Travel.arrowStep({ current = step }, w).travelCaption, "Eastern Kingdoms: Portal from Theramore (dock location approximate)")
     -- Negative control: same continent keeps the plain step.
     local near = { id = "n", kind = "goto", title = "Tanaris", where = { mapID = 1446, x = 51, y = 29 } }
     H.isNil(ns.Travel.arrowStep({ current = near }, w).travelCaption)
+  end)
+end)
+
+H.describe("0.11.0 crossing caption and nearest dock", function()
+  local step = { id = "s", kind = "goto", title = "Badlands",
+    where = { mapID = BADLANDS, map = "Badlands", x = 42.2, y = 52.7 } }
+
+  H.it("an unverified dock says so; a verified one does not", function()
+    local w = ns.Snapshot.fromTest({ level = 34, faction = "Alliance", mapID = DUST, x = 67.7, y = 47.3 })
+    local c = ns.Travel.crossing(DUST, step, "Alliance", w)
+    H.isTrue(c.caption:find("(dock location approximate)", 1, true) ~= nil, c.caption)
+    local row
+    for i = 1, #ns.Travel.CROSSINGS do
+      if ns.Travel.CROSSINGS[i].where.mapID == DUST then
+        row = ns.Travel.CROSSINGS[i].where
+      end
+    end
+    row.coordsVerified = true
+    local ok, c2 = pcall(ns.Travel.crossing, DUST, step, "Alliance", w)
+    row.coordsVerified = false
+    H.isTrue(ok)
+    H.isNil(c2.caption:find("approximate", 1, true), c2.caption)
+  end)
+
+  H.it("outside a dock zone the nearest faction dock wins, not the first listed", function()
+    -- From Teldrassil the nearest dock (test map bounds) is Ratchet; Theramore is listed first.
+    local w = ns.Snapshot.fromTest({ level = 34, faction = "Alliance", mapID = 1438, x = 50, y = 50 })
+    local c = ns.Travel.crossing(1438, step, "Alliance", w)
+    H.eq(c.where.mapID, 1413, "Ratchet docks, nearest by the test map bounds")
+    -- Negative control: no position, first listed.
+    H.eq(ns.Travel.crossing(1438, step, "Alliance").where.mapID, DUST)
   end)
 end)
 

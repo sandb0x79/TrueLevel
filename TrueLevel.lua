@@ -202,13 +202,33 @@ function App:afterSkip()
   end
 end
 
+-- Generated steps (zone done, in flight) are never skipped themselves: a
+-- skip would hide an id that is rebuilt every resolve and clutter undo.
+-- Zone-done skips its target quest when it has one; In flight does nothing.
+local function skippable(step)
+  if not step then
+    return nil
+  end
+  if step.inFlight then
+    return nil
+  end
+  if step.zoneDone then
+    local t = step.target
+    if t and t.quest and not t.zoneDone and not t.inFlight then
+      return t
+    end
+    return nil
+  end
+  return step
+end
+
 function App:skip()
   local world, guide = self:capture()
   if not guide then
     return
   end
   local progress = ns.Progress.forGuide(guide.id)
-  local step = self:shownStep(guide, world, progress)
+  local step = skippable(self:shownStep(guide, world, progress))
   if step then
     ns.Engine.skip(progress, step, guide)
     ns.Progress.saveGuide(guide.id, progress)
@@ -223,7 +243,7 @@ function App:skipStep()
     return
   end
   local progress = ns.Progress.forGuide(guide.id)
-  local step = self:shownStep(guide, world, progress)
+  local step = skippable(self:shownStep(guide, world, progress))
   if step then
     ns.Engine.skipStep(progress, step)
     ns.Progress.saveGuide(guide.id, progress)

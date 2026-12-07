@@ -94,6 +94,48 @@ H.describe("0.11.0 A4 In flight", function()
     end)
   end)
 
+  H.it("In flight names only the node the player took; none taken is plain In flight", function()
+    withSettings(function()
+      local g = { id = "t-fly", title = "t", faction = "Alliance", minLevel = 1, maxLevel = 60, steps = { gadget } }
+      local prevNodes = ns.Compat.taxiNodes
+      ns.Compat.taxiNodes = function()
+        return { { name = "Theramore", known = true, slot = 1 }, { name = "Gadgetzan", known = true, slot = 2 } }
+      end
+      ns.Travel.flightDest = "Gadgetzan" -- advised, but not taken
+      ns.Travel.takenNode = nil
+      local w = theramore({ theramore = true, gadgetzan = true })
+      w.onTaxi = true
+      w.taxiDest = ns.Travel.takenNode
+      H.eq(ns.Engine.resolve(g, w, ns.Progress.newEmpty()).current.title, "In flight")
+      ns.Travel.onTakeTaxi(2)
+      H.eq(ns.Travel.takenNode, "Gadgetzan")
+      ns.Travel.landed()
+      H.isNil(ns.Travel.takenNode)
+      ns.Compat.taxiNodes = prevNodes
+      ns.Travel.flightDest = nil
+    end)
+  end)
+
+  H.it("PLAYER_CONTROL_GAINED looks again after a second and clears the taken node", function()
+    local prevAfter, prevU = ns.Compat.after, _G.UnitOnTaxi
+    local queued
+    ns.Compat.after = function(s, fn) if s == 1 then queued = { s = s, fn = fn } end end
+    _G.UnitOnTaxi = function() return false end
+    ns.Travel.takenNode = "Gadgetzan"
+    ns.Events.handlers.PLAYER_CONTROL_GAINED()
+    H.notNil(queued, "a delayed re-resolve is scheduled")
+    H.eq(queued.s, 1)
+    queued.fn()
+    H.isNil(ns.Travel.takenNode, "landed clears it")
+    -- Negative control: still on a taxi keeps it.
+    ns.Travel.takenNode = "Gadgetzan"
+    _G.UnitOnTaxi = function() return true end
+    queued.fn()
+    H.eq(ns.Travel.takenNode, "Gadgetzan")
+    ns.Travel.takenNode = nil
+    ns.Compat.after, _G.UnitOnTaxi = prevAfter, prevU
+  end)
+
   H.it("Compat.onTaxi reads UnitOnTaxi and treats a secret as not flying", function()
     local prevU, prevS = _G.UnitOnTaxi, _G.issecretvalue
     _G.UnitOnTaxi = function() return true end

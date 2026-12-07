@@ -2322,7 +2322,7 @@ local function zoneLabel(mapID, world)
 end
 
 local function legText(world, target, byMap)
-  local cross = ns.Travel and ns.Travel.crossing and ns.Travel.crossing(world.mapID, target, world.faction)
+  local cross = ns.Travel and ns.Travel.crossing and ns.Travel.crossing(world.mapID, target, world.faction, world)
   if cross then
     return cross.hint
   end
