@@ -264,6 +264,8 @@ local GUARDED = {
   -- 0.15.0 target button and quest-mob marking
   "SetRaidTarget", "GetRaidTargetIndex", "IsInGroup", "UnitIsGroupLeader", "UnitIsGroupAssistant",
   "UnitIsDead", "CreateMacro", "EditMacro", "GetMacroIndexByName", "GetNumMacros",
+  -- 0.16.0 party sync
+  "IsInRaid", "GetNormalizedRealmName", "SendAddonMessage", "RegisterAddonMessagePrefix",
 }
 
 local function stripComments(src)

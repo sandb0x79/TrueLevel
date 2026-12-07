@@ -35,6 +35,7 @@ local function printHelp()
   ns.print("  /tl crowd        crowd signals for the current kill / loot area")
   ns.print("  /tl target       quest mobs for this step; /tl target macro writes the TLTarget macro")
   ns.print("  /tl avail        nearby pickups offered vs excluded, with reasons")
+  ns.print("  /tl party        party sync: members, versions, last seen, send status")
   ns.print("  /tl recorder     recorder status (on/off to toggle)")
   ns.print("  /tl export       copyable recorder string (nothing is sent anywhere)")
 end
@@ -271,6 +272,11 @@ SlashCmdList["TRUELEVEL"] = function(msg)
       return
     end
     local lines = ns.Targeting.report(list)
+    for i = 1, #lines do
+      ns.print(lines[i])
+    end
+  elseif cmd == "party" then
+    local lines = ns.Party.report()
     for i = 1, #lines do
       ns.print(lines[i])
     end

@@ -75,6 +75,9 @@ function Progress.defaultsAccount()
       markTargets = true,
       markIcon = 8,
       markMouseover = false,
+      -- 0.16.0 party sync (Core/Party.lua)
+      partySync = true,
+      partyRouting = true,
     },
     -- 0.10.1: lowest UnitLevel seen per objective npc id (bounded).
     mobLevels = {},

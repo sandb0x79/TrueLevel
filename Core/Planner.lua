@@ -1601,7 +1601,25 @@ function Planner.score(step, world, focusMapID, index, ctx)
   end
   s = s - yards * distW
   s = s - (index or 0) * 0.05
-  return s
+  return s + Planner.partyBonus(step, world, mapID)
+end
+
+-- 0.16.0 party-aware routing (Core/Party.lua): a small score bonus for a
+-- step of a quest in your log and a synced member's log while that member
+-- is in the step's zone. Score only: nearbyWeight, which compareRanked
+-- sorts by first, is untouched, so the bonus reorders within a band and
+-- never pulls you to another zone (Planner.score already returns early off
+-- the focus zone). No turn-in is held for the party.
+function Planner.partyBonus(step, world, mapID)
+  local P = ns.Party
+  if not P or not step or not step.quest or not questWorkKind(step.kind) or not P.routingOn() then
+    return 0
+  end
+  local list = P.members(P.now())
+  if #list == 0 then
+    return 0
+  end
+  return P.routeBonus(step.quest, Planner.zoneMapID(mapID), world, list, Planner.zoneMapID)
 end
 
 local function describePick(current, meta, ranked, world)

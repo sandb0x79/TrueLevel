@@ -347,9 +347,19 @@ function UI:create()
   trainLine:SetTextColor(0.70, 0.62, 0.95)
   self.trainLine = trainLine
 
+  -- 0.16.0 Party block (Core/Party.lua): member steps, shared quests,
+  -- "They need". Empty, so zero height, when solo or Party sync is off.
+  local partyLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  partyLine:SetPoint("TOPLEFT", trainLine, "BOTTOMLEFT", 0, -2)
+  partyLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+  partyLine:SetJustifyH("LEFT")
+  partyLine:SetWordWrap(true)
+  partyLine:SetTextColor(0.55, 0.80, 0.95)
+  self.partyLine = partyLine
+
   -- 0.11.0 "Skipped (N)": click lists the skips; pick one to unskip it.
   local skippedLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  skippedLine:SetPoint("TOPLEFT", trainLine, "BOTTOMLEFT", 0, -2)
+  skippedLine:SetPoint("TOPLEFT", partyLine, "BOTTOMLEFT", 0, -2)
   skippedLine:SetJustifyH("LEFT")
   skippedLine:SetWordWrap(false)
   skippedLine:SetTextColor(0.60, 0.60, 0.60)
@@ -550,6 +560,9 @@ function UI:reflow()
   end
   if self.trainLine then
     self.trainLine:SetWidth(wrap)
+  end
+  if self.partyLine then
+    self.partyLine:SetWidth(wrap)
   end
   self:fitHeight()
 end
@@ -847,6 +860,7 @@ function UI:fitHeight()
   h = h + stringHeight(self.laterLine) + 2
   h = h + stringHeight(self.awayLine) + 2
   h = h + stringHeight(self.trainLine) + 2
+  h = h + stringHeight(self.partyLine) + 2
   h = h + stringHeight(self.skippedLine) + 2
   h = h + stringHeight(self.timerLine) + 6
   h = h + 24 + 10
@@ -875,6 +889,9 @@ function UI:clearTravelLines()
   end
   if self.trainLine then
     self.trainLine:SetText("")
+  end
+  if self.partyLine then
+    self.partyLine:SetText("")
   end
 end
 
@@ -1009,6 +1026,9 @@ function UI:render(guide, result, world)
   end
   if self.trainLine then
     self.trainLine:SetText(ns.Display.reminderLines(result) or "")
+  end
+  if self.partyLine then
+    self.partyLine:SetText(ns.Display.partyBlock(result) or "")
   end
   if self.skippedLine then
     local progress = ns.Progress.forGuide(guide.id)

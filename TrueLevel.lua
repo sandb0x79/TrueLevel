@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.15.1"
+ns.version = "0.16.0"
 ns.debug = false
 
 local function printMsg(msg)
@@ -134,6 +134,10 @@ function App:resolve(reason)
   -- button and quest-mob marking all read result.targets.
   if ns.Targeting then
     result.targets = ns.Targeting.list(result, world)
+  end
+  -- 0.16.0: the Party block (empty when solo or Party sync is off).
+  if ns.Party then
+    result.party = ns.Party.windowLines(world)
   end
   ns.lastResult = result
   if ns.Travel and ns.Travel.noteFlight and not world.onTaxi then

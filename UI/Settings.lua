@@ -106,7 +106,7 @@ function Settings.set(key, value)
   end
   db.settings[key] = value
   apply(key, value)
-  if (key == "efficiencyMode" or key == "overLevel" or key == "overMobLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" or key == "trainerReminders" or key == "crowdAutoSwitch" or key == "autoSkipGrey" or key == "includeClassQuests" or VENDOR_PLAN_KEYS[key]) and ns.App then
+  if (key == "efficiencyMode" or key == "overLevel" or key == "overMobLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" or key == "trainerReminders" or key == "crowdAutoSwitch" or key == "autoSkipGrey" or key == "includeClassQuests" or key == "partySync" or key == "partyRouting" or VENDOR_PLAN_KEYS[key]) and ns.App then
     ns.App:resolve("settings")
   end
 end
@@ -313,6 +313,10 @@ function SettingsUI:create()
   widgets[#widgets + 1] = cycle(panel, "Mark icon", "markIcon", -1330, MARK_ICONS, ns.Targeting.iconName)
   widgets[#widgets + 1] = checkbox(panel, "Mark on mouseover (default: only on target)", "markMouseover", -1360)
 
+  -- 0.16.0 party sync (Core/Party.lua)
+  widgets[#widgets + 1] = checkbox(panel, "Party sync (share step and quest progress with TrueLevel party members)", "partySync", -1386)
+  widgets[#widgets + 1] = checkbox(panel, "Party-aware routing (prefer quests shared with a member in your zone)", "partyRouting", -1412)
+
   widgets[#widgets + 1] = cycle(panel, "Efficiency", "efficiencyMode", -440, EFFICIENCY_MODES, ns.Display.efficiencyModeLabel)
   widgets[#widgets + 1] = slider(panel, "Max quest level above you", "overLevel", -468, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)
   widgets[#widgets + 1] = slider(panel, "Max mob level above you", "overMobLevel", -518, 0, 10, 1, "%.0f", ns.Display.clampOverMobLevel)
@@ -343,7 +347,7 @@ function SettingsUI:create()
 
   -- Other addons: built on first show, because addons that load after
   -- TrueLevel are not known when this panel is created.
-  local otherY = -1400
+  local otherY = -1452
   local function buildOther()
     if panel._otherBuilt or not ns.Coexist then
       return

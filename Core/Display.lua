@@ -103,6 +103,15 @@ function Display.classLine(result)
   return table.concat(c.lines, "\n")
 end
 
+-- 0.16.0 Party block (Core/Party.lua windowLines): nil when solo or off.
+function Display.partyBlock(result)
+  local p = result and result.party
+  if type(p) ~= "table" or #p == 0 then
+    return nil
+  end
+  return "Party\n" .. table.concat(p, "\n")
+end
+
 -- Train and set-hearth lines share the reminder slot.
 -- 0.10.0: "Crowded here: try X (N yd)" from Planner.crowdCheck.
 function Display.crowdLine(result)

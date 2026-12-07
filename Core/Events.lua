@@ -185,6 +185,14 @@ handlers.PLAYER_LOGIN = function()
   if ns.Crowd then
     ns.Crowd.start()
   end
+  -- 0.16.0 party sync: register the prefix, start the 1 s send ticker.
+  if ns.Party then
+    ns.Party.onChange = function()
+      queueResolve("party")
+    end
+    ns.Party.start()
+    ns.Party.onRoster()
+  end
   Events.timerPoll()
   if not Events.timerTicker then
     Events.timerTicker = ns.Compat.newTicker(Events.TIMER_SECONDS, function()
@@ -455,6 +463,19 @@ handlers.UPDATE_MOUSEOVER_UNIT = function()
     return
   end
   return queueResolve("mouseover")
+end
+
+-- 0.16.0 party sync. Core/Party.lua parses strictly and drops anything not
+-- from a party member; a store change re-plans through Party.onChange.
+handlers.CHAT_MSG_ADDON = function(prefix, text, channel, sender)
+  if ns.Party then
+    ns.Party.onAddonMessage(prefix, text, channel, sender)
+  end
+end
+handlers.GROUP_ROSTER_UPDATE = function()
+  if ns.Party then
+    ns.Party.onRoster()
+  end
 end
 
 handlers.UNIT_SPELLCAST_SUCCEEDED = function(unit, _, spellID)

@@ -332,6 +332,119 @@ function Compat.groupRole()
   return "member"
 end
 
+-- 0.16.0 party sync (Core/Party.lua). Unverified on Forever; every call
+-- is pcall-guarded and listed in /tl apicheck.
+
+-- "solo", "party" or "raid"; nil when unknown. Party sync runs only in
+-- "party".
+function Compat.groupKind()
+  local inGroup = unitFlag(IsInGroup)
+  if inGroup == nil then
+    return nil
+  end
+  if not inGroup then
+    return "solo"
+  end
+  if unitFlag(IsInRaid) then
+    return "raid"
+  end
+  return "party"
+end
+
+-- Name and realm of a unit as plain strings. The realm is "" when the
+-- client leaves it blank (same realm, or a blanked realm API); a secret
+-- name reads as nil.
+function Compat.unitNameRealm(unit)
+  if not unit or type(UnitName) ~= "function" then
+    return nil, nil
+  end
+  local ok, name, realm = pcall(UnitName, unit)
+  if not ok then
+    return nil, nil
+  end
+  name = Compat.safeString(name)
+  if not name or name == "" then
+    return nil, nil
+  end
+  return name, Compat.safeString(realm) or ""
+end
+
+-- The player's realm without spaces, or nil when blank or unreadable.
+function Compat.playerRealm()
+  if type(GetNormalizedRealmName) ~= "function" then
+    return nil
+  end
+  local ok, v = pcall(GetNormalizedRealmName)
+  v = ok and Compat.safeString(v) or nil
+  if not v or v == "" then
+    return nil
+  end
+  return v
+end
+
+-- party1..party4 that exist, each { unit, name, realm, guid }. A member
+-- whose name is secret or unreadable is left out, so its messages drop.
+function Compat.partyRoster()
+  local out = {}
+  for i = 1, 4 do
+    local unit = "party" .. i
+    if unitFlag(UnitExists, unit) then
+      local name, realm = Compat.unitNameRealm(unit)
+      if name then
+        out[#out + 1] = { unit = unit, name = name, realm = realm or "", guid = Compat.unitGUID(unit) }
+      end
+    end
+  end
+  return out
+end
+
+-- True when the prefix is registered (or already was), false when the
+-- client refused it, nil when there is no API.
+function Compat.registerAddonPrefix(prefix)
+  local fn = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix
+  if type(fn) ~= "function" then
+    fn = RegisterAddonMessagePrefix
+  end
+  if type(fn) ~= "function" then
+    return nil
+  end
+  local ok, v = pcall(fn, prefix)
+  if not ok then
+    return false
+  end
+  if Compat.isSecret(v) then
+    return nil
+  end
+  local R = type(Enum) == "table" and Enum.RegisterAddonMessagePrefixResult or nil
+  if type(v) == "number" and R then
+    return v == R.Success or v == R.DuplicatePrefix
+  end
+  return v ~= false
+end
+
+-- Sends one addon message. Returns callOk (false when the call raised or
+-- there is no API), the raw result (true, false, an
+-- Enum.SendAddonMessageResult number, or nil for none or secret) and the
+-- result enum table when the client has one.
+function Compat.sendAddonMessage(prefix, text, channel)
+  local fn = C_ChatInfo and C_ChatInfo.SendAddonMessage
+  if type(fn) ~= "function" then
+    fn = SendAddonMessage
+  end
+  if type(fn) ~= "function" then
+    return false, nil, nil
+  end
+  local ok, v = pcall(fn, prefix, text, channel)
+  if not ok then
+    return false, nil, nil
+  end
+  if Compat.isSecret(v) then
+    v = nil
+  end
+  local E = type(Enum) == "table" and Enum.SendAddonMessageResult or nil
+  return true, v, type(E) == "table" and E or nil
+end
+
 -- SetRaidTarget is believed unprotected; pcall keeps a blocked call (in
 -- combat or otherwise) from raising. True when the call returned.
 function Compat.setRaidTarget(unit, icon)
@@ -1568,6 +1681,15 @@ Compat.API_CHECK = {
   { "GetNumMacros", function() return GetNumMacros end },
   { "MAX_CHARACTER_MACROS", function() return MAX_CHARACTER_MACROS end },
   { "MAX_ACCOUNT_MACROS", function() return MAX_ACCOUNT_MACROS end },
+  -- 0.16.0 party sync (Core/Party.lua)
+  { "C_ChatInfo.RegisterAddonMessagePrefix", function() return C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix end },
+  { "C_ChatInfo.SendAddonMessage", function() return C_ChatInfo and C_ChatInfo.SendAddonMessage end },
+  { "Enum.SendAddonMessageResult", function() return type(Enum) == "table" and Enum.SendAddonMessageResult end },
+  { "Enum.RegisterAddonMessagePrefixResult", function() return type(Enum) == "table" and Enum.RegisterAddonMessagePrefixResult end },
+  { "RegisterAddonMessagePrefix", function() return RegisterAddonMessagePrefix end },
+  { "SendAddonMessage", function() return SendAddonMessage end },
+  { "IsInRaid", function() return IsInRaid end },
+  { "GetNormalizedRealmName", function() return GetNormalizedRealmName end },
 }
 
 function Compat.apiReport()
