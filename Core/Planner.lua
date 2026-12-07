@@ -2146,6 +2146,73 @@ function Planner.travelAdvice(world, step, byMap)
   }, step)
 end
 
+-- 0.10.0 crowd-aware alternates (verdict from Core/Crowd.lua).
+-- An alternate is on-level quest work (green / yellow band, never grey, red,
+-- deferred, held, crafted-hold or unverified) outside the crowded step's
+-- circles, in the planner's own ranked order; else the recommended hub of a
+-- zone on the same continent. No alternate means no hint.
+function Planner.crowdAlternate(current, ranked, from, world, guide, focus)
+  local C = ns.Crowd
+  local clusters = C.clustersFor(current, from)
+  for i = 1, #ranked do
+    local e = ranked[i]
+    local st = e.step
+    local w = st.where
+    if st.id ~= current.id and st.quest ~= current.quest and questWorkKind(st.kind)
+      and not e.held
+      and not Planner.isDeferred(st, from)
+      and not Planner.isGrey(st, from)
+      and not Planner.isCraftedHold(st, from)
+      and (e.live or not Planner.isLowConfidence(st, from))
+      and not C.inDemotedArea(st) then
+      local band = Planner.levelBand(st, from)
+      local outside = w and w.x and w.y and not (type(clusters) == "table" and #clusters > 0
+        and ns.Areas.inArea(clusters, w.x, w.y, w.mapID or from.mapID))
+      if (band == "green" or band == "yellow") and outside then
+        return st, e.yards or Planner.stepYards(st, from)
+      end
+    end
+  end
+  local advice = Planner.zoneAdviceStep(world, guide, focus)
+  local here = from and from.mapID
+  if advice and here and advice.where and kalimdor(here) == kalimdor(advice.where.mapID) then
+    return advice, Planner.stepYards(advice, from)
+  end
+  return nil
+end
+
+function Planner.crowdCheck(current, ranked, from, world, guide, focus)
+  local C = ns.Crowd
+  if not C or not current then
+    return nil
+  end
+  local v = C.assess(current, from)
+  if not v.crowded then
+    return nil
+  end
+  local alt, yards = Planner.crowdAlternate(current, ranked, from, world, guide, focus)
+  if not alt then
+    return nil
+  end
+  local altTitle = alt.zoneAdvice and (tostring(alt.where.map) .. " (" .. tostring(alt.where.npc) .. ")")
+    or ns.Util.stepTitle(alt)
+  local dist = (yards and yards < 4000) and (" (" .. math.floor(yards + 0.5) .. " yd)") or ""
+  local out = {
+    signals = v,
+    alternate = alt,
+    yards = yards,
+    crowdedId = current.id,
+    crowdedTitle = ns.Util.stepTitle(current),
+    text = "Crowded here: try " .. altTitle .. dist,
+  }
+  out.why = "Crowded: " .. C.detail(v) .. "; alternate " .. altTitle .. dist
+  if C.autoSwitch() then
+    C.demote(current, from)
+    out.switched = true
+  end
+  return out
+end
+
 function Planner.plan(guide, world, progress, reasons)
   progress = progress or ns.Progress.newEmpty()
   local cands = Planner.candidates(guide, world, progress, reasons)
@@ -2216,7 +2283,13 @@ function Planner.plan(guide, world, progress, reasons)
     return false
   end
 
-  local function firstUsable()
+  -- 0.10.0: a step demoted by crowd auto-switch (Core/Crowd.lua) is
+  -- skipped on the first pass only, so it still wins when nothing else is.
+  local function crowdDemoted(st)
+    return ns.Crowd and ns.Crowd.inDemotedArea(st) or false
+  end
+
+  local function firstUsable(skipDemoted)
     local ideal = hasIdeal()
     local heldStay
     for i = 1, #ranked do
@@ -2224,6 +2297,8 @@ function Planner.plan(guide, world, progress, reasons)
       local st = e.step
       if Planner.isDeferred(st, from) then
         -- keep in-log, never current
+      elseif skipDemoted and crowdDemoted(st) then
+        -- crowded: try other work for a while
       elseif Planner.isCraftedHold(st, from) then
         -- crafted/AH: never the main step until the item is in bags
       elseif Planner.isLowConfidence(st, from) and not e.live then
@@ -2268,6 +2343,8 @@ function Planner.plan(guide, world, progress, reasons)
         keep = false
       elseif Planner.isLowConfidence(sticky.step, from) and not sticky.live then
         keep = false
+      elseif crowdDemoted(sticky.step) then
+        keep = false
       elseif sticky.step.optional and not win.step.optional and (win.weight or 50) < 25 then
         keep = false
       elseif (win.weight or 50) + 0.4 < (sticky.weight or 50) then
@@ -2297,7 +2374,11 @@ function Planner.plan(guide, world, progress, reasons)
   end
 
   local function takeCurrent()
-    local meta = firstUsable()
+    local meta = firstUsable(true)
+    if not meta or meta.held then
+      -- Demotion never promotes a held delivery or empties the zone.
+      meta = firstUsable(false) or meta
+    end
     if meta and meta.held then
       meta.held = false
     end
@@ -2327,6 +2408,19 @@ function Planner.plan(guide, world, progress, reasons)
     currentMeta = { step = escort, index = 0, escort = true }
     headingWhere = nil
   end
+  -- 0.10.0 crowd check: names an alternate and, with auto-switch on,
+  -- demotes the crowded step and re-picks. Runs on the player-ranked list.
+  local crowd
+  if not escort and current then
+    crowd = Planner.crowdCheck(current, ranked, from, world, guide, focus)
+    if crowd and crowd.switched then
+      currentMeta = takeCurrent()
+      current = currentMeta and currentMeta.step or nil
+      crowd.text = "Crowded at " .. crowd.crowdedTitle .. ": switched to "
+        .. (current and ns.Util.stepTitle(current) or "other work") .. " for "
+        .. math.floor(ns.Crowd.DEMOTE_SECONDS / 60) .. " min"
+    end
+  end
   local whyList = Planner.buildWhyList(ranked, from, Planner.WHY_LIMIT)
   local currentIndex = currentMeta and currentMeta.index or nil
   local whyPick = escort and "Escort in progress: stay with the NPC"
@@ -2345,6 +2439,13 @@ function Planner.plan(guide, world, progress, reasons)
       whyPick = whyPick .. "  ·  " .. heldBit
     else
       whyPick = heldBit
+    end
+  end
+  if crowd and crowd.why then
+    if whyPick and whyPick ~= "" then
+      whyPick = whyPick .. "  ·  " .. crowd.why
+    else
+      whyPick = crowd.why
     end
   end
   local nextStep
@@ -2531,6 +2632,7 @@ function Planner.plan(guide, world, progress, reasons)
   end
 
   return {
+    crowd = crowd,
     travel = travel,
     train = train,
     bindHint = bindHint,

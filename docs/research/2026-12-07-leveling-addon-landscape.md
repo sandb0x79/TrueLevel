@@ -38,3 +38,11 @@ Source: deep-research agent, 2026-12-07. Sentiment is second-hand (Reddit was un
 Skip (duplicates Questie): objective tracker, quests-by-zone browser, DB search, party progress tooltips, journey log.
 
 Copying Polestar or Questie code/data binds TrueLevel to GPL-3.0 (already GPL-3.0). WoW-Pro guides are non-commercial only.
+
+## Verified in game (2026-12-07)
+
+`/tl apicheck` on WoW: Forever, run by Gregg.
+
+- Present: C_Spell.GetSpellCooldown, C_Spell.GetSpellInfo, C_Item.GetItemInfo, C_TaxiMap.GetAllTaxiNodes, Enum.FlightPathState, GetTaxiMapID, NumTaxiNodes, TaxiNodeName, TaxiNodeGetType, UnitName, UnitGUID, GetBindLocation, C_Container.GetItemCooldown, C_AddOns.IsAddOnLoaded, GetNumTrainerServices, GetTrainerServiceInfo, GetTrainerServiceLevelReq, GetTrainerServiceCost, IsTradeskillTrainer, issecretvalue.
+- Missing: GetSpellCooldown, GetSpellInfo, GetItemInfo, GetItemCooldown, IsAddOnLoaded, C_Trainer.GetTrainerServiceInfo.
+- Not yet verified (added to `/tl apicheck` in 0.10.0 for crowd detection): C_NamePlate.GetNamePlates, UnitExists, UnitIsPlayer, UnitIsUnit, UnitIsTapDenied. Crowd detection reads them through Core/Compat.lua and treats a missing API or a secret value as no signal.

@@ -28,6 +28,7 @@ local function printHelp()
   ns.print("  /tl apicheck     which Mainline and classic APIs exist on this client")
   ns.print("  /tl addons       other loaded addons that overlap TrueLevel (off <feature>, on <feature>, mute)")
   ns.print("  /tl why          print the top 5 planner candidates (distance, score, flags)")
+  ns.print("  /tl crowd        crowd signals for the current kill / loot area")
   ns.print("  /tl avail        nearby pickups offered vs excluded, with reasons")
   ns.print("  /tl recorder     recorder status (on/off to toggle)")
   ns.print("  /tl export       copyable recorder string (nothing is sent anywhere)")
@@ -193,6 +194,12 @@ SlashCmdList["TRUELEVEL"] = function(msg)
       return
     end
     local lines = ns.Coexist.report()
+    for i = 1, #lines do
+      ns.print(lines[i])
+    end
+  elseif cmd == "crowd" then
+    local result = ns.App and ns.App:resolve("crowd") or ns.lastResult
+    local lines = ns.Crowd.report(result, ns.Events and ns.Events.liveWorld and ns.Events.liveWorld() or ns.lastWorld)
     for i = 1, #lines do
       ns.print(lines[i])
     end

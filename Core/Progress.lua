@@ -52,6 +52,8 @@ function Progress.defaultsAccount()
       -- 0.9.0
       trainerReminders = true,
       coexistMuted = false,
+      -- 0.10.0
+      crowdAutoSwitch = false,
     },
   }
 end

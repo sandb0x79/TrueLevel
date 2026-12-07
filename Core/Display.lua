@@ -51,8 +51,18 @@ function Display.bindLine(result)
 end
 
 -- Train and set-hearth lines share the reminder slot.
+-- 0.10.0: "Crowded here: try X (N yd)" from Planner.crowdCheck.
+function Display.crowdLine(result)
+  local c = result and result.crowd
+  return c and c.text or nil
+end
+
 function Display.reminderLines(result)
   local bits = {}
+  local c = Display.crowdLine(result)
+  if c then
+    bits[#bits + 1] = c
+  end
   local t = Display.trainLine(result)
   if t then
     bits[#bits + 1] = t

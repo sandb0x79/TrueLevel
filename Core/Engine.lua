@@ -596,6 +596,7 @@ function Engine.resolve(guide, world, progress)
     focusMapID = planned and planned.focusMapID or nil,
     planMode = planned and planned.mode or "linear",
     whyPick = planned and planned.whyPick or nil,
+    crowd = planned and planned.crowd or nil,
     travel = planned and planned.travel or nil,
     train = planned and planned.train or nil,
     bindHint = planned and planned.bindHint or nil,

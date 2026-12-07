@@ -193,6 +193,91 @@ function Compat.unitNpcId(unit)
   return nil
 end
 
+-- 0.10.0 crowd signals. Each unit read is tri-state: true, false, or nil
+-- for "unknown" (no API, or a Midnight secret value). Callers count only
+-- a plain true, so a secret never reads as a crowd.
+local function unitFlag(fn, ...)
+  if type(fn) ~= "function" then
+    return nil
+  end
+  local ok, v = pcall(fn, ...)
+  if not ok or Compat.isSecret(v) then
+    return nil
+  end
+  return v and true or false
+end
+
+function Compat.unitExists(unit)
+  return unitFlag(UnitExists, unit)
+end
+
+function Compat.unitIsPlayer(unit)
+  return unitFlag(UnitIsPlayer, unit)
+end
+
+function Compat.unitIsUnit(a, b)
+  return unitFlag(UnitIsUnit, a, b)
+end
+
+-- True when someone outside your group already tapped this unit.
+function Compat.unitIsTapDenied(unit)
+  return unitFlag(UnitIsTapDenied, unit)
+end
+
+Compat.MAX_NAMEPLATES = 40
+
+-- Unit tokens of the visible nameplates. C_NamePlate.GetNamePlates first
+-- (each plate carries namePlateUnitToken), then the nameplate1..40 tokens.
+-- A secret token is dropped.
+function Compat.nameplateUnits()
+  local out = {}
+  if C_NamePlate and C_NamePlate.GetNamePlates then
+    local ok, plates = pcall(C_NamePlate.GetNamePlates)
+    if ok and type(plates) == "table" then
+      for i = 1, math.min(#plates, Compat.MAX_NAMEPLATES) do
+        local p = plates[i]
+        local token = type(p) == "table" and (p.namePlateUnitToken
+          or (type(p.UnitFrame) == "table" and p.UnitFrame.unit)) or nil
+        token = Compat.safeString(token)
+        if token then
+          out[#out + 1] = token
+        end
+      end
+      return out
+    end
+  end
+  if type(UnitExists) ~= "function" then
+    return out
+  end
+  for i = 1, Compat.MAX_NAMEPLATES do
+    local token = "nameplate" .. i
+    if Compat.unitExists(token) == true then
+      out[#out + 1] = token
+    end
+  end
+  return out
+end
+
+-- Seconds on the client clock, or nil when the client has no clock.
+function Compat.time()
+  if GetTime then
+    local t = GetTime()
+    if type(t) == "number" and not Compat.isSecret(t) then
+      return t
+    end
+  end
+  return nil
+end
+
+-- A repeating timer (C_Timer.NewTicker). Returns the handle, or nil when
+-- the client has no ticker; never an OnUpdate.
+function Compat.newTicker(seconds, fn)
+  if C_Timer and C_Timer.NewTicker then
+    return C_Timer.NewTicker(seconds, fn)
+  end
+  return nil
+end
+
 -- Quest ID of the gossip / greeting / detail frame, when the client exposes it.
 function Compat.dialogQuestID()
   if GetQuestID then
@@ -870,6 +955,11 @@ Compat.API_CHECK = {
   { "GetTrainerServiceCost", function() return GetTrainerServiceCost end },
   { "IsTradeskillTrainer", function() return IsTradeskillTrainer end },
   { "IsAddOnLoaded", function() return IsAddOnLoaded end },
+  { "C_NamePlate.GetNamePlates", function() return C_NamePlate and C_NamePlate.GetNamePlates end },
+  { "UnitExists", function() return UnitExists end },
+  { "UnitIsPlayer", function() return UnitIsPlayer end },
+  { "UnitIsUnit", function() return UnitIsUnit end },
+  { "UnitIsTapDenied", function() return UnitIsTapDenied end },
   { "issecretvalue", function() return issecretvalue end },
 }
 

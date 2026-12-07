@@ -57,7 +57,7 @@ function Events.unitChanged(unit)
   -- NPC IDs at all) falls back to the unit name, so the name-matched
   -- pickups still react there; players are excluded even then.
   if id == nil and C and C.hasUnitGUID and not C.hasUnitGUID() then
-    local isPlayer = UnitIsPlayer and UnitIsPlayer(unit)
+    local isPlayer = C.unitIsPlayer and C.unitIsPlayer(unit)
     local name = not isPlayer and C.unitName and C.safeString(C.unitName(unit)) or nil
     key = name and ("name:" .. name) or false
   end
@@ -122,6 +122,9 @@ local function liveWorld()
   return w
 end
 
+-- Core/Crowd.lua samples from this view every 2 s.
+Events.liveWorld = liveWorld
+
 local handlers = {}
 Events.handlers = handlers
 
@@ -136,6 +139,9 @@ local seenEnteringWorld = false
 
 handlers.PLAYER_LOGIN = function()
   queueResolve("login")
+  if ns.Crowd then
+    ns.Crowd.start()
+  end
   -- Other addons finish loading after PLAYER_LOGIN; one line, once.
   if ns.Coexist then
     ns.Compat.after(6, function()

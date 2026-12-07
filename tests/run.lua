@@ -43,6 +43,7 @@ dofile(root .. "/tests/hold_detour_spec.lua")
 dofile(root .. "/tests/travel_spec.lua")
 dofile(root .. "/tests/compat_api_spec.lua")
 dofile(root .. "/tests/travel_trainer_spec.lua")
+dofile(root .. "/tests/crowd_spec.lua")
 dofile(root .. "/tests/standalone_spec.lua")
 dofile(root .. "/tests/package_spec.lua")
 

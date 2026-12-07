@@ -251,6 +251,8 @@ local GUARDED = {
   -- 0.9.0
   "GetItemCooldown", "GetNumTrainerServices", "GetTrainerServiceInfo",
   "GetTrainerServiceLevelReq", "GetTrainerServiceCost", "IsTradeskillTrainer", "IsAddOnLoaded",
+  -- 0.10.0 crowd signals
+  "UnitExists", "UnitIsPlayer", "UnitIsUnit", "UnitIsTapDenied",
 }
 
 local function stripComments(src)
