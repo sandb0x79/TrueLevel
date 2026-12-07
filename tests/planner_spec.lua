@@ -116,11 +116,24 @@ H.describe("zone-aware planner: Theramore screenshot", function()
       [185] = { complete = false, objectives = { { finished = false } } },
       [1396] = { complete = false, objectives = { { finished = false } } },
     }))
-    H.isTrue(awayHasQuest(r, 682), "682 should be tagged away")
+    H.neq(r.current and r.current.quest, 682, "Stromgarde 37 is over-level at 34 / +2")
+    local later682
+    if r.later then
+      for i = 1, #r.later do
+        if r.later[i].quest == 682 then
+          later682 = r.later[i]
+        end
+      end
+    end
+    H.isTrue(later682 or awayHasQuest(r, 682), "682 should be Later or away, not current")
+    if later682 then
+      H.eq(later682.readyAt, 35)
+    else
+      local hint = ns.Display.awayHint(r.away)
+      H.isTrue(hint:find("Stromgarde"), "away hint should name the badges first, got " .. hint)
+      H.isTrue(hint:find("Arathi"), "away hint should name Arathi, got " .. hint)
+    end
     H.isTrue(awayHasQuest(r, 185), "STV leftovers stay away, not current")
-    local hint = ns.Display.awayHint(r.away)
-    H.isTrue(hint:find("Stromgarde"), "away hint should name the badges first, got " .. hint)
-    H.isTrue(hint:find("Arathi"), "away hint should name Arathi, got " .. hint)
   end)
 
   H.it("a 34 in Theramore with an empty log is offered a Dustwallow pickup, not Rebel Camp or Arathi", function()
@@ -172,9 +185,26 @@ H.describe("zone-aware planner: Theramore screenshot", function()
       [682] = { complete = false, objectives = { { finished = false, numFulfilled = 0, numRequired = 7 } } },
     }), p)
     H.notNil(r.current)
-    H.eq(r.current.quest, 682)
-    H.eq(r.current.where.map, "Arathi Highlands")
-    H.isTrue(id:find("682"), "got " .. tostring(id))
+    -- 682 is quest 37: over the default +2 slider at 34, so it is Later,
+    -- never the main step. Zone advice names the next on-level hub.
+    H.neq(r.current.quest, 682)
+    local later682
+    if r.later then
+      for i = 1, #r.later do
+        if r.later[i].quest == 682 then
+          later682 = r.later[i]
+        end
+      end
+    end
+    H.notNil(later682, "Stromgarde stays in Later")
+    H.isTrue(
+      r.current.zoneAdvice
+        or (r.current.where and (r.current.where.mapID == 1434 or r.current.where.mapID == 1443))
+        or ((r.current.text or "") .. (r.whyPick or "")):find("Stranglethorn", 1, true)
+        or ((r.current.text or "") .. (r.whyPick or "")):find("Desolace", 1, true),
+      "expected zone advice or an on-level hub, got "
+        .. tostring(id) .. " " .. tostring(r.current and r.current.quest)
+    )
   end)
 end)
 

@@ -555,6 +555,18 @@ function Areas.applyToStep(step, world, headingWhere)
   local mapID = world and world.mapID
   local edge = Areas.nearestEdge(clusters, px, py, mapID, headingWhere)
   if edge then
+    local playerMap = mapID
+    if ns.Planner and ns.Planner.zoneMapID then
+      playerMap = ns.Planner.zoneMapID(mapID) or mapID
+    end
+    local curatedMap = step.where and step.where.mapID
+    -- Darkmist spiders (and similar) dump onto Barrens 1413 while the
+    -- quest and curated step are Dustwallow. Do not retarget the arrow
+    -- onto the leaked uiMap while the player is in the real zone.
+    if edge.mapID and playerMap and edge.mapID ~= playerMap
+      and curatedMap and curatedMap == playerMap then
+      return step
+    end
     local where = {}
     if copy.where then
       for k, v in pairs(copy.where) do

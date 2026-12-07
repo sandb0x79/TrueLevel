@@ -144,7 +144,15 @@ H.describe("planner + quest DB: objective coords and Theramore", function()
         end
       end
     end
-    H.isTrue(away, "682 must remain tagged away after DB merge")
+    local later682
+    if r.later then
+      for i = 1, #r.later do
+        if r.later[i].quest == 682 then
+          later682 = true
+        end
+      end
+    end
+    H.isTrue(away or later682, "682 must remain tagged away or Later after DB merge")
     H.isTrue(id ~= nil)
   end)
 end)

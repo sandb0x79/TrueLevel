@@ -212,7 +212,8 @@ function Planner.questLevel(step)
 end
 
 -- Tougher of quest level and kill/loot target max. Used for XP/min and
--- kill-time, not for the red/Later cutoff (borers at 43 must not hide a 38).
+-- kill-time, not for the red/Later cutoff (a 40 Darkmist Widow must not
+-- hide Jarl Needs Eyes 35; borers at 43 must not hide a 38).
 function Planner.combatLevel(step, world)
   local ql = Planner.questLevel(step)
   local mob = step.mobLevel
@@ -239,6 +240,8 @@ end
 
 -- grey / green / yellow / orange / red relative to the player.
 -- Ideal band is about -5 through Max quest level above you (default +2).
+-- Anything above that slider is red, including in-log kills: a 38 at 34
+-- with the slider at 3 is Later, not orange-current.
 function Planner.levelBand(step, world)
   if not step then
     return "yellow"
@@ -253,14 +256,11 @@ function Planner.levelBand(step, world)
   end
   local diff = ql - player
   local cap = Planner.overLevelLimit()
-  if diff >= cap + 2 then
-    return "red"
-  end
-  if diff == cap + 1 then
-    return "orange"
-  end
   if diff > cap then
     return "red"
+  end
+  if diff == cap and Planner.isKillObjective(step) then
+    return "orange"
   end
   if diff >= -2 then
     return "yellow"
@@ -308,14 +308,23 @@ function Planner.readyAtLevel(step, world)
   return at
 end
 
--- Red in-log work is kept, but is never the current step. Ready turn-ins
--- of already-complete quests stay fine even when the quest is over-level.
+-- Over the "max quest level above you" slider: kept in the log as Later,
+-- never the current step. In-log completes and kill objectives use the
+-- same cutoff as pickups. Ready turn-ins of already-complete quests stay
+-- current even when the quest is over-level. Spawn-table max mob (a 40
+-- Darkmist Widow on a 35) does not hide the quest; Later is quest level.
 function Planner.isDeferred(step, world)
   if not step or not questWorkKind(step.kind) then
     return false
   end
   if step.kind == "turnin" then
     return false
+  end
+  local player = (world and world.level) or 1
+  local cap = Planner.overLevelLimit()
+  local ql = Planner.questLevel(step)
+  if ql > 0 and ql - player > cap then
+    return true
   end
   return Planner.levelBand(step, world) == "red"
 end
@@ -340,10 +349,10 @@ function Planner.xpScale(qlevel, playerLevel)
   end
   local diff = qlevel - playerLevel
   local cap = Planner.overLevelLimit()
-  if diff >= cap + 2 then
+  if diff > cap then
     return 0.08
   end
-  if diff == cap + 1 then
+  if diff == cap then
     return 0.32
   end
   if diff >= -2 then
@@ -948,10 +957,11 @@ function Planner.buildWhyList(ranked, world, n)
     out[#out + 1] = whyEntry(e, world)
     seen[e.step.id] = true
   end
-  -- Held far deliveries often score below the top 5; still show them in /tl why.
+  -- Held far deliveries and over-level in-log work often score below the
+  -- top 5; still show them in /tl why so the skip reason is visible.
   for i = 1, #ranked do
     local e = ranked[i]
-    if e.held and e.step and not seen[e.step.id] then
+    if e.step and not seen[e.step.id] and (e.held or Planner.isDeferred(e.step, world)) then
       out[#out + 1] = whyEntry(e, world)
       seen[e.step.id] = true
     end
@@ -997,7 +1007,7 @@ function Planner.formatWhy(whyList)
       flags[#flags + 1] = "low-confidence"
     end
     if e.later then
-      flags[#flags + 1] = "later@" .. tostring(e.readyAt or "?")
+      flags[#flags + 1] = "over-level, later@" .. tostring(e.readyAt or "?")
     end
     if e.band and e.band ~= "yellow" and e.band ~= "green" then
       flags[#flags + 1] = e.band
@@ -1226,6 +1236,31 @@ local function describePick(current, meta, ranked, world)
     return "Next closest: " .. current.where.npc
   end
   return "Nearest remaining work"
+end
+
+local function skippedOverLevelWhy(ranked, world, current)
+  if not ranked then
+    return nil
+  end
+  local bits = {}
+  local seen = {}
+  for i = 1, #ranked do
+    local st = ranked[i].step
+    local q = st and st.quest
+    if q and not seen[q] and Planner.isDeferred(st, world) and (not current or st.id ~= current.id) then
+      seen[q] = true
+      local at = Planner.readyAtLevel(st, world)
+      local title = st.title or tostring(q)
+      bits[#bits + 1] = title .. " (over-level, Later " .. tostring(at) .. ")"
+      if #bits >= 3 then
+        break
+      end
+    end
+  end
+  if #bits == 0 then
+    return nil
+  end
+  return "Skipped " .. table.concat(bits, "; ")
 end
 
 local function appendChain(text, step, world)
@@ -1801,9 +1836,9 @@ function Planner.plan(guide, world, progress, reasons)
         end
       elseif ideal and not questWorkKind(st.kind) then
         -- skip taxi/goto while on-level quest work exists
-      elseif ideal and Planner.isKillObjective(st) and not Planner.isGrouped(from) and Planner.levelDiff(st, from) >= 3 then
-        -- skip +3 kill work when on-level quests exist
       else
+        -- Do not skip in-range kills because a spawn-table outlier (Darkmist
+        -- Widow 40 on Jarl Needs Eyes 35) made combatLevel look +6.
         return e, i
       end
     end
@@ -1886,6 +1921,14 @@ function Planner.plan(guide, world, progress, reasons)
   local whyList = Planner.buildWhyList(ranked, from, Planner.WHY_LIMIT)
   local currentIndex = currentMeta and currentMeta.index or nil
   local whyPick = appendChain(describePick(current, currentMeta, ranked, from), current, from)
+  local skippedBit = skippedOverLevelWhy(ranked, from, current)
+  if skippedBit then
+    if whyPick and whyPick ~= "" then
+      whyPick = whyPick .. "  ·  " .. skippedBit
+    else
+      whyPick = skippedBit
+    end
+  end
   local heldBit = Planner.formatHeld(ranked, from)
   if heldBit ~= "" then
     if whyPick and whyPick ~= "" then

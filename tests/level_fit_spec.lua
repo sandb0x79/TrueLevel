@@ -74,9 +74,10 @@ H.describe("0.7.2 Dreadmurk Shore: Mudrock is Later, not current", function()
       local mud = laterQuest(r, 1204)
       H.notNil(mud, "Mudrock must sit in Later")
       H.eq(mud.readyAt, 36)
-      local hint = ns.Display.laterHint(r.later)
-      H.isTrue(hint:find("Later (36)", 1, true) ~= nil, hint)
-      H.isTrue(hint:find("Mudrock", 1, true) ~= nil, hint)
+      local laterLines = ns.Planner.formatLater(r.later)
+      local laterJoined = table.concat(laterLines, "\n")
+      H.isTrue(laterJoined:find("Mudrock", 1, true) ~= nil, laterJoined)
+      H.isTrue(laterJoined:find("Later (36)", 1, true) ~= nil, laterJoined)
       -- Level-fit Dustwallow work still in this zone: Soothing Spices / Shady Rest.
       H.isTrue(
         r.current.quest == 1218 or r.current.quest == 1253 or r.current.quest == 1284
@@ -228,6 +229,149 @@ H.describe("zone recommendation when the zone is exhausted", function()
       if r.current.zoneAdvice then
         H.isTrue(text:find("Rebel Camp", 1, true) or text:find("Nijel's Point", 1, true), text)
       end
+    end)
+  end)
+end)
+
+H.describe("0.7.5 Swamplight Manor: in-log +4 loses to +1 Jarl Needs Eyes", function()
+  H.it("slider 3 defers Mudrock 38 at 34 (in-log does not bypass level-fit)", function()
+    withSettings(function()
+      ns.accountDB.settings.overLevel = 3
+      local step = {
+        kind = "complete",
+        quest = 1204,
+        title = "Mudrock Soup and Bugs",
+        qlevel = 38,
+      }
+      local w = { level = 34 }
+      H.eq(ns.Planner.overLevelLimit(), 3)
+      H.eq(ns.Planner.questLevel(step), 38)
+      H.eq(ns.Planner.levelBand(step, w), "red")
+      H.isTrue(ns.Planner.isDeferred(step, w))
+      H.eq(ns.Planner.readyAtLevel(step, w), 35)
+      local eyes = {
+        kind = "complete",
+        quest = 1206,
+        title = "Jarl Needs Eyes",
+        qlevel = 35,
+      }
+      H.eq(ns.Planner.questLevel(eyes), 35)
+      H.isFalse(ns.Planner.isDeferred(eyes, w))
+    end)
+  end)
+
+  H.it("a 34 at Jarl with Eyes 0/40 and Mudrock 0/8 is sent to Darkmist, not turtles", function()
+    withSettings(function()
+      ns.accountDB.settings.overLevel = 3
+      local g = ns.Registry.get("alliance-30-45")
+      local w = world({
+        level = 34,
+        class = "ROGUE",
+        race = "Human",
+        faction = "Alliance",
+        mapID = DUST,
+        zone = "Dustwallow Marsh",
+        x = 55.4,
+        y = 26.3,
+        onQuest = {
+          [1206] = {
+            complete = false,
+            objectives = { { text = "Unpopped Darkmist Eye: 0/40", numFulfilled = 0, numRequired = 40, finished = false } },
+          },
+          [1204] = {
+            complete = false,
+            objectives = { { text = "Forked Mudrock Tongue: 0/8", numFulfilled = 0, numRequired = 8, finished = false } },
+          },
+          [1286] = { complete = false, objectives = {} },
+          [1133] = { complete = false, objectives = {} },
+          [1135] = {
+            complete = false,
+            objectives = { { text = "Highperch Venom Sac: 0/10", numFulfilled = 0, numRequired = 10, finished = false } },
+          },
+        },
+        completed = {
+          [1218] = true,
+          [1284] = true,
+          [1253] = true,
+          [1252] = true,
+          [1285] = true,
+          [1219] = true,
+          [1220] = true,
+          [1319] = true,
+          [1320] = true,
+          [1260] = true,
+          [1203] = true,
+        },
+        itemCount = { [3713] = 3 },
+      })
+      local r = resolve(g, w)
+      H.notNil(r.current)
+      H.eq(r.current.quest, 1206)
+      H.eq(r.current.kind, "complete")
+      H.neq(r.current.quest, 1204)
+      local mud = laterQuest(r, 1204)
+      H.notNil(mud, "Mudrock must sit in Later")
+      H.eq(mud.readyAt, 35)
+      local why = r.whyPick or ""
+      H.isTrue(why:find("over-level", 1, true) ~= nil, "whyPick should name the skip: " .. why)
+      H.isTrue(why:find("Mudrock", 1, true) ~= nil, "whyPick should name Mudrock: " .. why)
+      local whyLines = ns.Planner.formatWhy(r.whyList)
+      local joined = table.concat(whyLines, "\n")
+      H.isTrue(joined:find("over-level", 1, true) ~= nil, joined)
+    end)
+  end)
+
+  H.it("in-log quest at +4 loses to a fresh +1 complete", function()
+    withSettings(function()
+      ns.accountDB.settings.overLevel = 3
+      local g = {
+        id = "test-plus4-vs-plus1",
+        title = "Level-fit in-log",
+        faction = "Alliance",
+        minLevel = 1,
+        maxLevel = 60,
+        steps = {
+          {
+            id = "plus4-c",
+            kind = "complete",
+            quest = 1204,
+            title = "Mudrock Soup and Bugs",
+            qlevel = 38,
+            where = { mapID = DUST, map = "Dustwallow Marsh", x = 64.0, y = 42.0, npc = "Mudrock turtles" },
+          },
+          {
+            id = "plus1-c",
+            kind = "complete",
+            quest = 1206,
+            title = "Jarl Needs Eyes",
+            qlevel = 35,
+            where = { mapID = DUST, map = "Dustwallow Marsh", x = 35.0, y = 22.0, npc = "Darkmist spiders" },
+          },
+        },
+      }
+      local w = world({
+        level = 34,
+        faction = "Alliance",
+        mapID = DUST,
+        zone = "Dustwallow Marsh",
+        x = 55.4,
+        y = 26.3,
+        onQuest = {
+          [1204] = {
+            complete = false,
+            objectives = { { text = "Forked Mudrock Tongue: 0/8", numFulfilled = 0, numRequired = 8, finished = false } },
+          },
+          [1206] = {
+            complete = false,
+            objectives = { { text = "Unpopped Darkmist Eye: 0/40", numFulfilled = 0, numRequired = 40, finished = false } },
+          },
+        },
+      })
+      local r = resolve(g, w)
+      H.eq(r.current.quest, 1206)
+      H.eq(r.current.kind, "complete")
+      H.notNil(laterQuest(r, 1204))
+      H.isTrue((r.whyPick or ""):find("over-level", 1, true) ~= nil, r.whyPick or "")
     end)
   end)
 end)
