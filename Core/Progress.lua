@@ -17,6 +17,7 @@ local function emptyGuide()
     forceDone = {},
     pinnedStepId = nil,
     lastStepId = nil,
+    skipOrder = {},
   }
 end
 
@@ -42,6 +43,9 @@ function Progress.defaultsAccount()
       recorder = true,
       efficiencyMode = "balanced",
       overLevel = 3,
+      autoAccept = "route",
+      autoTurnin = true,
+      autoPickReward = false,
     },
   }
 end
@@ -54,6 +58,8 @@ function Progress.defaultsChar()
     guides = {},
     frameWidth = 300,
     frameHeight = 118,
+    unavailable = {},
+    confirmed = {},
   }
 end
 
@@ -119,6 +125,7 @@ function Progress.forGuide(guideId)
   g.skipped = g.skipped or {}
   g.skippedQuests = g.skippedQuests or {}
   g.forceDone = g.forceDone or {}
+  g.skipOrder = g.skipOrder or {}
   return g
 end
 

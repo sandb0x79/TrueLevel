@@ -30,6 +30,7 @@ function Snapshot.empty()
     mouseoverNpcId = nil,
     mouseoverNpcName = nil,
     dialogQuestID = nil,
+    availableQuests = nil,
   }
 end
 
@@ -136,6 +137,9 @@ function Snapshot.capture(guide)
   world.mouseoverNpcId, world.mouseoverNpcName = unitPair("mouseover")
   if C.dialogQuestID then
     world.dialogQuestID = C.dialogQuestID()
+  end
+  if C.availableQuests then
+    world.availableQuests = C.availableQuests()
   end
 
   -- Scan the log so shared / unexpected quests still move the engine.

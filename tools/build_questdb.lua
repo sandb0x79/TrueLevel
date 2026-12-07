@@ -1301,3 +1301,7 @@ print("Wrote " .. OUT .. " stats.quests=" .. stats.quests
   .. " server=" .. stats.provServer
   .. " questie=" .. stats.provQuestie
   .. " foreverNew=" .. stats.foreverNew)
+
+-- Compact chain remainder table from NextQuestId / exclusive / breadcrumb.
+TrueLevel = TrueLevel or {}
+dofile("tools/build_chains.lua")

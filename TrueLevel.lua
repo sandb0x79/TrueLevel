@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.6.4"
+ns.version = "0.7.0"
 ns.debug = false
 
 local function printMsg(msg)
@@ -138,6 +138,22 @@ function App:skip()
     ns.Progress.saveGuide(guide.id, progress)
   end
   return self:resolve("skip")
+end
+
+function App:unskip()
+  local world, guide = self:capture()
+  if not guide then
+    return
+  end
+  local progress = ns.Progress.forGuide(guide.id)
+  local rec = ns.Engine.unskip(progress, guide)
+  ns.Progress.saveGuide(guide.id, progress)
+  if rec then
+    ns.print("Unskipped " .. tostring(rec.id or rec.quest or "last step") .. ".")
+  else
+    ns.print("Nothing to unskip.")
+  end
+  return self:resolve("unskip")
 end
 
 function App:markDone()

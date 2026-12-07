@@ -24,7 +24,13 @@ local function tooltip(frame, text, detail)
     end
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:SetText(text or "", 1, 0.82, 0)
-    if detail then
+    if type(detail) == "table" then
+      for i = 1, #detail do
+        if detail[i] and detail[i] ~= "" then
+          GameTooltip:AddLine(detail[i], 0.9, 0.9, 0.9, true)
+        end
+      end
+    elseif detail then
       GameTooltip:AddLine(detail, 0.9, 0.9, 0.9, true)
     end
     GameTooltip:Show()
@@ -389,7 +395,7 @@ function UI:createMenu()
     return
   end
   local m = CreateFrame("Frame", "TrueLevelMenu", UIParent, "BackdropTemplate")
-  m:SetSize(200, 172)
+  m:SetSize(200, 192)
   m:SetFrameStrata("DIALOG")
   m:SetBackdrop(TOOLTIP_BACKDROP)
   m:SetBackdropColor(0.07, 0.07, 0.08, 0.94)
@@ -423,28 +429,31 @@ function UI:createMenu()
   row(ns.L["SKIP"] or "Skip this step", -10, function()
     ns.App:skip()
   end)
-  row(ns.L["SYNC"] or "Resync from quest log", -30, function()
+  row(ns.L["UNSKIP"] or "Unskip last step", -30, function()
+    ns.App:unskip()
+  end)
+  row(ns.L["SYNC"] or "Resync from quest log", -50, function()
     ns.App:resync("manual")
   end)
-  row(ns.L["SETTINGS"] or "Settings", -50, function()
+  row(ns.L["SETTINGS"] or "Settings", -70, function()
     ns.SettingsUI:toggle()
   end)
-  row(ns.L["LOCK"] or "Lock window", -70, function()
+  row(ns.L["LOCK"] or "Lock window", -90, function()
     local locked = not ns.Settings.get("locked")
     ns.Settings.set("locked", locked)
     ns.print(locked and "Window locked." or "Window unlocked.")
   end)
-  row(ns.L["ARROW"] or "Toggle waypoint arrow", -90, function()
+  row(ns.L["ARROW"] or "Toggle waypoint arrow", -110, function()
     local on = not ns.Settings.get("showArrow")
     ns.Settings.set("showArrow", on)
     ns.print(on and "Arrow on." or "Arrow off.")
   end)
-  row(ns.L["MINIMAP"] or "Toggle minimap button", -110, function()
+  row(ns.L["MINIMAP"] or "Toggle minimap button", -130, function()
     local on = not ns.Settings.get("showMinimap")
     ns.Settings.set("showMinimap", on)
     ns.print(on and "Minimap button on." or "Minimap button off.")
   end)
-  row(ns.L["HIDE"] or "Hide window", -130, function()
+  row(ns.L["HIDE"] or "Hide window", -150, function()
     self.frame:Hide()
     ns.Settings.set("hidden", true)
     ns.print("Hidden. Type /tl to show.")
@@ -662,8 +671,12 @@ function UI:render(guide, result, world)
   self.bar:SetValue(frac)
   tooltip(self.bar, ns.L["PROGRESS"] or "Route progress", string.format("%d / %d", result.doneCount or 0, result.totalCount or 0))
   if self.whyHit then
-    local why = ns.Display.whyPickLine(result)
-    tooltip(self.whyHit, ns.Util.stepTitle(step), (why ~= "" and why) or (ns.L["WHY_PICK"] or "Why this step"))
+    local lines = ns.Display.tooltipLines and ns.Display.tooltipLines(result, world) or nil
+    if (not lines or #lines == 0) then
+      local why = ns.Display.whyPickLine(result)
+      lines = (why ~= "" and { why }) or { ns.L["WHY_PICK"] or "Why this step" }
+    end
+    tooltip(self.whyHit, ns.Util.stepTitle(step), lines)
   end
 
   self:reflow()

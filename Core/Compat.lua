@@ -160,6 +160,193 @@ function Compat.dialogQuestID()
   return nil
 end
 
+function Compat.shiftDown()
+  return IsShiftKeyDown and IsShiftKeyDown() and true or false
+end
+
+function Compat.questMoneyRequired()
+  if GetQuestMoneyToGet then
+    return tonumber(GetQuestMoneyToGet()) or 0
+  end
+  return 0
+end
+
+function Compat.dialogTitle()
+  if GetTitleText then
+    local t = GetTitleText()
+    if type(t) == "string" and t ~= "" then
+      return t
+    end
+  end
+  return nil
+end
+
+local function packGossip(list)
+  local out = {}
+  if type(list) ~= "table" then
+    return out
+  end
+  for i = 1, #list do
+    local q = list[i]
+    if type(q) == "table" then
+      out[#out + 1] = {
+        questID = q.questID or q.QuestID,
+        title = q.title or q.Title,
+        index = i,
+      }
+    end
+  end
+  return out
+end
+
+function Compat.availableQuests()
+  if has(C_GossipInfo, "GetAvailableQuests") then
+    return packGossip(C_GossipInfo.GetAvailableQuests())
+  end
+  local out = {}
+  if GetNumAvailableQuests then
+    local n = GetNumAvailableQuests() or 0
+    for i = 1, n do
+      local title, questID
+      if GetAvailableTitle then
+        title = GetAvailableTitle(i)
+      end
+      if GetAvailableQuestInfo then
+        local info = GetAvailableQuestInfo(i)
+        if type(info) == "table" then
+          questID = info.questID or info.QuestID
+          title = title or info.title
+        elseif type(info) == "number" then
+          questID = info
+        end
+      end
+      out[#out + 1] = { title = title, questID = questID, index = i }
+    end
+    if #out > 0 then
+      return out
+    end
+  end
+  if GetGossipAvailableQuests then
+    local raw = { GetGossipAvailableQuests() }
+    -- title, level, isTrivial, frequency, isRepeatable, isLegendary, isIgnored, questID
+    local i = 1
+    local idx = 1
+    while raw[i] do
+      out[#out + 1] = { title = raw[i], questID = raw[i + 7], index = idx }
+      i = i + 8
+      idx = idx + 1
+    end
+  end
+  return out
+end
+
+function Compat.activeQuests()
+  if has(C_GossipInfo, "GetActiveQuests") then
+    return packGossip(C_GossipInfo.GetActiveQuests())
+  end
+  local out = {}
+  if GetNumActiveQuests then
+    local n = GetNumActiveQuests() or 0
+    for i = 1, n do
+      local title
+      if GetActiveTitle then
+        title = GetActiveTitle(i)
+      end
+      out[#out + 1] = { title = title, index = i }
+    end
+  end
+  return out
+end
+
+function Compat.selectAvailableQuest(questID, index)
+  if has(C_GossipInfo, "SelectAvailableQuest") then
+    C_GossipInfo.SelectAvailableQuest(questID or index)
+    return true
+  end
+  if SelectAvailableQuest and index then
+    SelectAvailableQuest(index)
+    return true
+  end
+  if SelectGossipAvailableQuest and index then
+    SelectGossipAvailableQuest(index)
+    return true
+  end
+  return false
+end
+
+function Compat.selectActiveQuest(questID, index)
+  if has(C_GossipInfo, "SelectActiveQuest") then
+    C_GossipInfo.SelectActiveQuest(questID or index)
+    return true
+  end
+  if SelectActiveQuest and index then
+    SelectActiveQuest(index)
+    return true
+  end
+  if SelectGossipActiveQuest and index then
+    SelectGossipActiveQuest(index)
+    return true
+  end
+  return false
+end
+
+function Compat.acceptQuest()
+  if AcceptQuest then
+    AcceptQuest()
+    return true
+  end
+  return false
+end
+
+function Compat.completeQuest()
+  if CompleteQuest then
+    CompleteQuest()
+    return true
+  end
+  return false
+end
+
+function Compat.isQuestCompletable()
+  if IsQuestCompletable then
+    return IsQuestCompletable() and true or false
+  end
+  return false
+end
+
+function Compat.numQuestChoices()
+  if GetNumQuestChoices then
+    return tonumber(GetNumQuestChoices()) or 0
+  end
+  return 0
+end
+
+function Compat.getQuestReward(index)
+  if GetQuestReward then
+    GetQuestReward(index or 0)
+    return true
+  end
+  return false
+end
+
+function Compat.questChoiceValues()
+  local n = Compat.numQuestChoices()
+  local out = {}
+  for i = 1, n do
+    local sell = 0
+    local link
+    if GetQuestItemLink then
+      link = GetQuestItemLink("choice", i)
+    end
+    if link and GetItemInfo then
+      local _, _, _, _, _, _, _, _, _, _, price = GetItemInfo(link)
+      sell = tonumber(price) or 0
+    end
+    out[#out + 1] = { index = i, sell = sell }
+  end
+  return out
+end
+
+
 function Compat.bestMapForPlayer()
   if C_Map and C_Map.GetBestMapForUnit then
     return C_Map.GetBestMapForUnit("player")

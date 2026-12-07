@@ -503,6 +503,9 @@ function QuestDB.candidates(world)
       if QuestDB.exclusiveBlocked(id, world) then
         return
       end
+      if QuestDB.breadcrumbGone(id, world) then
+        return
+      end
       if not QuestDB.prereqsMet(id, world) then
         return
       end
@@ -538,3 +541,196 @@ function QuestDB.candidates(world)
   end
   return out
 end
+
+local function listHas(arr, id)
+  if type(arr) ~= "table" then
+    return false
+  end
+  for i = 1, #arr do
+    if arr[i] == id then
+      return true
+    end
+  end
+  return false
+end
+
+-- Breadcrumb: this quest's next is a real quest that does not require us
+-- (Morgan Stern 1260 → Mudrock 1204), or we are exclusive with our next.
+function QuestDB.isBreadcrumb(id, Q)
+  Q = Q or (ns._QD and ns._QD.Q)
+  local q = Q and Q[id]
+  if not q then
+    return false
+  end
+  local nxt = q[8]
+  if not nxt or nxt == 0 then
+    return false
+  end
+  if listHas(q[16], nxt) then
+    return true
+  end
+  local nq = Q[nxt]
+  if not nq then
+    return false
+  end
+  if listHas(nq[14], id) or listHas(nq[15], id) then
+    return false
+  end
+  return true
+end
+
+function QuestDB.breadcrumbGone(id, world)
+  if not QuestDB.isBreadcrumb(id) then
+    return false
+  end
+  world = world or {}
+  local nxt = QuestDB.row(id)[8]
+  if ns.Engine then
+    return ns.Engine.questOn(world, nxt) or ns.Engine.questDone(world, nxt)
+  end
+  return (world.onQuest and world.onQuest[nxt] ~= nil)
+    or (world.completed and world.completed[nxt] == true)
+end
+
+local CHAIN_LEAVES = 1
+local CHAIN_NOTABLE = 2
+local CHAIN_BIGXP = 4
+local CHAIN_ELITE = 8
+local CHAIN_BREADCRUMB = 16
+
+function QuestDB.baseXP(qlevel)
+  qlevel = tonumber(qlevel) or 1
+  return 45 + qlevel * 70
+end
+
+-- Compact chain rows: C[id] = {index, fullLen, restXP, otherZone, flags, lastQlevel}
+-- Only stored for quests with fullLen >= 2. Built at generate time; filled
+-- from Q at runtime if the file is missing.
+function QuestDB.computeChains(Q)
+  Q = Q or (ns._QD and ns._QD.Q)
+  local C = {}
+  if type(Q) ~= "table" then
+    return C
+  end
+  local pred = {}
+  for id, q in pairs(Q) do
+    local n = q[8]
+    if n and n ~= 0 then
+      pred[n] = pred[n] or {}
+      pred[n][#pred[n] + 1] = id
+    end
+  end
+  local function walk(id)
+    local list, seen = {}, {}
+    while id and Q[id] and not seen[id] do
+      seen[id] = true
+      list[#list + 1] = id
+      local n = Q[id][8]
+      if not n or n == 0 then
+        break
+      end
+      id = n
+    end
+    return list
+  end
+  local function orFlag(flags, bit)
+    if not bitset(flags, bit) then
+      return flags + bit
+    end
+    return flags
+  end
+  local seenHead = {}
+  for id in pairs(Q) do
+    local head, g = id, 0
+    while pred[head] and pred[head][1] and g < 16 do
+      head = pred[head][1]
+      g = g + 1
+    end
+    if not seenHead[head] then
+      seenHead[head] = true
+      local fwd = walk(head)
+      if #fwd >= 2 then
+        local last = Q[fwd[#fwd]]
+        local lastQl = last and last[2] or 0
+        local suffix = {}
+        suffix[#fwd + 1] = 0
+        for i = #fwd, 1, -1 do
+          local nq = Q[fwd[i]]
+          suffix[i] = (suffix[i + 1] or 0) + QuestDB.baseXP(nq and nq[2])
+        end
+        for i = 1, #fwd do
+          local qid = fwd[i]
+          local q = Q[qid]
+          local rest = suffix[i + 1] or 0
+          local flags, other = 0, 0
+          local here = q and q[6] or 0
+          for j = i + 1, #fwd do
+            local nq = Q[fwd[j]]
+            if nq then
+              local z = nq[6] or 0
+              if z ~= 0 and here ~= 0 and z ~= here then
+                other = other ~= 0 and other or z
+                flags = orFlag(flags, CHAIN_LEAVES)
+              end
+              if nq[7] and math.floor(nq[7]) % 2 == 1 then
+                flags = orFlag(flags, CHAIN_ELITE)
+              end
+            end
+          end
+          local own = QuestDB.baseXP(q and q[2])
+          if rest > own * 2.5 or (lastQl or 0) >= ((q and q[2]) or 0) + 4 then
+            flags = orFlag(flags, CHAIN_BIGXP)
+          end
+          if last then
+            local hasObj = (type(last[17]) == "table" and last[17][1])
+              or (type(last[18]) == "table" and last[18][1])
+              or (type(last[19]) == "table" and last[19][1])
+            if not hasObj or bitset(flags, CHAIN_BIGXP) then
+              flags = orFlag(flags, CHAIN_NOTABLE)
+            end
+          end
+          if QuestDB.isBreadcrumb(qid, Q) then
+            flags = orFlag(flags, CHAIN_BREADCRUMB)
+          end
+          C[qid] = { i, #fwd, rest, other, flags, lastQl }
+        end
+      end
+    end
+  end
+  return C
+end
+
+function QuestDB.ensureChains()
+  if not ns._QD then
+    return
+  end
+  if type(ns._QD.C) ~= "table" then
+    ns._QD.C = QuestDB.computeChains(ns._QD.Q)
+  end
+end
+
+function QuestDB.chainInfo(id)
+  if not id then
+    return nil
+  end
+  QuestDB.ensureChains()
+  local row = ns._QD and ns._QD.C and ns._QD.C[id]
+  if type(row) ~= "table" then
+    return nil
+  end
+  local flags = row[5] or 0
+  return {
+    index = row[1] or 1,
+    length = row[2] or 1,
+    restXP = row[3] or 0,
+    otherZone = row[4] or 0,
+    flags = flags,
+    lastQlevel = row[6] or 0,
+    leavesZone = bitset(flags, CHAIN_LEAVES),
+    notable = bitset(flags, CHAIN_NOTABLE),
+    bigXP = bitset(flags, CHAIN_BIGXP),
+    elite = bitset(flags, CHAIN_ELITE),
+    breadcrumb = bitset(flags, CHAIN_BREADCRUMB),
+  }
+end
+

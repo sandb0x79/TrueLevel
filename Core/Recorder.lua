@@ -19,6 +19,7 @@ Recorder.CAPS = {
   npc = 2000,
   unknown = 100,
   travel = 200,
+  notOffered = 200,
 }
 -- Round coords to 0.1 so nearby samples collapse.
 local GRID = 10
@@ -55,6 +56,7 @@ function Recorder.defaults()
     npc = {},
     unknown = {},
     travel = {},
+    notOffered = {},
     stats = { dropped = 0, hoursHint = 0, started = 0 },
   }
 end
@@ -120,6 +122,7 @@ function Recorder.counts(store)
     obj = count(store.obj),
     npc = count(store.npc),
     unknown = count(store.unknown),
+    notOffered = count(store.notOffered),
     travel = type(store.travel) == "table" and #store.travel or 0,
     dropped = store.stats and store.stats.dropped or 0,
   }
@@ -297,6 +300,27 @@ function Recorder.logNpc(npcID, ui, x, y)
   return true
 end
 
+function Recorder.logNotOffered(questID, npcID, level, reason)
+  if not questID then
+    return false
+  end
+  local store = Recorder.store()
+  store.notOffered = store.notOffered or {}
+  if store.notOffered[questID] then
+    return false
+  end
+  if count(store.notOffered) >= Recorder.CAPS.notOffered then
+    drop(store)
+    return false
+  end
+  store.notOffered[questID] = {
+    npc = npcID or 0,
+    level = tonumber(level) or 0,
+    reason = tostring(reason or "not-offered"),
+  }
+  return true
+end
+
 function Recorder.logUnknown(questID, title, level, objectives)
   if not questID then
     return false
@@ -449,6 +473,9 @@ function Recorder.encode(store)
   for id, u in pairs(store.unknown or {}) do
     add("u", string.format("%d:%d:%s", id, u.level or 0, esc(u.title)))
   end
+  for id, m in pairs(store.notOffered or {}) do
+    add("m", string.format("%d:%d:%d:%s", id, m.npc or 0, m.level or 0, esc(m.reason)))
+  end
   for i = 1, #(store.travel or {}) do
     local t = store.travel[i]
     add("x", string.format("%s:%d:%.1f:%.1f", t.k or "taxi", t.ui or 0, t.x or 0, t.y or 0))
@@ -493,6 +520,11 @@ function Recorder.decode(s)
       local id, level, title = body:match("^(%d+):(%d+):(.*)$")
       if id then
         store.unknown[tonumber(id)] = { title = title or "", level = tonumber(level) or 0, obj = "" }
+      end
+    elseif tag == "m" then
+      local id, npc, level, reason = body:match("^(%d+):(%d+):(%d+):(.*)$")
+      if id then
+        store.notOffered[tonumber(id)] = { npc = tonumber(npc) or 0, level = tonumber(level) or 0, reason = reason or "not-offered" }
       end
     elseif tag == "x" then
       local k, ui, x, y = body:match("^(%w+):(%d+):(%-?[%d.]+):(%-?[%d.]+)$")

@@ -116,4 +116,11 @@ objItems, parent }`
 `ns._QD.P[id]` is sparse provenance: `0` server-db, `1` questie,
 `2` recorded, `3` manual. Missing `P[id]` means server-db.
 
+`C[id] = { index, fullLen, restXP, otherZone, flags, lastQlevel }`
+(chain remainder; only rows with `fullLen >= 2`). Built by
+`tools/build_chains.lua` from NextQuestId, exclusive groups, and
+breadcrumbs. `restXP` is unscaled base XP (45+qlevel*70); the planner
+scales and discounts it at runtime. Flag bits: leaves-zone, notable
+reward, big XP, elite follow-up, breadcrumb.
+
 Empty lists are the token `n`.

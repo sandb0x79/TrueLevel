@@ -1,0 +1,269 @@
+--[[
+  Auto-accept and auto-turn-in.
+
+  Default: accept route quests, turn in when there is no reward choice.
+  Shift pauses. Combat and lockdown skip. Never accept party-share /
+  escort prompts (QUEST_ACCEPT_CONFIRM) or quests that cost gold.
+  Calls only unprotected quest/gossip APIs from our event frame.
+]]
+
+local ns = TrueLevel
+local Automate = {}
+ns.Automate = Automate
+
+function Automate.acceptMode()
+  local m = ns.Settings and ns.Settings.get("autoAccept")
+  if m == "off" or m == false then
+    return "off"
+  end
+  if m == "all" then
+    return "all"
+  end
+  return "route"
+end
+
+function Automate.turninEnabled()
+  local v = ns.Settings and ns.Settings.get("autoTurnin")
+  if v == nil then
+    return true
+  end
+  return v and true or false
+end
+
+function Automate.autoPickReward()
+  return ns.Settings and ns.Settings.get("autoPickReward") and true or false
+end
+
+function Automate.isRouteQuest(questID, result)
+  if not questID or not result then
+    return false
+  end
+  local function hit(st)
+    return st and st.quest == questID
+  end
+  if hit(result.current) or hit(result.next) then
+    return true
+  end
+  local lists = { result.pickups, result.whyList }
+  for li = 1, #lists do
+    local list = lists[li]
+    if type(list) == "table" then
+      for i = 1, #list do
+        local st = list[i]
+        if st and (st.quest == questID or (st.step and st.step.quest == questID)) then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
+-- Pure decision. ctx fields: shift, combat, sharePrompt, gold, skipped,
+-- elite, unavailable, route, mode, numChoices, autoPick.
+function Automate.shouldAccept(questID, ctx)
+  ctx = ctx or {}
+  if not questID then
+    return false, "no-quest"
+  end
+  if ctx.shift then
+    return false, "shift"
+  end
+  if ctx.combat then
+    return false, "combat"
+  end
+  if ctx.sharePrompt then
+    return false, "share"
+  end
+  if (ctx.gold or 0) > 0 then
+    return false, "gold"
+  end
+  if ctx.skipped then
+    return false, "skipped"
+  end
+  if ctx.unavailable then
+    return false, "unavailable"
+  end
+  local mode = ctx.mode or Automate.acceptMode()
+  if mode == "off" then
+    return false, "off"
+  end
+  if ctx.elite and mode ~= "all" then
+    return false, "elite"
+  end
+  if mode == "all" then
+    return true, "all"
+  end
+  if ctx.route then
+    return true, "route"
+  end
+  return false, "not-route"
+end
+
+function Automate.shouldTurnin(questID, ctx)
+  ctx = ctx or {}
+  if not questID then
+    return false, "no-quest"
+  end
+  if ctx.shift then
+    return false, "shift"
+  end
+  if ctx.combat then
+    return false, "combat"
+  end
+  if (ctx.gold or 0) > 0 then
+    return false, "gold"
+  end
+  local on = ctx.turnin
+  if on == nil then
+    on = Automate.turninEnabled()
+  end
+  if not on then
+    return false, "off"
+  end
+  local n = ctx.numChoices or 0
+  if n > 1 then
+    if ctx.autoPick or Automate.autoPickReward() then
+      return true, "pick-reward"
+    end
+    return false, "choices"
+  end
+  return true, "turnin"
+end
+
+function Automate.pickRewardIndex(choices)
+  if type(choices) ~= "table" or #choices == 0 then
+    return 1
+  end
+  local best, idx = -1, choices[1].index or 1
+  for i = 1, #choices do
+    local sell = tonumber(choices[i].sell) or 0
+    local ii = choices[i].index or i
+    if sell > best then
+      best = sell
+      idx = ii
+    end
+  end
+  return idx
+end
+
+local function liveCtx(extra)
+  extra = extra or {}
+  local C = ns.Compat
+  extra.shift = extra.shift or (C and C.shiftDown and C.shiftDown())
+  extra.combat = extra.combat or (C and ((C.inCombat and C.inCombat()) or (C.inCombatLockdown and C.inCombatLockdown())))
+  extra.gold = extra.gold or (C and C.questMoneyRequired and C.questMoneyRequired()) or 0
+  return extra
+end
+
+local function routeCtx(questID, extra)
+  extra = liveCtx(extra)
+  local world = ns.lastWorld or {}
+  local result = ns.lastResult
+  extra.route = extra.route or Automate.isRouteQuest(questID, result)
+  extra.elite = extra.elite
+  if extra.elite == nil and ns.QuestDB and ns.QuestDB.isDungeon then
+    extra.elite = ns.QuestDB.isDungeon(questID)
+  end
+  local guide = ns.App and ns.App.activeGuide and ns.App:activeGuide(world)
+  if guide and ns.Progress then
+    local p = ns.Progress.forGuide(guide.id)
+    extra.skipped = extra.skipped or (p and p.skippedQuests and p.skippedQuests[questID])
+  end
+  if ns.Availability then
+    extra.unavailable = extra.unavailable or (ns.Availability.pickupBlocked(questID, world) and true or false)
+  end
+  return extra
+end
+
+function Automate.onDetail()
+  local C = ns.Compat
+  if not C then
+    return false
+  end
+  local questID = C.dialogQuestID and C.dialogQuestID()
+  if not questID then
+    return false
+  end
+  local ok = Automate.shouldAccept(questID, routeCtx(questID))
+  if not ok or not C.acceptQuest then
+    return false
+  end
+  C.acceptQuest()
+  return true
+end
+
+function Automate.onGossip()
+  local C = ns.Compat
+  if not C or not C.availableQuests then
+    return false
+  end
+  local available = C.availableQuests()
+  local active = C.activeQuests and C.activeQuests() or {}
+  local result = ns.lastResult
+  local did = false
+  for i = 1, #available do
+    local q = available[i]
+    local id = q and q.questID
+    if id and Automate.shouldAccept(id, routeCtx(id)) then
+      if C.selectAvailableQuest then
+        C.selectAvailableQuest(id, q.index)
+        did = true
+        break
+      end
+    end
+  end
+  if not did and Automate.turninEnabled() then
+    for i = 1, #active do
+      local q = active[i]
+      local id = q and q.questID
+      if id and Automate.shouldTurnin(id, routeCtx(id, { turnin = true })) then
+        if C.selectActiveQuest then
+          C.selectActiveQuest(id, q.index)
+          did = true
+          break
+        end
+      end
+    end
+  end
+  return did
+end
+
+function Automate.onProgress()
+  local C = ns.Compat
+  if not C then
+    return false
+  end
+  if C.isQuestCompletable and not C.isQuestCompletable() then
+    return false
+  end
+  local questID = C.dialogQuestID and C.dialogQuestID()
+  local ok = Automate.shouldTurnin(questID or 0, routeCtx(questID, { turnin = true }))
+  if not ok or not C.completeQuest then
+    return false
+  end
+  C.completeQuest()
+  return true
+end
+
+function Automate.onComplete()
+  local C = ns.Compat
+  if not C then
+    return false
+  end
+  local n = C.numQuestChoices and C.numQuestChoices() or 0
+  local questID = C.dialogQuestID and C.dialogQuestID()
+  local ctx = routeCtx(questID, { turnin = true, numChoices = n })
+  local ok, why = Automate.shouldTurnin(questID or 0, ctx)
+  if not ok or not C.getQuestReward then
+    return false
+  end
+  local idx = 1
+  if why == "pick-reward" and C.questChoiceValues then
+    idx = Automate.pickRewardIndex(C.questChoiceValues())
+  elseif n <= 1 then
+    idx = n == 1 and 1 or 0
+  end
+  C.getQuestReward(idx)
+  return true
+end

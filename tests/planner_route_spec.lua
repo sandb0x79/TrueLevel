@@ -289,35 +289,53 @@ H.describe("0.6.4 inn: required Morgan Stern before optional Guard Byron", funct
     local sternYards = ns.Planner.stepYards(r.current, w)
     H.isTrue(sternYards <= 10, "Stern should be within 10 yd, yards=" .. tostring(sternYards))
     H.notNil(r.next)
-    H.eq(r.next.quest, 1282)
-    H.eq(r.next.kind, "accept")
-    H.isTrue(r.next.optional and true or false, "Byron is optional while-you're-here")
-    local byronYards = ns.Planner.stepYards(r.next, w)
-    H.isTrue(byronYards <= ns.Planner.WHILE_HERE_YARDS + 5, "Byron should be while-here, yards=" .. tostring(byronYards))
+    H.neq(r.next.quest, 1282, "unverified optional Byron must not be next unless confirmed")
     H.notNil(r.whyList)
     H.isTrue(#r.whyList >= 2, "why list should have several candidates")
     H.eq(r.whyList[1].quest, 1204)
     H.isFalse(r.whyList[1].optional)
-    local foundByron = false
-    for i = 1, #r.whyList do
-      if r.whyList[i].quest == 1282 then
-        foundByron = true
-        H.isTrue(r.whyList[i].optional)
+    local jim
+    for i = 1, #g.steps do
+      if g.steps[i].quest == 1282 and g.steps[i].kind == "accept" then
+        jim = g.steps[i]
+        break
       end
     end
-    H.isTrue(foundByron, "Byron should appear in /tl why")
+    H.notNil(jim)
+    H.isTrue(ns.Planner.isLowConfidence(jim, w), "unverified optional Byron is low-confidence")
+    for i = 1, #r.whyList do
+      if r.whyList[i].quest == 1282 then
+        H.isTrue(r.whyList[i].optional)
+        H.isTrue(r.whyList[i].lowConfidence)
+      end
+    end
     local lines = ns.Planner.formatWhy(r.whyList)
     H.isTrue(lines[1]:find("Mudrock"), lines[1])
     H.isTrue(lines[1]:find("yd"), lines[1])
     H.isTrue(lines[1]:find("score"), lines[1])
   end)
 
-  H.it("promotes the NPC the player is talking to, even if another required step is closer", function()
+  H.it("does not promote an unverified optional just because the NPC is targeted", function()
     local g = ns.Registry.get("alliance-30-45")
     local w = innWorld({ targetNpcId = 4921, targetNpcName = "Guard Byron" })
-    H.isTrue(ns.Planner.matchesLiveNpc({
-      kind = "accept", quest = 1282, where = loc(66.1, 46.1, "Guard Byron"),
-    }, w))
+    local jim = {
+      kind = "accept", quest = 1282, title = "They Call Him Smiling Jim",
+      optional = true, verified = false, where = loc(66.1, 46.1, "Guard Byron"),
+    }
+    H.isFalse(ns.Planner.matchesLiveNpc(jim, w))
+    H.isTrue(ns.Planner.isLowConfidence(jim, w))
+    local r = resolve(g, w)
+    H.eq(r.current.quest, 1204)
+  end)
+
+  H.it("promotes an unverified optional once gossip actually offers it", function()
+    local g = ns.Registry.get("alliance-30-45")
+    local w = innWorld({
+      dialogQuestID = 1282,
+      availableQuests = { { questID = 1282, title = "They Call Him Smiling Jim" } },
+      targetNpcId = 4921,
+      targetNpcName = "Guard Byron",
+    })
     local r = resolve(g, w)
     H.eq(r.current.quest, 1282)
     H.eq(r.current.where.npc, "Guard Byron")
@@ -366,9 +384,11 @@ H.describe("Theramore hub + Lost Point walk does not skip a nearby giver", funct
     for i = 1, #cands do
       local st = cands[i].step
       if (st.kind == "accept" or st.kind == "turnin") and st.where and st.where.x then
-        local yards = ns.Planner.stepYards(st, w)
-        if yards <= radius then
-          near[#near + 1] = { step = st, yards = yards }
+        if not (ns.Planner.isLowConfidence and ns.Planner.isLowConfidence(st, w)) then
+          local yards = ns.Planner.stepYards(st, w)
+          if yards <= radius then
+            near[#near + 1] = { step = st, yards = yards }
+          end
         end
       end
     end
@@ -429,15 +449,11 @@ H.describe("Theramore hub + Lost Point walk does not skip a nearby giver", funct
     end
     H.eq(sequence[1].quest, 1204, "first stop is Morgan Stern")
     H.eq(sequence[1].npc, "Morgan Stern")
-    -- After taking 1204 at the inn, Byron is the while-you're-here optional.
-    -- The second stop is physically at Byron.
+    -- After taking 1204 at the inn, unverified optional Byron is not current.
     local w2 = theramoreInn(onQuest, { x = 66.1, y = 46.1, completed = completed })
     local r2 = resolve(g, w2, p)
-    -- 1204 was accepted at stop 1, so Byron should be current or already taken.
-    H.isTrue(
-      r2.current.quest == 1282 or onQuest[1282] or completed[1282],
-      "Byron pickup should be current or already taken after the inn, got "
-        .. tostring(r2.current and r2.current.id)
-    )
+    H.isTrue(r2.current and r2.current.quest ~= 1282,
+      "unverified Smiling Jim must not be current at Byron, got "
+        .. tostring(r2.current and r2.current.id))
   end)
 end)

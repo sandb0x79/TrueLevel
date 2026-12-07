@@ -319,6 +319,12 @@ function Engine.stepSatisfied(step, world, progress, guide)
     if Engine.questOn(world, q) or Engine.questDone(world, q) then
       return true, "accepted"
     end
+    if ns.Availability and ns.Availability.pickupGone then
+      local gone = ns.Availability.pickupGone(q, world, progress)
+      if gone then
+        return true, "unavailable"
+      end
+    end
     return false, "need-accept"
   end
 
@@ -482,6 +488,31 @@ function Engine.skip(progress, step)
   if step.quest then
     progress.skippedQuests[step.quest] = true
   end
+  progress.skipOrder = progress.skipOrder or {}
+  progress.skipOrder[#progress.skipOrder + 1] = { id = step.id, quest = step.quest }
+end
+
+function Engine.unskip(progress, guide)
+  if not progress then
+    return nil
+  end
+  progress.skipOrder = progress.skipOrder or {}
+  local rec = progress.skipOrder[#progress.skipOrder]
+  if not rec then
+    return nil
+  end
+  progress.skipOrder[#progress.skipOrder] = nil
+  if rec.id then
+    progress.skipped[rec.id] = nil
+  end
+  if rec.quest then
+    progress.skippedQuests[rec.quest] = nil
+    if ns.Availability and ns.Availability.unmark then
+      ns.Availability.unmark(rec.quest)
+    end
+  end
+  progress.pinnedStepId = nil
+  return rec
 end
 
 function Engine.markDone(progress, step)

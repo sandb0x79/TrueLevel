@@ -276,8 +276,39 @@ function Display.efficiencyModeLabel(mode)
   return "Balanced"
 end
 
+function Display.autoAcceptLabel(mode)
+  if mode == "all" then
+    return "All quests"
+  end
+  if mode == "off" or mode == false then
+    return "Off"
+  end
+  return "Route quests"
+end
+
 function Display.whyPickLine(result)
   return result and result.whyPick or ""
+end
+
+function Display.chainLine(result, world)
+  local step = result and result.current
+  if not step or not ns.Planner or not ns.Planner.chainLabel then
+    return ""
+  end
+  return ns.Planner.chainLabel(step, world) or ""
+end
+
+function Display.tooltipLines(result, world)
+  local lines = {}
+  local why = Display.whyPickLine(result)
+  if why and why ~= "" then
+    lines[#lines + 1] = why
+  end
+  local chain = Display.chainLine(result, world)
+  if chain and chain ~= "" and (not why or not why:find(chain, 1, true)) then
+    lines[#lines + 1] = chain
+  end
+  return lines
 end
 
 function Display.clampScale(s)

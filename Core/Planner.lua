@@ -118,6 +118,9 @@ function Planner.isActionable(step, world, why)
     if not prereqsMet(step, world) then
       return false
     end
+    if ns.Availability and ns.Availability.pickupGone and ns.Availability.pickupGone(q, world) then
+      return false
+    end
     return true
   end
   if kind == "complete" or kind == "use" then
@@ -213,6 +216,100 @@ function Planner.estimatedXP(step, world)
   local qlevel = (step and step.qlevel) or (world and world.level) or 1
   local player = (world and world.level) or qlevel
   return (45 + qlevel * 70) * Planner.xpScale(qlevel, player)
+end
+
+local function commaXP(n)
+  n = math.floor((tonumber(n) or 0) + 0.5)
+  local s = tostring(n)
+  local k
+  while true do
+    s, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2")
+    if k == 0 then
+      break
+    end
+  end
+  return s
+end
+
+-- Remaining-chain metadata. Tests may inject chainRestXP / chainLength on the step.
+function Planner.chainMeta(step, world)
+  if not step then
+    return nil
+  end
+  local info
+  if step.chainRestXP or step.chainLength then
+    info = {
+      index = step.chainIndex or 1,
+      length = step.chainLength or 1,
+      restXP = step.chainRestXP or 0,
+      lastQlevel = step.chainLastQlevel or step.qlevel or (world and world.level) or 1,
+      leavesZone = step.chainLeavesZone and true or false,
+      notable = step.chainNotable and true or false,
+      elite = step.chainElite and true or false,
+      unverified = step.verified == false or step.chainUnverified and true or false,
+    }
+  elseif step.quest and ns.QuestDB and ns.QuestDB.chainInfo then
+    info = ns.QuestDB.chainInfo(step.quest)
+    if info then
+      info.unverified = step.verified == false
+    end
+  end
+  if not info or (info.length or 1) < 2 then
+    return nil
+  end
+  return info
+end
+
+-- Discounted remaining chain XP. Never used outside XP/min (nearby/optional
+-- ranks stay in nearbyWeight). Far / other-zone / over-level / elite /
+-- unverified follow-ups shrink the share.
+function Planner.chainShare(step, world)
+  local info = Planner.chainMeta(step, world)
+  if not info then
+    return 0
+  end
+  local player = (world and world.level) or info.lastQlevel or 1
+  local rest = (info.restXP or 0) * Planner.xpScale(info.lastQlevel or player, player)
+  if rest <= 0 then
+    return 0
+  end
+  local remain = math.max((info.length or 1) - (info.index or 1), 1)
+  local share = 0.82 ^ math.min(remain - 1, 6)
+  if info.leavesZone or step.chainLeavesZone then
+    share = share * 0.42
+  end
+  local over = Planner.overLevelLimit()
+  local lastQl = info.lastQlevel or player
+  if lastQl > player + over then
+    share = share * 0.22
+  elseif lastQl > player then
+    share = share * 0.55
+  end
+  if info.elite or step.chainElite then
+    share = share * 0.35
+  end
+  if info.unverified or step.chainUnverified then
+    share = share * 0.4
+  end
+  return rest * share
+end
+
+function Planner.chainLabel(step, world)
+  local info = Planner.chainMeta(step, world)
+  if not info then
+    return nil
+  end
+  local own = Planner.estimatedXP(step, world)
+  local rest = info.restXP or 0
+  local player = (world and world.level) or info.lastQlevel or 1
+  rest = rest * Planner.xpScale(info.lastQlevel or player, player)
+  local total = own + rest
+  local bit = "Chain " .. tostring(info.index or 1) .. "/" .. tostring(info.length or 1)
+    .. ": +" .. commaXP(total) .. " XP total"
+  if info.notable then
+    bit = bit .. ", ends with item reward"
+  end
+  return bit
 end
 
 function Planner.objectiveSeconds(step)
@@ -432,6 +529,15 @@ function Planner.matchesLiveNpc(step, world)
   if world.dialogQuestID and step.quest and world.dialogQuestID == step.quest then
     return true
   end
+  if world.availableQuests and step.quest and ns.Availability and ns.Availability.gossipHasQuest then
+    if ns.Availability.gossipHasQuest(world.availableQuests, step.quest, step.title) then
+      return true
+    end
+  end
+  -- Unverified optional pickups only promote when the client actually offers them.
+  if Planner.isLowConfidence(step, world) then
+    return false
+  end
   local npcId = world.talkNpcId or world.targetNpcId or world.mouseoverNpcId
   local npcName = world.talkNpcName or world.targetNpcName or world.mouseoverNpcName
   if npcId then
@@ -456,6 +562,30 @@ end
 -- your feet; optional only joins the tour when it is within WHILE_HERE
 -- (or anywhere in the hub under Complete everything). Far work shares
 -- weight 50 and is ordered by score instead.
+function Planner.isLowConfidence(step, world)
+  if not step or step.kind ~= "accept" then
+    return false
+  end
+  if not step.optional then
+    return false
+  end
+  if step.verified ~= false then
+    return false
+  end
+  if ns.Availability and ns.Availability.isConfirmed and ns.Availability.isConfirmed(step.quest) then
+    return false
+  end
+  if world and world.dialogQuestID and step.quest and world.dialogQuestID == step.quest then
+    return false
+  end
+  if world and world.availableQuests and ns.Availability and ns.Availability.gossipHasQuest then
+    if ns.Availability.gossipHasQuest(world.availableQuests, step.quest, step.title) then
+      return false
+    end
+  end
+  return true
+end
+
 function Planner.nearbyWeight(step, yards, world)
   yards = yards or 4000
   if not step or not questWorkKind(step.kind) then
@@ -463,6 +593,15 @@ function Planner.nearbyWeight(step, yards, world)
   end
   if Planner.shouldDeprioritize(step, world) or Planner.isGrey(step, world) then
     return 60
+  end
+  if Planner.isLowConfidence(step, world) then
+    if yards <= Planner.WHILE_HERE_YARDS then
+      return 28 + yards / 1000
+    end
+    if yards <= Planner.NEAR_YARDS then
+      return 40 + yards / 1000
+    end
+    return 55
   end
   if yards <= Planner.WHILE_HERE_YARDS then
     local opt = step.optional and 1 or 0
@@ -520,6 +659,8 @@ function Planner.buildWhyList(ranked, world, n)
       live = e.live and true or false,
       grey = Planner.isGrey(st, world) and true or false,
       reason = e.why,
+      chain = Planner.chainLabel(st, world),
+      lowConfidence = Planner.isLowConfidence(st, world) and true or false,
     }
   end
   return out
@@ -545,20 +686,25 @@ function Planner.formatWhy(whyList)
     if e.grey then
       flags[#flags + 1] = "grey"
     end
+    if e.lowConfidence then
+      flags[#flags + 1] = "low-confidence"
+    end
     if e.reason and e.reason ~= "" then
       flags[#flags + 1] = tostring(e.reason)
     end
     local flagStr = #flags > 0 and table.concat(flags, ", ") or "-"
     local npc = e.npc and (" @ " .. e.npc) or ""
+    local chain = e.chain and ("  " .. e.chain) or ""
     lines[#lines + 1] = string.format(
-      "%d. %s %s%s  %.0f yd  score %.0f  [%s]",
+      "%d. %s %s%s  %.0f yd  score %.0f  [%s]%s",
       i,
       e.kind or "?",
       e.title or e.id or "?",
       npc,
       e.yards or 0,
       e.score or 0,
-      flagStr
+      flagStr,
+      chain
     )
   end
   return lines
@@ -686,7 +832,7 @@ function Planner.score(step, world, focusMapID, index, ctx)
     end
   end
 
-  local xp = Planner.estimatedXP(step, world)
+  local xp = Planner.estimatedXP(step, world) + Planner.chainShare(step, world)
   local travelT = yards / Planner.RUN_SPEED
   local flightT = Planner.flightSeconds(from, step)
   if flightT and flightT < travelT then
@@ -754,6 +900,17 @@ local function describePick(current, meta, ranked, world)
     return "Next closest: " .. current.where.npc
   end
   return "Nearest remaining work"
+end
+
+local function appendChain(text, step, world)
+  local chain = Planner.chainLabel(step, world)
+  if chain and chain ~= "" then
+    if text and text ~= "" then
+      return text .. "  ·  " .. chain
+    end
+    return chain
+  end
+  return text
 end
 
 local function zoneHasQuestWork(cands)
@@ -1011,6 +1168,17 @@ function Planner.plan(guide, world, progress, reasons)
   end
   rankFrom(from)
 
+  local function firstUsable()
+    local fallback = ranked[1]
+    for i = 1, #ranked do
+      local e = ranked[i]
+      if e.live or not Planner.isLowConfidence(e.step, from) then
+        return e, i
+      end
+    end
+    return fallback, 1
+  end
+
   -- Stick the current step unless another candidate is clearly better
   -- (live NPC, required vs optional, much closer, or a large score gap).
   local stickyId = progress and progress.lastStepId
@@ -1025,7 +1193,9 @@ function Planner.plan(guide, world, progress, reasons)
     local win = ranked[1]
     if sticky and win and win.step.id ~= stickyId then
       local keep = true
-      if sticky.step.optional and not win.step.optional and (win.weight or 50) < 25 then
+      if Planner.isLowConfidence(sticky.step, from) and not sticky.live then
+        keep = false
+      elseif sticky.step.optional and not win.step.optional and (win.weight or 50) < 25 then
         keep = false
       elseif (win.weight or 50) + 0.4 < (sticky.weight or 50) then
         keep = false
@@ -1053,12 +1223,12 @@ function Planner.plan(guide, world, progress, reasons)
     end
   end
 
-  local currentMeta = ranked[1]
+  local currentMeta = firstUsable()
   local current = currentMeta and currentMeta.step or nil
   if current and current.where and Planner.stepYards(current, from) > Planner.NEAR_YARDS then
     headingWhere = current.where
     rankFrom(from)
-    currentMeta = ranked[1]
+    currentMeta = firstUsable()
     current = currentMeta and currentMeta.step or nil
   elseif hubBusy then
     for i = 1, #ranked do
@@ -1071,7 +1241,7 @@ function Planner.plan(guide, world, progress, reasons)
   end
   local whyList = Planner.buildWhyList(ranked, from, Planner.WHY_LIMIT)
   local currentIndex = currentMeta and currentMeta.index or nil
-  local whyPick = describePick(current, currentMeta, ranked, from)
+  local whyPick = appendChain(describePick(current, currentMeta, ranked, from), current, from)
   local nextStep
   if current and current.where and current.where.x and #ranked > 1 then
     -- Nearest-neighbor from the current stop, still required-before-optional
@@ -1079,13 +1249,20 @@ function Planner.plan(guide, world, progress, reasons)
     local curId = current.id
     rankFrom({ x = current.where.x, y = current.where.y, mapID = current.where.mapID or from.mapID })
     for i = 1, #ranked do
-      if ranked[i].step.id ~= curId then
-        nextStep = ranked[i].step
+      local e = ranked[i]
+      if e.step.id ~= curId and (e.live or not Planner.isLowConfidence(e.step, from)) then
+        nextStep = e.step
         break
       end
     end
   else
-    nextStep = ranked[2] and ranked[2].step or nil
+    for i = 1, #ranked do
+      local e = ranked[i]
+      if (not current or e.step.id ~= current.id) and (e.live or not Planner.isLowConfidence(e.step, from)) then
+        nextStep = e.step
+        break
+      end
+    end
   end
 
   if not nextStep and focus then

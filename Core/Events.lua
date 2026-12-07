@@ -87,14 +87,51 @@ handlers.QUEST_TURNED_IN = function(questID)
   end
   return resolveNow("turnin")
 end
+local function dialogueNpc()
+  local C = ns.Compat
+  local world = ns.lastWorld or {}
+  local npcId = world.talkNpcId or (C and C.unitNpcId and (C.unitNpcId("questnpc") or C.unitNpcId("npc") or C.unitNpcId("target")))
+  local npcName = world.talkNpcName or (C and C.unitName and (C.unitName("questnpc") or C.unitName("npc") or C.unitName("target")))
+  return npcId, npcName
+end
+
+local function onDialogue(reason)
+  local C = ns.Compat
+  local world = ns.lastWorld or {}
+  local npcId, npcName = dialogueNpc()
+  local available = C and C.availableQuests and C.availableQuests() or {}
+  local dialogQuestID = C and C.dialogQuestID and C.dialogQuestID()
+  if ns.Availability and ns.Availability.onDialogue then
+    ns.Availability.onDialogue(world, available, npcId, npcName, dialogQuestID)
+  end
+  if ns.Automate then
+    if reason == "detail" and ns.Automate.onDetail then
+      ns.Automate.onDetail()
+    elseif (reason == "gossip" or reason == "greeting") and ns.Automate.onGossip then
+      ns.Automate.onGossip()
+    end
+  end
+  return resolveNow(reason)
+end
+
 handlers.GOSSIP_SHOW = function()
-  return resolveNow("gossip")
+  return onDialogue("gossip")
 end
 handlers.QUEST_GREETING = function()
-  return resolveNow("greeting")
+  return onDialogue("greeting")
 end
 handlers.QUEST_DETAIL = function()
-  return resolveNow("detail")
+  return onDialogue("detail")
+end
+handlers.QUEST_PROGRESS = function()
+  if ns.Automate and ns.Automate.onProgress then
+    ns.Automate.onProgress()
+  end
+  return resolveNow("progress")
+end
+handlers.QUEST_ACCEPT_CONFIRM = function()
+  -- Party-share / escort confirmation. Never auto-accept.
+  return resolveNow("accept-confirm")
 end
 handlers.QUEST_REMOVED = questEvent("removed")
 handlers.QUEST_LOG_UPDATE = questEvent("log")
@@ -110,7 +147,12 @@ handlers.QUEST_LOG_CRITERIA_UPDATE = function(questID)
   end
   return questEvent("criteria")()
 end
-handlers.QUEST_COMPLETE = questEvent("complete-dialog")
+handlers.QUEST_COMPLETE = function()
+  if ns.Automate and ns.Automate.onComplete then
+    ns.Automate.onComplete()
+  end
+  return questEvent("complete-dialog")()
+end
 handlers.QUEST_AUTOCOMPLETE = questEvent("autocomplete")
 handlers.PLAYER_LEVEL_UP = questEvent("level")
 handlers.ZONE_CHANGED = questEvent("zone")
@@ -133,6 +175,13 @@ handlers.TAXIMAP_CLOSED = questEvent("taxi")
 handlers.PLAYER_TARGET_CHANGED = function()
   if ns.Recorder then
     ns.Recorder.onUnit("target")
+  end
+  if ns.Availability and ns.Availability.proximityMiss and ns.App then
+    local world = ns.Snapshot and ns.Snapshot.capture and ns.Snapshot.capture(ns.App:activeGuide())
+    local step = ns.lastResult and ns.lastResult.current
+    if world and step and ns.Availability.proximityMiss(world, step) then
+      return resolveNow("unavailable")
+    end
   end
   return queueResolve("target")
 end
