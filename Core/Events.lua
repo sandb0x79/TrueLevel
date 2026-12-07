@@ -136,6 +136,12 @@ local seenEnteringWorld = false
 
 handlers.PLAYER_LOGIN = function()
   queueResolve("login")
+  -- Other addons finish loading after PLAYER_LOGIN; one line, once.
+  if ns.Coexist then
+    ns.Compat.after(6, function()
+      ns.Coexist.announce()
+    end)
+  end
 end
 
 handlers.PLAYER_ENTERING_WORLD = function()
@@ -242,7 +248,30 @@ handlers.QUEST_COMPLETE = function()
   return questEvent("complete-dialog")()
 end
 handlers.QUEST_AUTOCOMPLETE = questEvent("autocomplete")
-handlers.PLAYER_LEVEL_UP = questEvent("level")
+handlers.PLAYER_LEVEL_UP = function(level)
+  if ns.Trainer then
+    local world = ns.lastWorld
+    local text = ns.Trainer.levelUpText(world, tonumber(level) or (world and world.level))
+    if text then
+      ns.print(text)
+    end
+  end
+  return questEvent("level")()
+end
+local function onTrainer()
+  if ns.Trainer then
+    ns.Trainer.capture()
+  end
+  return queueResolve("trainer")
+end
+handlers.TRAINER_SHOW = onTrainer
+handlers.TRAINER_UPDATE = onTrainer
+handlers.TRAINER_CLOSED = questEvent("trainer")
+handlers.BAG_UPDATE_COOLDOWN = function()
+  if ns.HearthButton then
+    ns.HearthButton:updateCooldown()
+  end
+end
 handlers.ZONE_CHANGED = questEvent("zone")
 handlers.ZONE_CHANGED_NEW_AREA = questEvent("zone")
 handlers.ZONE_CHANGED_INDOORS = questEvent("zone")
@@ -260,6 +289,9 @@ handlers.TAXIMAP_OPENED = function()
   if ns.Travel then
     ns.Travel.captureTaxi()
   end
+  if ns.FlightMarker then
+    ns.FlightMarker:onOpened()
+  end
   return questEvent("taxi")()
 end
 -- Guarded by registerAll: a client without this event just skips it, and
@@ -270,7 +302,12 @@ handlers.HEARTHSTONE_BOUND = function()
   end
   return queueResolve("bind")
 end
-handlers.TAXIMAP_CLOSED = questEvent("taxi")
+handlers.TAXIMAP_CLOSED = function()
+  if ns.FlightMarker then
+    ns.FlightMarker:hide()
+  end
+  return questEvent("taxi")()
+end
 handlers.PLAYER_TARGET_CHANGED = function()
   if ns.Recorder then
     ns.Recorder.onUnit("target")
@@ -330,6 +367,10 @@ handlers.PLAYER_REGEN_ENABLED = function()
   end
   if ns.Arrow then
     ns.Arrow:onCombat(false)
+  end
+  -- Secure hearth button changes asked for during combat.
+  if ns.HearthButton then
+    ns.HearthButton:flush()
   end
   queueResolve("regen")
 end

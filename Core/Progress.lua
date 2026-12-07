@@ -49,6 +49,9 @@ function Progress.defaultsAccount()
       showMapPins = true,
       showAreaHighlights = true,
       areaOpacity = 0.35,
+      -- 0.9.0
+      trainerReminders = true,
+      coexistMuted = false,
     },
   }
 end

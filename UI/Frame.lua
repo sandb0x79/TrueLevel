@@ -173,8 +173,17 @@ function UI:create()
   where:SetTextColor(0.95, 0.95, 0.92)
   self.where = where
 
+  -- 0.9.0: travel legs ("Walk to flight master X > Fly to Y > Turn in Z").
+  local travelLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  travelLine:SetPoint("TOPLEFT", where, "BOTTOMLEFT", 0, -3)
+  travelLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+  travelLine:SetJustifyH("LEFT")
+  travelLine:SetWordWrap(true)
+  travelLine:SetTextColor(0.55, 0.80, 0.95)
+  self.travelLine = travelLine
+
   local body = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  body:SetPoint("TOPLEFT", where, "BOTTOMLEFT", 0, -6)
+  body:SetPoint("TOPLEFT", travelLine, "BOTTOMLEFT", 0, -6)
   body:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
   body:SetJustifyH("LEFT")
   body:SetJustifyV("TOP")
@@ -221,6 +230,15 @@ function UI:create()
   awayLine:SetWordWrap(false)
   awayLine:SetTextColor(0.55, 0.55, 0.52)
   self.awayLine = awayLine
+
+  -- 0.9.0: trainer reminder ("Train: 3 new spells ..." or the generic line).
+  local trainLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  trainLine:SetPoint("TOPLEFT", awayLine, "BOTTOMLEFT", 0, -2)
+  trainLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+  trainLine:SetJustifyH("LEFT")
+  trainLine:SetWordWrap(true)
+  trainLine:SetTextColor(0.70, 0.62, 0.95)
+  self.trainLine = trainLine
 
   local barBg = f:CreateTexture(nil, "ARTWORK")
   barBg:SetTexture("Interface\\Buttons\\WHITE8X8")
@@ -387,6 +405,12 @@ function UI:reflow()
   if self.awayLine then
     self.awayLine:SetWidth(wrap)
   end
+  if self.travelLine then
+    self.travelLine:SetWidth(wrap)
+  end
+  if self.trainLine then
+    self.trainLine:SetWidth(wrap)
+  end
   self:fitHeight()
 end
 
@@ -552,12 +576,14 @@ function UI:fitHeight()
   local h = 14 + 16 + 6
   h = h + stringHeight(self.meta) + 4
   h = h + stringHeight(self.where) + 6
+  h = h + stringHeight(self.travelLine) + 3
   h = h + stringHeight(self.body) + 4
   h = h + stringHeight(self.objectives) + 6
   h = h + stringHeight(self.nextLine) + 4
   h = h + stringHeight(self.pickupLine) + 2
   h = h + stringHeight(self.laterLine) + 2
-  h = h + stringHeight(self.awayLine) + 10
+  h = h + stringHeight(self.awayLine) + 2
+  h = h + stringHeight(self.trainLine) + 10
   h = h + 24 + 10
   local _, savedH = ns.Progress.getFrameSize()
   if savedH and savedH > h then
@@ -572,6 +598,15 @@ function UI:fitHeight()
   end
   if not self._sizing then
     f:SetHeight(h)
+  end
+end
+
+function UI:clearTravelLines()
+  if self.travelLine then
+    self.travelLine:SetText("")
+  end
+  if self.trainLine then
+    self.trainLine:SetText("")
   end
 end
 
@@ -596,6 +631,7 @@ function UI:showEmpty(msg)
   if self.awayLine then
     self.awayLine:SetText("")
   end
+  self:clearTravelLines()
   self.bar:SetValue(0)
   if self.whyHit then
     tooltip(self.whyHit, "TrueLevel", nil)
@@ -625,6 +661,7 @@ function UI:render(guide, result, world)
     if self.awayLine then
       self.awayLine:SetText("")
     end
+    self:clearTravelLines()
     self.bar:SetValue(1)
     if self.whyHit then
       tooltip(self.whyHit, guide.title, nil)
@@ -691,6 +728,12 @@ function UI:render(guide, result, world)
   end
   if self.awayLine then
     self.awayLine:SetText(ns.Display.awayHint(result.away) or "")
+  end
+  if self.travelLine then
+    self.travelLine:SetText(ns.Display.travelLine(result) or "")
+  end
+  if self.trainLine then
+    self.trainLine:SetText(ns.Display.reminderLines(result) or "")
   end
 
   local frac = ns.Display.progressFraction(result.doneCount, result.totalCount)

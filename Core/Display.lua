@@ -19,6 +19,54 @@ function Display.kindLabel(step)
   return v
 end
 
+-- 0.9.0 step-window lines. Travel: the leg captions. Train: the trainer
+-- reminder, unless the Train step is already the current step.
+function Display.travelLine(result)
+  local t = result and result.travel
+  if not t then
+    return nil
+  end
+  return t.caption or t.text
+end
+
+function Display.trainLine(result)
+  local tr = result and result.train
+  if not tr or tr.isCurrent or not tr.reminder then
+    return nil
+  end
+  local r = tr.reminder
+  if r.exact then
+    local where = tr.step and tr.step.where and tr.step.where.map
+    return "Train" .. (where and (" at " .. where) or "") .. ": " .. r.text
+  end
+  return r.text
+end
+
+function Display.bindLine(result)
+  local b = result and result.bindHint
+  if not b or b.isCurrent or not b.step then
+    return nil
+  end
+  return b.step.text
+end
+
+-- Train and set-hearth lines share the reminder slot.
+function Display.reminderLines(result)
+  local bits = {}
+  local t = Display.trainLine(result)
+  if t then
+    bits[#bits + 1] = t
+  end
+  local b = Display.bindLine(result)
+  if b then
+    bits[#bits + 1] = b
+  end
+  if #bits == 0 then
+    return nil
+  end
+  return table.concat(bits, "\n")
+end
+
 function Display.kindIcon(kind)
   if kind == "turnin" then
     return "Interface\\GossipFrame\\ActiveQuestIcon"

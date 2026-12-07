@@ -824,8 +824,12 @@ function Planner.formatHeld(ranked, world)
   return "Held: deliver when you return to " .. hub
 end
 
-function Planner.hearthHelps(world, destStep)
-  if not world or not world.hearthReady or not destStep or not destStep.where then
+-- Hearth would beat running if the stone were ready: bound in the
+-- destination zone (same zone included, e.g. Lost Point -> Theramore in
+-- Dustwallow), a long run, and with learned bind coords a clearly shorter
+-- trip from the inn. Planner.hearthHelps adds "and the stone is ready".
+function Planner.hearthWouldHelp(world, destStep)
+  if not world or not destStep or not destStep.where then
     return false
   end
   local destMap, destName = destStep.where.mapID, destStep.where.map
@@ -853,6 +857,16 @@ function Planner.hearthHelps(world, destStep)
   end
   return true
 end
+
+function Planner.hearthHelps(world, destStep)
+  if not world or not world.hearthReady then
+    return false
+  end
+  return Planner.hearthWouldHelp(world, destStep)
+end
+
+-- A stone on cooldown is only worth a hint when it is ready this soon.
+Planner.HEARTH_WAIT_HINT = 120
 
 function Planner.hubHasWork(cands, world)
   if not cands then
@@ -2042,39 +2056,74 @@ end
 -- Travel hint for the chosen step: hearth when it helps, else a flight to
 -- a known node in another zone. Never a flight while the player's own
 -- zone still has stay-work or on-level quest work.
+-- Each advice carries `legs` (Travel.legs) and a one-line `caption` for
+-- the step window. A hearth on cooldown that is ready within
+-- HEARTH_WAIT_HINT seconds gives a "hearthwait" hint with no legs, and only
+-- when no flight applies.
+local function withLegs(advice, step)
+  if advice and ns.Travel and ns.Travel.legs then
+    advice.legs = ns.Travel.legs(advice, step)
+    advice.caption = ns.Travel.legCaption(advice.legs)
+  end
+  return advice
+end
+
+local function hearthWaitHint(world, step)
+  local wait = world.hearthWait
+  if world.hearthReady or not wait or wait <= 0 or wait > Planner.HEARTH_WAIT_HINT then
+    return nil
+  end
+  if not Planner.hearthWouldHelp(world, step) then
+    return nil
+  end
+  local secs = math.floor(wait + 0.5)
+  return {
+    kind = "hearthwait",
+    wait = secs,
+    bind = world.bindZone,
+    text = "Hearth ready in " .. secs .. "s",
+    caption = "Hearth ready in " .. secs .. "s",
+  }
+end
+
 function Planner.travelAdvice(world, step, byMap)
   if not world or not step or not step.where then
     return nil
   end
   if Planner.hearthHelps(world, step) then
-    return {
+    local bind = world.bindZone or step.where.map or "your bind"
+    return withLegs({
       kind = "hearth",
-      text = "Hearth to " .. (world.bindZone or step.where.map or "your bind"),
-    }
+      bind = bind,
+      runYards = Planner.stepYards(step, world),
+      text = "Hearth to " .. bind,
+    }, step)
   end
   local here = Planner.zoneMapID(world.mapID) or world.mapID
   local destMap = step.where.mapID
   if not here or not destMap or destMap == here then
-    return nil
+    return hearthWaitHint(world, step)
   end
   local hereCands = byMap and byMap[here]
   if zoneHasStayWork(hereCands, world) or zoneHasQuestWork(hereCands, world, true) then
-    return nil
+    return hearthWaitHint(world, step)
   end
   local plan = ns.Travel and ns.Travel.flightPlan and ns.Travel.flightPlan(world, step)
   if not plan then
-    return nil
+    return hearthWaitHint(world, step)
   end
-  return {
+  return withLegs({
     kind = "taxi",
     node = plan.node,
     origin = plan.origin,
     seconds = plan.seconds,
     runSeconds = plan.runSeconds,
+    originWhere = plan.originWhere,
+    nodeWhere = plan.nodeWhere,
     text = string.format("Fly to %s from %s (about %d min vs %d min running)",
       plan.node, plan.origin, math.max(1, math.floor(plan.seconds / 60 + 0.5)),
       math.floor(plan.runSeconds / 60 + 0.5)),
-  }
+  }, step)
 end
 
 function Planner.plan(guide, world, progress, reasons)
@@ -2421,6 +2470,36 @@ function Planner.plan(guide, world, progress, reasons)
     whyPick = current.text
   end
 
+  -- Trainer reminder (Core/Trainer.lua). Low priority by construction: it
+  -- never enters the ranking. It becomes the step only in the recorded
+  -- trainer's own zone while that zone has no on-level quest work (turn-ins
+  -- and pickups included); otherwise it rides along as plan.train for the
+  -- window line. Skippable: /tl skip or /tl next records its id.
+  local train = ns.Trainer and ns.Trainer.planStep and ns.Trainer.planStep(world, progress, current) or nil
+  if train and train.step and train.inZone then
+    local here = Planner.zoneMapID(world.mapID) or world.mapID
+    if not zoneHasQuestWork(byMap[here], world, true) then
+      current = train.step
+      currentIndex = 950000
+      whyPick = "Train: " .. (train.reminder.text or "")
+      train.isCurrent = true
+    end
+  end
+
+  -- Set-hearth reminder (Core/Travel.lua), same low-priority rule: the
+  -- step only when this zone has no on-level quest work, else a line.
+  local bindHint = ns.Travel and ns.Travel.bindSuggestion
+    and ns.Travel.bindSuggestion(world, progress, byMap[focus], focus) or nil
+  if bindHint and not (train and train.isCurrent) then
+    local here = Planner.zoneMapID(world.mapID) or world.mapID
+    if not zoneHasQuestWork(byMap[here], world, true) then
+      current = bindHint.step
+      currentIndex = 960000
+      whyPick = bindHint.step.text
+      bindHint.isCurrent = true
+    end
+  end
+
   -- Fly hint: prefix the reason; the hearth hint already leads describePick.
   local travel = Planner.travelAdvice(world, current, byMap)
   if travel and travel.kind == "taxi" then
@@ -2433,6 +2512,8 @@ function Planner.plan(guide, world, progress, reasons)
 
   return {
     travel = travel,
+    train = train,
+    bindHint = bindHint,
     current = current,
     next = nextStep,
     index = currentIndex,

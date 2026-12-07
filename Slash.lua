@@ -26,6 +26,7 @@ local function printHelp()
   ns.print("  /tl debug        toggle debug prints")
   ns.print("  /tl arrowdebug   print arrow facing/bearing/world positions")
   ns.print("  /tl apicheck     which Mainline and classic APIs exist on this client")
+  ns.print("  /tl addons       other loaded addons that overlap TrueLevel (off <feature>, on <feature>, mute)")
   ns.print("  /tl why          print the top 5 planner candidates (distance, score, flags)")
   ns.print("  /tl avail        nearby pickups offered vs excluded, with reasons")
   ns.print("  /tl recorder     recorder status (on/off to toggle)")
@@ -176,6 +177,22 @@ SlashCmdList["TRUELEVEL"] = function(msg)
     end
     local report = ns.Planner.availReport(world, result)
     local lines = ns.Planner.formatAvail(report)
+    for i = 1, #lines do
+      ns.print(lines[i])
+    end
+  elseif cmd == "addons" then
+    local verb, feature = (rest or ""):lower():match("^(%S*)%s*(%S*)")
+    if verb == "mute" then
+      ns.Settings.set("coexistMuted", true)
+      ns.print("Login note about other addons hidden.")
+      return
+    elseif (verb == "off" or verb == "on") and ns.Coexist.FEATURES[feature] then
+      ns.Coexist.setFeature(feature, verb == "on")
+      ns.print("TrueLevel " .. ns.Coexist.FEATURES[feature].label .. ": " .. verb)
+      ns.App:resolve("settings")
+      return
+    end
+    local lines = ns.Coexist.report()
     for i = 1, #lines do
       ns.print(lines[i])
     end

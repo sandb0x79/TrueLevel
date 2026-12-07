@@ -248,6 +248,9 @@ end)
 local GUARDED = {
   "GetSpellCooldown", "GetSpellInfo", "GetItemInfo", "NumTaxiNodes", "TaxiNodeName",
   "TaxiNodeGetType", "UnitName", "UnitGUID", "GetBindLocation",
+  -- 0.9.0
+  "GetItemCooldown", "GetNumTrainerServices", "GetTrainerServiceInfo",
+  "GetTrainerServiceLevelReq", "GetTrainerServiceCost", "IsTradeskillTrainer", "IsAddOnLoaded",
 }
 
 local function stripComments(src)

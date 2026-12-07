@@ -78,7 +78,12 @@ function Snapshot.captureIdentity()
   world.zone = C.zoneText()
   world.mapID = C.bestMapForPlayer()
   world.inCombat = C.inCombat()
-  if C.hearthReady then
+  if C.hearthCooldownLeft then
+    world.hearthWait = C.hearthCooldownLeft()
+  end
+  if world.hearthWait ~= nil then
+    world.hearthReady = world.hearthWait == 0
+  elseif C.hearthReady then
     world.hearthReady = C.hearthReady() and true or false
   end
   if C.bindZone then
@@ -87,6 +92,10 @@ function Snapshot.captureIdentity()
   -- Bind name -> zone mapID (+ learned coords) and known flight nodes.
   if ns.Travel and ns.Travel.fillWorld then
     ns.Travel.fillWorld(world)
+  end
+  -- Recorded trainer services and spots (Core/Trainer.lua).
+  if ns.Trainer and ns.Trainer.fillWorld then
+    ns.Trainer.fillWorld(world)
   end
 
   if world.mapID then

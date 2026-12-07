@@ -597,6 +597,8 @@ function Engine.resolve(guide, world, progress)
     planMode = planned and planned.mode or "linear",
     whyPick = planned and planned.whyPick or nil,
     travel = planned and planned.travel or nil,
+    train = planned and planned.train or nil,
+    bindHint = planned and planned.bindHint or nil,
     whyList = planned and planned.whyList or nil,
     later = planned and planned.later or nil,
   }

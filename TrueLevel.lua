@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.7.9"
+ns.version = "0.9.0"
 ns.debug = false
 
 local function printMsg(msg)
@@ -127,7 +127,11 @@ function App:resolve(reason)
     ns.UI:render(guide, result, world)
   end
   if ns.Arrow then
-    ns.Arrow:update(result.current, world)
+    local aim = ns.Travel and ns.Travel.arrowStep and ns.Travel.arrowStep(result, world) or result.current
+    ns.Arrow:update(aim, world)
+  end
+  if ns.HearthButton then
+    ns.HearthButton:update(result)
   end
   if ns.MapOverlay then
     ns.MapOverlay:show(result.current, world)

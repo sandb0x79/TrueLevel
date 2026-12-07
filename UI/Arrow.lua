@@ -161,7 +161,8 @@ function Arrow:setCaption(text)
   if not self.obj then
     return
   end
-  if not self:captionEnabled() or not text or text == "" then
+  local forced = self.step and self.step.travelCaption and self.step.travelCaption == text
+  if (not self:captionEnabled() and not forced) or not text or text == "" then
     self.obj:SetText("")
     return
   end
@@ -193,7 +194,7 @@ function Arrow:tick()
     end
     ns.Areas.aimStep(step, live)
   end
-  local caption = ns.Display.arrowObjective(step, self.world)
+  local caption = step.travelCaption or ns.Display.arrowObjective(step, self.world)
   if step.follow then
     -- Escort: the target walks with you, so there is nowhere to point.
     local who = step.where.npc and ("Follow " .. step.where.npc) or "Follow the escort"

@@ -616,6 +616,28 @@ function Compat.hearthReady()
   return (start + duration) <= now
 end
 
+-- Seconds until the Hearthstone is usable: 0 ready, nil unknown. The item
+-- cooldown (6948) is read first, then the spell (8690). Secrets read nil.
+function Compat.hearthCooldownLeft()
+  local start, duration = Compat.itemCooldown(6948)
+  if start == nil then
+    start, duration = Compat.spellCooldown(8690)
+    if Compat.isSecret(start) or Compat.isSecret(duration) then
+      return nil
+    end
+    start, duration = tonumber(start), tonumber(duration)
+  end
+  if start == nil or duration == nil then
+    return nil
+  end
+  if duration == 0 or start == 0 then
+    return 0
+  end
+  local now = GetTime and GetTime() or 0
+  local left = start + duration - now
+  return left > 0 and left or 0
+end
+
 function Compat.bindZone()
   if GetBindLocation then
     return Compat.safeString(GetBindLocation())
@@ -644,6 +666,7 @@ function Compat.taxiNodes()
           out[#out + 1] = {
             name = Compat.safeString(node.name),
             known = state == current or state == reachable,
+            nodeID = node.nodeID,
           }
         end
       end
@@ -657,11 +680,130 @@ function Compat.taxiNodes()
       out[#out + 1] = {
         name = Compat.safeString(TaxiNodeName(i)),
         known = kind == "REACHABLE" or kind == "CURRENT",
+        slot = i,
       }
     end
     return out
   end
   return nil
+end
+
+-- 0.9.0 ----------------------------------------------------------------
+
+-- start, duration of an item cooldown (Hearthstone 6948). Mainline
+-- C_Container first, then C_Item, then the classic global. A secret or
+-- missing value returns nil.
+function Compat.itemCooldown(itemID)
+  local start, duration
+  if C_Container and C_Container.GetItemCooldown then
+    start, duration = C_Container.GetItemCooldown(itemID)
+  elseif C_Item and C_Item.GetItemCooldown then
+    start, duration = C_Item.GetItemCooldown(itemID)
+  elseif GetItemCooldown then
+    start, duration = GetItemCooldown(itemID)
+  end
+  if Compat.isSecret(start) or Compat.isSecret(duration) then
+    return nil
+  end
+  start, duration = tonumber(start), tonumber(duration)
+  if not start or not duration then
+    return nil
+  end
+  return start, duration
+end
+
+-- Is the open trainer a profession trainer? C_Trainer first, then the
+-- classic global. Unknown reads as false (treated as a class trainer).
+function Compat.isTradeskillTrainer()
+  if C_Trainer and C_Trainer.IsTradeskillTrainer then
+    return C_Trainer.IsTradeskillTrainer() and true or false
+  end
+  if IsTradeskillTrainer then
+    return IsTradeskillTrainer() and true or false
+  end
+  return false
+end
+
+local function serviceState(v)
+  if v == "available" or v == "unavailable" or v == "used" or v == "header" then
+    return v
+  end
+  return nil
+end
+
+-- Services in the open trainer window as
+-- { name, rank, level, cost, state = "available"|"unavailable"|"used" }
+-- (headers dropped), or nil when this client has no trainer API.
+-- C_Trainer is read first and may answer a table or positional values;
+-- the classic GetTrainerService* globals are the fallback. A secret name
+-- skips that row; a secret level or cost reads as nil.
+function Compat.trainerServices()
+  local count, info, levelOf, costOf
+  if C_Trainer and C_Trainer.GetNumTrainerServices and C_Trainer.GetTrainerServiceInfo then
+    count, info = C_Trainer.GetNumTrainerServices, C_Trainer.GetTrainerServiceInfo
+    levelOf = C_Trainer.GetTrainerServiceLevelReq
+    costOf = C_Trainer.GetTrainerServiceCost
+  elseif GetNumTrainerServices and GetTrainerServiceInfo then
+    count, info = GetNumTrainerServices, GetTrainerServiceInfo
+    levelOf = GetTrainerServiceLevelReq
+    costOf = GetTrainerServiceCost
+  else
+    return nil
+  end
+  local function num(v)
+    if Compat.isSecret(v) then
+      return nil
+    end
+    return tonumber(v)
+  end
+  local out = {}
+  local n = num(count()) or 0
+  for i = 1, n do
+    local a, b, c = info(i)
+    local name, rank, state, level, cost
+    if type(a) == "table" then
+      name = a.name or a.serviceName
+      rank = a.subText or a.rank or a.serviceSubText
+      state = a.serviceType or a.state or a.category
+      level = a.reqLevel or a.levelReq or a.requiredLevel
+      cost = a.cost or a.moneyCost
+    else
+      name, rank, state = a, b, c
+    end
+    state = serviceState(not Compat.isSecret(state) and state or nil)
+    name = Compat.safeString(name)
+    if name and state and state ~= "header" then
+      if level == nil and levelOf then
+        level = levelOf(i)
+      end
+      if cost == nil and costOf then
+        cost = costOf(i)
+      end
+      out[#out + 1] = {
+        name = name,
+        rank = Compat.safeString(rank),
+        level = num(level),
+        cost = num(cost) or 0,
+        state = state,
+      }
+    end
+  end
+  return out
+end
+
+-- Is another addon loaded? Name lookup only: TrueLevel never calls into
+-- another addon. C_AddOns first, then the classic global.
+function Compat.addonLoaded(name)
+  if type(name) ~= "string" then
+    return false
+  end
+  if C_AddOns and C_AddOns.IsAddOnLoaded then
+    return C_AddOns.IsAddOnLoaded(name) and true or false
+  end
+  if IsAddOnLoaded then
+    return IsAddOnLoaded(name) and true or false
+  end
+  return false
 end
 
 -- /tl apicheck: which Mainline C_ functions and classic globals answer on
@@ -682,6 +824,16 @@ Compat.API_CHECK = {
   { "UnitName", function() return UnitName end },
   { "UnitGUID", function() return UnitGUID end },
   { "GetBindLocation", function() return GetBindLocation end },
+  { "C_Container.GetItemCooldown", function() return C_Container and C_Container.GetItemCooldown end },
+  { "C_Trainer.GetTrainerServiceInfo", function() return C_Trainer and C_Trainer.GetTrainerServiceInfo end },
+  { "C_AddOns.IsAddOnLoaded", function() return C_AddOns and C_AddOns.IsAddOnLoaded end },
+  { "GetItemCooldown", function() return GetItemCooldown end },
+  { "GetNumTrainerServices", function() return GetNumTrainerServices end },
+  { "GetTrainerServiceInfo", function() return GetTrainerServiceInfo end },
+  { "GetTrainerServiceLevelReq", function() return GetTrainerServiceLevelReq end },
+  { "GetTrainerServiceCost", function() return GetTrainerServiceCost end },
+  { "IsTradeskillTrainer", function() return IsTradeskillTrainer end },
+  { "IsAddOnLoaded", function() return IsAddOnLoaded end },
   { "issecretvalue", function() return issecretvalue end },
 }
 

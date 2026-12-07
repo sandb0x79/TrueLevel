@@ -86,7 +86,7 @@ function Settings.set(key, value)
   end
   db.settings[key] = value
   apply(key, value)
-  if (key == "efficiencyMode" or key == "overLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity") and ns.App then
+  if (key == "efficiencyMode" or key == "overLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" or key == "trainerReminders") and ns.App then
     ns.App:resolve("settings")
   end
 end
@@ -253,6 +253,7 @@ function SettingsUI:create()
   widgets[#widgets + 1] = cycle(panel, "Auto-accept", "autoAccept", -356, ACCEPT_MODES, ns.Display.autoAcceptLabel)
   widgets[#widgets + 1] = checkbox(panel, "Auto turn-in (Shift pauses)", "autoTurnin", -382)
   widgets[#widgets + 1] = checkbox(panel, "Auto-pick highest vendor-value reward", "autoPickReward", -408)
+  widgets[#widgets + 1] = checkbox(panel, "Trainer reminders (new spells, riding at 40)", "trainerReminders", -832)
 
   widgets[#widgets + 1] = cycle(panel, "Efficiency", "efficiencyMode", -440, EFFICIENCY_MODES, ns.Display.efficiencyModeLabel)
   widgets[#widgets + 1] = slider(panel, "Max quest level above you", "overLevel", -468, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)
@@ -281,7 +282,55 @@ function SettingsUI:create()
   note:SetJustifyH("LEFT")
   note:SetText("Hold Shift while talking to pause auto-accept / auto-turn-in. Never auto-accepts escorts, party shares, gold-cost, or elite quests (unless Auto-accept is All). Tracking stays log-driven. The recorder stays on your PC; nothing is uploaded.")
 
+  -- Other addons: built on first show, because addons that load after
+  -- TrueLevel are not known when this panel is created.
+  local otherY = -870
+  local function buildOther()
+    if panel._otherBuilt or not ns.Coexist then
+      return
+    end
+    panel._otherBuilt = true
+    local head = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    head:SetPoint("TOPLEFT", 16, otherY)
+    head:SetText("Other addons")
+    local rows = ns.Coexist.byFeature(ns.Coexist.detect())
+    local y = otherY - 22
+    if #rows == 0 then
+      local none = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+      none:SetPoint("TOPLEFT", 20, y)
+      none:SetText("No loaded addon overlaps TrueLevel.")
+      return
+    end
+    for i = 1, #rows do
+      local r = rows[i]
+      local b = CreateFrame("CheckButton", nil, panel)
+      b:SetPoint("TOPLEFT", 16, y)
+      b:SetSize(24, 24)
+      b:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
+      b:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
+      b:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight")
+      b:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
+      local fs = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+      fs:SetPoint("LEFT", b, "RIGHT", 6, 1)
+      fs:SetText("Use TrueLevel's " .. r.label .. " (also in " .. table.concat(r.addons, ", ") .. ")")
+      b._refresh = function()
+        b:SetChecked(ns.Coexist.featureOn(r.feature))
+      end
+      b._refresh()
+      b:SetScript("OnClick", function(self)
+        ns.Coexist.setFeature(r.feature, self:GetChecked() and true or false)
+        if ns.App then
+          ns.App:resolve("settings")
+        end
+      end)
+      widgets[#widgets + 1] = b
+      y = y - 26
+    end
+    widgets[#widgets + 1] = checkbox(panel, "Show the login note about other addons", "coexistMuted", y, true)
+  end
+
   panel:SetScript("OnShow", function()
+    buildOther()
     for i = 1, #widgets do
       if widgets[i]._refresh then
         widgets[i]._refresh()

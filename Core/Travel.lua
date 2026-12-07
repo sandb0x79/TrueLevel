@@ -110,6 +110,13 @@ function Travel.onBound()
     return nil
   end
   db.bind = { name = name, mapID = zone, x = x, y = y }
+  -- A bind change settles any "Set hearth at X" reminder that was showing:
+  -- it is not repeated for that inn, wherever the player actually bound.
+  local hint = ns.lastResult and ns.lastResult.bindHint
+  if hint and hint.inn then
+    db.bindHandled = type(db.bindHandled) == "table" and db.bindHandled or {}
+    db.bindHandled[Travel.key(hint.inn) or hint.inn] = true
+  end
   return db.bind
 end
 
@@ -275,5 +282,209 @@ function Travel.flightPlan(world, destStep)
   if seconds > runSeconds * Travel.FLY_MARGIN or runSeconds - seconds < Travel.FLY_MIN_SAVING then
     return nil
   end
-  return { node = target.name, origin = origin.name, seconds = seconds, runSeconds = runSeconds }
+  return {
+    node = target.name,
+    origin = origin.name,
+    seconds = seconds,
+    runSeconds = runSeconds,
+    originWhere = { mapID = origin.mapID, x = origin.x, y = origin.y },
+    nodeWhere = { mapID = target.mapID, x = target.x, y = target.y },
+  }
+end
+
+-- Set-hearth reminder ------------------------------------------------
+
+Travel.BIND_NEAR_YARDS = 400 -- "at or passing" the innkeeper
+Travel.BIND_HUB_YARDS = 500 -- quest work this close to the inn is "at the hub"
+Travel.BIND_MIN_WORK = 2
+
+local function workKind(kind)
+  return kind == "accept" or kind == "complete" or kind == "turnin" or kind == "use" or kind == "buy"
+end
+
+-- "Set hearth at <inn> (talk to <innkeeper>)" when the player stands at
+-- or passes a listed innkeeper in the focus zone, most of that zone's
+-- upcoming quest work sits at that hub, and the bind is elsewhere or
+-- unknown. Nil when bound in that zone, when the inn was skipped or
+-- marked done, or when a bind change already settled it.
+-- Returns { inn, step } or nil.
+function Travel.bindSuggestion(world, progress, cands, focus)
+  local P = ns.Planner
+  local inns = ns.TravelDB and ns.TravelDB.inns
+  local keepers = ns.TravelDB and ns.TravelDB.innkeepers
+  if not world or not P or not inns or not keepers or not world.x then
+    return nil
+  end
+  local here = P.zoneMapID and P.zoneMapID(world.mapID) or world.mapID
+  if not here or here ~= focus then
+    return nil
+  end
+  if world.bindMapID and world.bindMapID == here then
+    return nil
+  end
+  local db = charDB()
+  local handled = db and type(db.bindHandled) == "table" and db.bindHandled or {}
+  local names = {}
+  for name in pairs(keepers) do
+    names[#names + 1] = name
+  end
+  table.sort(names)
+  for i = 1, #names do
+    local name = names[i]
+    local k = keepers[name]
+    local key = Travel.key(name)
+    local id = "tl-bind-" .. tostring(key)
+    local skipped = progress and ((progress.skipped and progress.skipped[id]) or (progress.forceDone and progress.forceDone[id]))
+    if inns[name] == here and not handled[key] and not skipped and world.bindZone ~= name then
+      local where = { mapID = here, x = k[2], y = k[3], map = name, npc = k[1] }
+      if P.stepYards({ where = where }, world) <= Travel.BIND_NEAR_YARDS then
+        local total, near = 0, 0
+        for j = 1, #(cands or {}) do
+          local st = cands[j].step or cands[j]
+          if workKind(st.kind) and not (P.isDeferred and P.isDeferred(st, world))
+            and not (P.isGrey and P.isGrey(st, world)) then
+            total = total + 1
+            if P.stepYards(st, world, where) <= Travel.BIND_HUB_YARDS then
+              near = near + 1
+            end
+          end
+        end
+        if near >= Travel.BIND_MIN_WORK and near * 2 >= total then
+          return {
+            inn = name,
+            work = near,
+            step = {
+              id = id,
+              kind = "bind",
+              title = "Set hearth at " .. name,
+              text = "Set hearth at " .. name .. " (talk to " .. k[1] .. ")",
+              optional = true,
+              where = where,
+            },
+          }
+        end
+      end
+    end
+  end
+  return nil
+end
+
+-- Legs ---------------------------------------------------------------
+
+-- "Turn in The Orc Report", "Do Kill Murlocs", "Go to Lakeshire".
+function Travel.stepCaption(step)
+  if not step then
+    return ""
+  end
+  local title = ns.Util and ns.Util.stepTitle and ns.Util.stepTitle(step) or step.title or ""
+  local verb = ns.Util and ns.Util.kindVerb and ns.Util.kindVerb(step.kind) or nil
+  if verb and verb ~= "" and title ~= "" then
+    return verb .. " " .. title
+  end
+  return title ~= "" and title or (verb or "")
+end
+
+-- Ordered legs for a travel advice: each { kind, text, where }.
+-- taxi:   walk to the origin master > fly to the landing node > the step
+-- hearth: hearth to the bind > the step
+function Travel.legs(advice, step)
+  if not advice then
+    return nil
+  end
+  local legs = {}
+  if advice.kind == "taxi" then
+    legs[#legs + 1] = {
+      kind = "walk",
+      text = "Walk to flight master " .. tostring(advice.origin),
+      where = advice.originWhere,
+    }
+    legs[#legs + 1] = {
+      kind = "fly",
+      text = "Fly to " .. tostring(advice.node),
+      where = advice.nodeWhere,
+    }
+  elseif advice.kind == "hearth" then
+    legs[#legs + 1] = { kind = "hearth", text = "Hearth to " .. tostring(advice.bind or "your bind") }
+  else
+    return nil
+  end
+  if step then
+    local cap = Travel.stepCaption(step)
+    if cap ~= "" then
+      legs[#legs + 1] = { kind = "step", text = cap, where = step.where }
+    end
+  end
+  return legs
+end
+
+-- One line for the step window: "Walk to ... > Fly to ... > Turn in X".
+function Travel.legCaption(legs)
+  if type(legs) ~= "table" or #legs == 0 then
+    return nil
+  end
+  local bits = {}
+  for i = 1, #legs do
+    bits[#bits + 1] = legs[i].text
+  end
+  return table.concat(bits, " > ")
+end
+
+-- The step the arrow should aim at. A chosen fly leg points at the origin
+-- flight master, not the quest target; anything else keeps the step.
+-- Hearth (and the "ready in Ns" hint) keep the step's target but carry a
+-- travelCaption the arrow shows even with objective text off, because
+-- many players hide the step window.
+function Travel.arrowStep(result, world)
+  local step = result and result.current
+  local t = result and result.travel
+  if step and t and (t.kind == "hearth" or t.kind == "hearthwait") then
+    local copy = {}
+    for k, v in pairs(step) do
+      copy[k] = v
+    end
+    if t.kind == "hearth" then
+      local yards = t.runYards
+      if not yards and ns.Planner and ns.Planner.stepYards and world then
+        yards = ns.Planner.stepYards(step, world)
+      end
+      copy.travelCaption = "Hearth to " .. tostring(t.bind or "your bind")
+        .. (yards and yards < 4000 and string.format(" (%d yd run)", math.floor(yards + 0.5)) or "")
+    else
+      copy.travelCaption = t.text
+    end
+    return copy
+  end
+  if not step or not t or t.kind ~= "taxi" or not t.originWhere or not t.originWhere.x then
+    return step
+  end
+  local w = t.originWhere
+  return {
+    travelCaption = "Walk to flight master " .. tostring(t.origin) .. " > Fly to " .. tostring(t.node),
+    id = (step.id or "step") .. "@flight",
+    kind = "taxi",
+    title = "Flight master " .. tostring(t.origin),
+    text = "Fly to " .. tostring(t.node),
+    where = {
+      mapID = w.mapID,
+      x = w.x,
+      y = w.y,
+      map = ns.Compat and ns.Compat.mapName and ns.Compat.mapName(w.mapID) or nil,
+      npc = "Flight master " .. tostring(t.origin),
+    },
+  }
+end
+
+-- Index into a Compat.taxiNodes() list of the node named like `node`
+-- (Travel.key match), or nil.
+function Travel.matchNode(nodes, node)
+  local want = Travel.key(node)
+  if not want or type(nodes) ~= "table" then
+    return nil
+  end
+  for i = 1, #nodes do
+    if Travel.key(nodes[i].name) == want then
+      return i
+    end
+  end
+  return nil
 end

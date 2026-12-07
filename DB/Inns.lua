@@ -73,3 +73,25 @@ ns.TravelDB.inns = {
   ["Cenarion Hold"] = 1451,
   ["Light's Hope Chapel"] = 1423,
 }
+
+-- 0.9.0: innkeepers for the "Set hearth at X" reminder, keyed by the same
+-- bind name: { npc, x, y } in percent on the zone map from the table
+-- above. Only innkeepers whose name and spot are known with confidence;
+-- an inn without a row here is never suggested.
+ns.TravelDB.innkeepers = {
+  ["Goldshire"] = { "Innkeeper Farley", 43.8, 65.8 },
+  ["Sentinel Hill"] = { "Innkeeper Heather", 52.9, 53.6 },
+  ["Lakeshire"] = { "Innkeeper Brianna", 27.0, 44.8 },
+  ["Darkshire"] = { "Innkeeper Trelayne", 73.9, 44.4 },
+  ["Thelsamar"] = { "Innkeeper Hearthstove", 35.5, 48.4 },
+  ["Menethil Harbor"] = { "Innkeeper Helbrek", 10.7, 60.9 },
+  ["Southshore"] = { "Innkeeper Anderson", 51.2, 58.9 },
+  ["Refuge Pointe"] = { "Innkeeper Vikki Lonsav", 46.0, 47.6 },
+  ["Auberdine"] = { "Innkeeper Shaussiy", 37.0, 44.1 },
+  ["Astranaar"] = { "Innkeeper Kimlya", 37.0, 49.2 },
+  ["Nijel's Point"] = { "Innkeeper Lyshaerya", 66.2, 6.6 },
+  ["Feathermoon Stronghold"] = { "Innkeeper Shyria", 31.0, 43.4 },
+  ["Theramore Isle"] = { "Innkeeper Janene", 66.6, 45.2 },
+  ["The Crossroads"] = { "Innkeeper Boorand Plainswind", 51.9, 29.9 },
+  ["Tarren Mill"] = { "Innkeeper Shay", 62.0, 19.6 },
+}
