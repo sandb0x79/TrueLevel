@@ -42,6 +42,58 @@ local function tooltip(frame, text, detail)
   end)
 end
 
+-- 0.10.1 an invisible button over a step line: click shows it on the
+-- map, shift-click links the quest.
+local function mapClickArea(parent, fs, getStep)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetAllPoints(fs)
+  if b.RegisterForClicks then
+    b:RegisterForClicks("LeftButtonUp")
+  end
+  b:SetScript("OnClick", function()
+    UI:onStepClick(getStep())
+  end)
+  tooltip(b, ns.L["SHOW_ON_MAP"] or "Click: show on map", "Shift-click: link the quest in chat")
+  return b
+end
+
+function UI:onStepClick(step)
+  if not step then
+    return "none"
+  end
+  return ns.Display.onStepClick(step, ns.lastWorld)
+end
+
+-- 0.10.1 resize grip. The window used to sit TOPRIGHT, so sizing from
+-- BOTTOMRIGHT made it jump right. Re-anchor TOPLEFT first (no visual
+-- move), and save the TOPLEFT point when sizing ends.
+function UI:saveTopLeft(f)
+  local p = ns.Display.anchorTopLeft(f, UIParent)
+  if p then
+    ns.Settings.set("point", p)
+  end
+  UI:syncHearth()
+end
+
+function UI:gripDown(f)
+  if ns.Settings.get("locked") then
+    return
+  end
+  ns.Display.anchorTopLeft(f, UIParent)
+  UI._sizing = true
+  f:StartSizing("BOTTOMRIGHT")
+end
+
+function UI:gripUp(f)
+  UI._sizing = false
+  f:StopMovingOrSizing()
+  local nw, nh = ns.Display.clampFrameSize(f:GetWidth(), f:GetHeight())
+  f:SetSize(nw, nh)
+  ns.Progress.setFrameSize(nw, nh)
+  UI:saveTopLeft(f)
+  UI:reflow()
+end
+
 local function texButton(parent, size, normal, pushed, tip, onClick)
   local b = CreateFrame("Button", nil, parent)
   b:SetSize(size, size)
@@ -99,9 +151,7 @@ function UI:create()
   end)
   f:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
-    local a, _, b, x, y = self:GetPoint()
-    ns.Settings.set("point", { a, b, x, y })
-    UI:syncHearth()
+    UI:saveTopLeft(self)
   end)
   f:SetScript("OnMouseUp", function(self, button)
     if button == "RightButton" then
@@ -133,21 +183,27 @@ function UI:create()
   whyHit:EnableMouse(true)
   whyHit:RegisterForDrag("LeftButton")
   whyHit:SetScript("OnDragStart", function()
+    UI._titleDragged = true
     if not ns.Settings.get("locked") then
       f:StartMoving()
     end
   end)
   whyHit:SetScript("OnDragStop", function()
     f:StopMovingOrSizing()
-    local a, _, b, x, y = f:GetPoint()
-    ns.Settings.set("point", { a, b, x, y })
-    UI:syncHearth()
+    UI:saveTopLeft(f)
+  end)
+  whyHit:SetScript("OnMouseDown", function()
+    UI._titleDragged = false
   end)
   whyHit:SetScript("OnMouseUp", function(_, button)
     if button == "RightButton" then
       UI:toggleMenu()
+    elseif button == "LeftButton" and not UI._titleDragged then
+      -- 0.10.1 a click (not a drag) on the title shows the step on the map.
+      UI:onStepClick(UI.currentStep)
     end
   end)
+  tooltip(whyHit, ns.L["SHOW_ON_MAP"] or "Click: show on map", "Shift-click: link the quest in chat")
   self.whyHit = whyHit
 
   local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
@@ -225,6 +281,11 @@ function UI:create()
   laterLine:SetWordWrap(false)
   laterLine:SetTextColor(0.78, 0.55, 0.32)
   self.laterLine = laterLine
+
+  -- 0.10.1 click a step line to show it on the map (wired here, in code).
+  self.objectivesClick = mapClickArea(f, objectives, function() return UI.currentStep end)
+  self.nextClick = mapClickArea(f, nextLine, function() return UI.nextStep end)
+  self.laterClick = mapClickArea(f, laterLine, function() return UI.laterStep end)
 
   local awayLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   awayLine:SetPoint("TOPLEFT", laterLine, "BOTTOMLEFT", 0, -2)
@@ -309,19 +370,10 @@ function UI:create()
   grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
   grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
   grip:SetScript("OnMouseDown", function()
-    if ns.Settings.get("locked") then
-      return
-    end
-    UI._sizing = true
-    f:StartSizing("BOTTOMRIGHT")
+    UI:gripDown(f)
   end)
   grip:SetScript("OnMouseUp", function()
-    UI._sizing = false
-    f:StopMovingOrSizing()
-    local nw, nh = ns.Display.clampFrameSize(f:GetWidth(), f:GetHeight())
-    f:SetSize(nw, nh)
-    ns.Progress.setFrameSize(nw, nh)
-    UI:reflow()
+    UI:gripUp(f)
   end)
   tooltip(grip, ns.L["RESIZE"] or "Drag to resize")
   self.grip = grip
@@ -731,6 +783,8 @@ function UI:render(guide, result, world)
     self.objectives:SetText("")
   end
 
+  self.nextStep = result.next
+  self.laterStep = result.later and result.later[1] or nil
   if ns.Settings.get("showNext") and result.next then
     self.nextLine:SetText(ns.Display.nextHint(result.next))
   else

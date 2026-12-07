@@ -14,7 +14,7 @@ end
 
 TrueLevel = {
   addonName = "TrueLevel",
-  version = "0.10.0",
+  version = "0.10.1",
   debug = false,
   L = {},
 }
@@ -79,6 +79,8 @@ if not TrueLevel.Settings then
     db.settings = db.settings or {}
     if key == "overLevel" and TrueLevel.Display then
       value = TrueLevel.Display.clampOverLevel(value)
+    elseif key == "overMobLevel" and TrueLevel.Display then
+      value = TrueLevel.Display.clampOverMobLevel(value)
     elseif key == "efficiencyMode" then
       if value ~= "maxxp" and value ~= "complete" then
         value = "balanced"

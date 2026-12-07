@@ -237,6 +237,8 @@ H.describe("0.7.5 Swamplight Manor: in-log +4 loses to +1 Jarl Needs Eyes", func
   H.it("slider 3 defers Mudrock 38 at 34 (in-log does not bypass level-fit)", function()
     withSettings(function()
       ns.accountDB.settings.overLevel = 3
+      -- 0.10.1: the mob slider is separate; raise it too so Later stays quest - 3.
+      ns.accountDB.settings.overMobLevel = 3
       local step = {
         kind = "complete",
         quest = 1204,
@@ -263,6 +265,8 @@ H.describe("0.7.5 Swamplight Manor: in-log +4 loses to +1 Jarl Needs Eyes", func
   H.it("a 34 at Jarl with Eyes 0/40 and Mudrock 0/8 is sent to Darkmist, not turtles", function()
     withSettings(function()
       ns.accountDB.settings.overLevel = 3
+      -- 0.10.1: the mob slider is separate; raise it too so Later stays quest - 3.
+      ns.accountDB.settings.overMobLevel = 3
       local g = ns.Registry.get("alliance-30-45")
       local w = world({
         level = 34,
@@ -331,6 +335,8 @@ H.describe("0.7.5 Swamplight Manor: in-log +4 loses to +1 Jarl Needs Eyes", func
   H.it("in-log quest at +4 loses to a fresh +1 complete", function()
     withSettings(function()
       ns.accountDB.settings.overLevel = 3
+      -- 0.10.1: the mob slider is separate; raise it too so Later stays quest - 3.
+      ns.accountDB.settings.overMobLevel = 3
       local g = {
         id = "test-plus4-vs-plus1",
         title = "Level-fit in-log",

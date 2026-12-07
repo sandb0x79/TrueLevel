@@ -318,6 +318,9 @@ handlers.PLAYER_TARGET_CHANGED = function()
   if ns.Recorder then
     ns.Recorder.onUnit("target")
   end
+  if ns.QuestDB and ns.QuestDB.learnUnitLevel then
+    ns.QuestDB.learnUnitLevel("target")
+  end
   if not Events.unitChanged("target") then
     return
   end
@@ -333,6 +336,9 @@ end
 handlers.UPDATE_MOUSEOVER_UNIT = function()
   if ns.Recorder then
     ns.Recorder.onUnit("mouseover")
+  end
+  if ns.QuestDB and ns.QuestDB.learnUnitLevel then
+    ns.QuestDB.learnUnitLevel("mouseover")
   end
   if not Events.unitChanged("mouseover") then
     return

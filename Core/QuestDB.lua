@@ -820,6 +820,181 @@ function QuestDB.objectiveMobLevel(id)
   return best
 end
 
+-- 0.10.1 easiest objective mob. DB/MobLevels.lua stores max level only,
+-- so real levels seen in game (target / mouseover) are learned per npc id
+-- into account SavedVariables and preferred over the DB.
+QuestDB.LEARNED_MOB_CAP = 400
+
+local mobCache = {}
+
+local function learnedTable(create)
+  local db = ns.accountDB or TrueLevelAccountDB
+  if not db then
+    return nil
+  end
+  if create and type(db.mobLevels) ~= "table" then
+    db.mobLevels = {}
+  end
+  return type(db.mobLevels) == "table" and db.mobLevels or nil
+end
+
+function QuestDB.learnedMobLevel(npcId)
+  local t = npcId and learnedTable(false)
+  local v = t and t[npcId]
+  return type(v) == "number" and v or nil
+end
+
+-- Only objective creatures are kept (DB/MobLevels.lua holds exactly
+-- those), and only the lowest level seen. Bounded: once the table holds
+-- LEARNED_MOB_CAP ids, new ids are ignored; known ids still lower.
+function QuestDB.learnMobLevel(npcId, level)
+  if type(npcId) ~= "number" or type(level) ~= "number" or level <= 0 then
+    return false
+  end
+  if not ns._QD or not ns._QD.Lv or not ns._QD.Lv[npcId] then
+    return false
+  end
+  local t = learnedTable(true)
+  if not t then
+    return false
+  end
+  local old = t[npcId]
+  if old and old <= level then
+    return false
+  end
+  if not old then
+    local n = 0
+    for _ in pairs(t) do
+      n = n + 1
+    end
+    if n >= QuestDB.LEARNED_MOB_CAP then
+      return false
+    end
+  end
+  t[npcId] = level
+  mobCache = {}
+  return true
+end
+
+-- Event hook: target / mouseover. Secret or skull levels read as nil in
+-- Compat.unitLevel and are never stored.
+function QuestDB.learnUnitLevel(unit)
+  local C = ns.Compat
+  if not C or not C.unitNpcId or not C.unitLevel then
+    return false
+  end
+  local id = C.unitNpcId(unit)
+  if not id then
+    return false
+  end
+  return QuestDB.learnMobLevel(id, C.unitLevel(unit))
+end
+
+function QuestDB.clearMobLevelCache()
+  mobCache = {}
+end
+
+-- Learned min when seen, else the DB max.
+function QuestDB.mobLevel(npcId)
+  return QuestDB.learnedMobLevel(npcId) or QuestDB.npcMaxLevel(npcId)
+end
+
+-- Every creature behind a kill/loot objective: direct kill targets and
+-- the drop sources of each collected item.
+function QuestDB.objectiveCreatures(id)
+  local q = QuestDB.row(id)
+  local out, seen = {}, {}
+  if not q then
+    return out
+  end
+  local function add(npcId)
+    if npcId and not seen[npcId] then
+      seen[npcId] = true
+      out[#out + 1] = npcId
+    end
+  end
+  if type(q[17]) == "table" then
+    for i = 1, #q[17] do
+      add(q[17][i])
+    end
+  end
+  if type(q[19]) == "table" and ns._QD.I then
+    for i = 1, #q[19] do
+      local drop = ns._QD.I[q[19][i]]
+      local npcs = drop and drop[1]
+      if type(npcs) == "table" then
+        for j = 1, #npcs do
+          add(npcs[j])
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- True when any packed spawn point of npcId is on zoneMap, or inside one
+-- of the quest's area circles (DB/Areas.lua, same uiMap).
+local function spawnsHere(npcId, zoneMap, circles)
+  local row = ns._QD.N and ns._QD.N[npcId]
+  local packed = row and row[2]
+  if type(packed) ~= "table" then
+    return false
+  end
+  for i = 1, #packed do
+    local ui, pts = packed[i][1], packed[i][2]
+    if zoneMap and ui == zoneMap then
+      return true
+    end
+    if type(circles) == "table" and type(pts) == "table" then
+      for c = 1, #circles do
+        local circ = circles[c]
+        if circ[1] == ui then
+          for p = 1, #pts do
+            local dx, dy = pts[p][1] - circ[2], pts[p][2] - circ[3]
+            if dx * dx + dy * dy <= circ[4] * circ[4] then
+              return true
+            end
+          end
+        end
+      end
+    end
+  end
+  return false
+end
+
+-- Easiest objective mob for a kill/loot quest: the minimum level among
+-- objective creatures placed in zoneMap or the quest's area cluster,
+-- falling back to every source when none are placed there. Returns
+-- level, npcId (nil when no creature has a known level).
+function QuestDB.easiestMobLevel(id, zoneMap)
+  if not id or not QuestDB.ready() then
+    return nil
+  end
+  local key = tostring(id) .. ":" .. tostring(zoneMap) .. ":" .. tostring(learnedTable(false))
+  local hit = mobCache[key]
+  if hit then
+    return hit.level, hit.npc
+  end
+  local circles = ns._QD.A and ns._QD.A[id]
+  local bestHere, npcHere, bestAll, npcAll
+  local list = QuestDB.objectiveCreatures(id)
+  for i = 1, #list do
+    local npcId = list[i]
+    local lv = QuestDB.mobLevel(npcId)
+    if lv then
+      if not bestAll or lv < bestAll then
+        bestAll, npcAll = lv, npcId
+      end
+      if spawnsHere(npcId, zoneMap, circles) and (not bestHere or lv < bestHere) then
+        bestHere, npcHere = lv, npcId
+      end
+    end
+  end
+  local level, npc = bestHere or bestAll, bestHere and npcHere or npcAll
+  mobCache[key] = { level = level, npc = npc }
+  return level, npc
+end
+
 function QuestDB.itemHasDrops(itemId)
   if not itemId or not ns._QD or not ns._QD.I then
     return false

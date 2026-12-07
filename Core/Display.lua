@@ -443,6 +443,88 @@ function Display.clampOverLevel(n)
   return Display.clamp(n, 0, 10, 2)
 end
 
+-- 0.10.1 click a step line. Area steps aim at the nearest cluster on the
+-- player's map; anything else at step.where. Returns {mapID, x, y} in
+-- map percents, or nil.
+function Display.mapDestination(step, world)
+  if not step then
+    return nil
+  end
+  local A = ns.Areas
+  if A and A.isAreaObjective and A.isAreaObjective(step, world) then
+    local cs = step.area or A.clustersForQuest(step.quest, world)
+    local c = A.chooseCluster(cs, world and world.x, world and world.y, world and world.mapID)
+      or A.chooseCluster(cs, nil, nil, nil)
+    if c then
+      return { mapID = c.mapID or c[1], x = c.x or c[2], y = c.y or c[3] }
+    end
+  end
+  local w = step.where
+  if w and w.mapID and w.x and w.y then
+    return { mapID = w.mapID, x = w.x, y = w.y }
+  end
+  return nil
+end
+
+-- Left-click: open the map on the zone and drop a TrueLevel-owned
+-- waypoint (Compat.setWaypoint tracks ownership and super-tracks it).
+-- In combat the map stays shut and the destination is printed instead.
+-- Returns "opened", "printed" or "none".
+function Display.showStepOnMap(step, world)
+  local d = Display.mapDestination(step, world)
+  if not d then
+    return "none"
+  end
+  local C = ns.Compat
+  if C and C.inCombatLockdown and C.inCombatLockdown() then
+    local zone = ns.QuestDB and ns.QuestDB.mapName and ns.QuestDB.mapName(d.mapID) or tostring(d.mapID)
+    if ns.print then
+      ns.print(string.format("%s: %s %.1f, %.1f", ns.Util.stepTitle(step), tostring(zone), d.x, d.y))
+    end
+    return "printed", d
+  end
+  if C then
+    C.openWorldMap(d.mapID)
+    C.setWaypoint(d.mapID, d.x, d.y)
+  end
+  return "opened", d
+end
+
+-- Shift-click: quest link into chat when a link API exists, else nothing.
+function Display.linkStep(step)
+  local C = ns.Compat
+  local link = step and step.quest and C and C.questLink(step.quest)
+  if not link then
+    return false
+  end
+  return C.insertChatLink(link)
+end
+
+function Display.onStepClick(step, world)
+  if ns.Compat and ns.Compat.shiftDown() then
+    return Display.linkStep(step) and "linked" or "none"
+  end
+  return (Display.showStepOnMap(step, world))
+end
+
+-- Re-anchor a frame TOPLEFT to UIParent's BOTTOMLEFT at its current
+-- left/top (same effective scale, so nothing moves on screen) and return
+-- the point to save. Sizing from BOTTOMRIGHT then keeps the top-left still.
+function Display.anchorTopLeft(f, parent)
+  local left, top = f:GetLeft(), f:GetTop()
+  if not left or not top then
+    return nil
+  end
+  f:ClearAllPoints()
+  f:SetPoint("TOPLEFT", parent, "BOTTOMLEFT", left, top)
+  return { "TOPLEFT", "BOTTOMLEFT", left, top }
+end
+
+-- 0.10.1 Max mob level above you: same range and default as overLevel.
+function Display.clampOverMobLevel(n)
+  return Display.clamp(n, 0, 10, 2)
+end
+
 function Display.clampAreaOpacity(a)
   return Display.clamp(a, 0.1, 0.7, 0.35)
 end

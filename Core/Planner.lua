@@ -195,6 +195,45 @@ function Planner.overLevelLimit()
   return n
 end
 
+function Planner.overMobLevelLimit()
+  local n = ns.Settings and tonumber(ns.Settings.get("overMobLevel"))
+  if not n then
+    return 2
+  end
+  if n < 0 then
+    return 0
+  end
+  if n > 10 then
+    return 10
+  end
+  return n
+end
+
+-- 0.10.1 Max mob level above you. For a kill/loot step, the easiest
+-- objective mob (lowest level placed in the step's zone or area cluster,
+-- learned in game when seen) must fit. Returns mobLevel, npcId, blocked.
+-- The easiest mob, not the toughest: one high outlier source (a 40
+-- Darkmist Widow) still cannot hide a quest whose easiest mob fits.
+function Planner.mobFit(step, world)
+  if not step or not step.quest or not Planner.isKillObjective(step) then
+    return nil, nil, false
+  end
+  if not ns.QuestDB or not ns.QuestDB.easiestMobLevel then
+    return nil, nil, false
+  end
+  local zone = step.where and step.where.mapID
+  if not zone then
+    local q = ns.QuestDB.row and ns.QuestDB.row(step.quest)
+    zone = q and q[6] or nil
+  end
+  local lv, npc = ns.QuestDB.easiestMobLevel(step.quest, zone)
+  if not lv then
+    return nil, nil, false
+  end
+  local player = (world and world.level) or 1
+  return lv, npc, (lv - player) > Planner.overMobLevelLimit()
+end
+
 -- Published quest level (guide or DB). Spawn-table outliers do not change
 -- this: Later (level X) is quest − max-above-you, so Mudrock 38 → Later 36.
 function Planner.questLevel(step)
@@ -259,6 +298,10 @@ function Planner.levelBand(step, world)
   if diff > cap then
     return "red"
   end
+  local _, _, mobBlocked = Planner.mobFit(step, world)
+  if mobBlocked then
+    return "red"
+  end
   if diff == cap and Planner.isKillObjective(step) then
     return "orange"
   end
@@ -302,6 +345,11 @@ function Planner.readyAtLevel(step, world)
   end
   local cap = Planner.overLevelLimit()
   local at = ql - cap
+  -- Kill/loot: also wait until the easiest objective mob fits.
+  local mob = Planner.mobFit(step, world)
+  if mob and mob - Planner.overMobLevelLimit() > at then
+    at = mob - Planner.overMobLevelLimit()
+  end
   if at < 1 then
     at = 1
   end
@@ -1165,6 +1213,9 @@ end
 
 local function whyEntry(e, world)
   local st = e.step
+  -- /tl why names the easiest objective mob when it is what holds a step.
+  local mobLevel, mobNpc, mobWhy = Planner.mobFit(st, world)
+  local mobName = mobNpc and ns._QD and ns._QD.N and ns._QD.N[mobNpc] and ns._QD.N[mobNpc][1] or nil
   return {
     id = st.id,
     title = st.title,
@@ -1184,6 +1235,8 @@ local function whyEntry(e, world)
     later = Planner.isDeferred(st, world) and true or false,
     readyAt = Planner.isDeferred(st, world) and Planner.readyAtLevel(st, world) or nil,
     band = Planner.levelBand(st, world),
+    mobLevel = mobWhy and mobLevel or nil,
+    mobName = mobWhy and mobName or nil,
   }
 end
 
@@ -1323,6 +1376,9 @@ function Planner.formatWhy(whyList)
     end
     if e.later then
       flags[#flags + 1] = "over-level, later@" .. tostring(e.readyAt or "?")
+    end
+    if e.mobLevel then
+      flags[#flags + 1] = "easiest mob " .. tostring(e.mobLevel) .. (e.mobName and (" " .. e.mobName) or "")
     end
     if e.band and e.band ~= "yellow" and e.band ~= "green" then
       flags[#flags + 1] = e.band

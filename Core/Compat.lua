@@ -186,6 +186,20 @@ function Compat.unitGUID(unit)
   return Compat.safeString(UnitGUID(unit))
 end
 
+-- 0.10.1 learned mob levels. A plain positive number, or nil for a
+-- secret value, a skull (-1), "??", no unit or no API. Callers only ever
+-- learn from a real level, so a hidden one never reads as level 0.
+function Compat.unitLevel(unit)
+  if not unit or type(UnitLevel) ~= "function" then
+    return nil
+  end
+  local ok, v = pcall(UnitLevel, unit)
+  if not ok or Compat.isSecret(v) or type(v) ~= "number" or v <= 0 then
+    return nil
+  end
+  return v
+end
+
 function Compat.unitNpcId(unit)
   if ns.Recorder and ns.Recorder.unitNpcId then
     return ns.Recorder.unitNpcId(unit)
@@ -967,6 +981,17 @@ Compat.API_CHECK = {
   { "IsAddOnLoaded", function() return IsAddOnLoaded end },
   { "C_NamePlate.GetNamePlates", function() return C_NamePlate and C_NamePlate.GetNamePlates end },
   { "UnitExists", function() return UnitExists end },
+  { "UnitLevel", function() return UnitLevel end },
+  -- 0.10.1 click a step line to show it on the map
+  { "OpenWorldMap", function() return OpenWorldMap end },
+  { "WorldMapFrame.SetMapID", function() return WorldMapFrame and WorldMapFrame.SetMapID end },
+  { "C_Map.SetUserWaypoint", function() return C_Map and C_Map.SetUserWaypoint end },
+  { "UiMapPoint.CreateFromCoordinates", function() return UiMapPoint and UiMapPoint.CreateFromCoordinates end },
+  { "C_SuperTrack.SetSuperTrackedUserWaypoint", function() return C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint end },
+  { "C_QuestLog.GetQuestLink", function() return C_QuestLog and C_QuestLog.GetQuestLink end },
+  { "GetQuestLink", function() return GetQuestLink end },
+  { "ChatFrameUtil.InsertLink", function() return ChatFrameUtil and ChatFrameUtil.InsertLink end },
+  { "ChatEdit_InsertLink", function() return ChatEdit_InsertLink end },
   { "UnitIsPlayer", function() return UnitIsPlayer end },
   { "UnitIsUnit", function() return UnitIsUnit end },
   { "UnitInParty", function() return UnitInParty end },
@@ -1062,6 +1087,50 @@ function Compat.setWaypoint(mapID, x, y)
     C_SuperTrack.SetSuperTrackedUserWaypoint(true)
   end
   return true
+end
+
+-- 0.10.1 click a step line: open the world map on a zone. Out of combat
+-- only (the caller checks); OpenWorldMap first, else WorldMapFrame.
+function Compat.openWorldMap(mapID)
+  if not mapID then
+    return false
+  end
+  if type(OpenWorldMap) == "function" then
+    return pcall(OpenWorldMap, mapID) and true or false
+  end
+  if WorldMapFrame and WorldMapFrame.SetMapID then
+    if type(ShowUIPanel) == "function" and WorldMapFrame.IsShown and not WorldMapFrame:IsShown() then
+      pcall(ShowUIPanel, WorldMapFrame)
+    end
+    return pcall(WorldMapFrame.SetMapID, WorldMapFrame, mapID) and true or false
+  end
+  return false
+end
+
+-- Chat link for a quest id, or nil when no link API exists.
+function Compat.questLink(questID)
+  if not questID then
+    return nil
+  end
+  local fn = (C_QuestLog and C_QuestLog.GetQuestLink) or GetQuestLink
+  if type(fn) ~= "function" then
+    return nil
+  end
+  local ok, link = pcall(fn, questID)
+  return ok and Compat.safeString(link) or nil
+end
+
+function Compat.insertChatLink(link)
+  if not link then
+    return false
+  end
+  if ChatFrameUtil and ChatFrameUtil.InsertLink then
+    return pcall(ChatFrameUtil.InsertLink, link) and true or false
+  end
+  if type(ChatEdit_InsertLink) == "function" then
+    return pcall(ChatEdit_InsertLink, link) and true or false
+  end
+  return false
 end
 
 -- Clear only a waypoint TrueLevel set. If the player has since replaced it

@@ -69,6 +69,8 @@ function Settings.set(key, value)
     value = ns.Display.clampScale(value)
   elseif key == "overLevel" then
     value = ns.Display.clampOverLevel(value)
+  elseif key == "overMobLevel" then
+    value = ns.Display.clampOverMobLevel(value)
   elseif key == "efficiencyMode" then
     if value ~= "maxxp" and value ~= "complete" then
       value = "balanced"
@@ -86,7 +88,7 @@ function Settings.set(key, value)
   end
   db.settings[key] = value
   apply(key, value)
-  if (key == "efficiencyMode" or key == "overLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" or key == "trainerReminders" or key == "crowdAutoSwitch") and ns.App then
+  if (key == "efficiencyMode" or key == "overLevel" or key == "overMobLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" or key == "trainerReminders" or key == "crowdAutoSwitch") and ns.App then
     ns.App:resolve("settings")
   end
 end
@@ -253,21 +255,22 @@ function SettingsUI:create()
   widgets[#widgets + 1] = cycle(panel, "Auto-accept", "autoAccept", -356, ACCEPT_MODES, ns.Display.autoAcceptLabel)
   widgets[#widgets + 1] = checkbox(panel, "Auto turn-in (Shift pauses)", "autoTurnin", -382)
   widgets[#widgets + 1] = checkbox(panel, "Auto-pick highest vendor-value reward", "autoPickReward", -408)
-  widgets[#widgets + 1] = checkbox(panel, "Trainer reminders (new spells, riding at 40)", "trainerReminders", -832)
-  widgets[#widgets + 1] = checkbox(panel, "Crowded objective: switch to the alternate for 10 min", "crowdAutoSwitch", -858)
+  widgets[#widgets + 1] = checkbox(panel, "Trainer reminders (new spells, riding at 40)", "trainerReminders", -882)
+  widgets[#widgets + 1] = checkbox(panel, "Crowded objective: switch to the alternate for 10 min", "crowdAutoSwitch", -908)
 
   widgets[#widgets + 1] = cycle(panel, "Efficiency", "efficiencyMode", -440, EFFICIENCY_MODES, ns.Display.efficiencyModeLabel)
   widgets[#widgets + 1] = slider(panel, "Max quest level above you", "overLevel", -468, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)
+  widgets[#widgets + 1] = slider(panel, "Max mob level above you", "overMobLevel", -518, 0, 10, 1, "%.0f", ns.Display.clampOverMobLevel)
 
-  widgets[#widgets + 1] = slider(panel, "Window scale", "scale", -518, 0.7, 1.6, 0.05, "%.2f", ns.Display.clampScale)
-  widgets[#widgets + 1] = slider(panel, "Font size", "fontScale", -568, 0.8, 1.6, 0.05, "%.2f", ns.Display.clampFontScale)
-  widgets[#widgets + 1] = slider(panel, "Backdrop opacity", "backdropAlpha", -618, 0.35, 0.95, 0.05, "%.2f", ns.Display.clampBackdropAlpha)
-  widgets[#widgets + 1] = slider(panel, "Arrow size", "arrowSize", -668, 36, 96, 2, "%.0f", ns.Display.clampArrowSize)
-  widgets[#widgets + 1] = slider(panel, "Area highlight opacity", "areaOpacity", -718, 0.1, 0.7, 0.05, "%.2f", ns.Display.clampAreaOpacity)
+  widgets[#widgets + 1] = slider(panel, "Window scale", "scale", -568, 0.7, 1.6, 0.05, "%.2f", ns.Display.clampScale)
+  widgets[#widgets + 1] = slider(panel, "Font size", "fontScale", -618, 0.8, 1.6, 0.05, "%.2f", ns.Display.clampFontScale)
+  widgets[#widgets + 1] = slider(panel, "Backdrop opacity", "backdropAlpha", -668, 0.35, 0.95, 0.05, "%.2f", ns.Display.clampBackdropAlpha)
+  widgets[#widgets + 1] = slider(panel, "Arrow size", "arrowSize", -718, 36, 96, 2, "%.0f", ns.Display.clampArrowSize)
+  widgets[#widgets + 1] = slider(panel, "Area highlight opacity", "areaOpacity", -768, 0.1, 0.7, 0.05, "%.2f", ns.Display.clampAreaOpacity)
 
   local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
   reset:SetSize(200, 22)
-  reset:SetPoint("TOPLEFT", 20, -770)
+  reset:SetPoint("TOPLEFT", 20, -820)
   reset:SetText("Reset window position")
   reset:SetScript("OnClick", function()
     ns.Progress.resetWindowLayout()
@@ -278,14 +281,14 @@ function SettingsUI:create()
   end)
 
   local note = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-  note:SetPoint("TOPLEFT", 20, -802)
+  note:SetPoint("TOPLEFT", 20, -852)
   note:SetPoint("RIGHT", -20, 0)
   note:SetJustifyH("LEFT")
   note:SetText("Hold Shift while talking to pause auto-accept / auto-turn-in. Never auto-accepts escorts, party shares, gold-cost, or elite quests (unless Auto-accept is All). Tracking stays log-driven. The recorder stays on your PC; nothing is uploaded.")
 
   -- Other addons: built on first show, because addons that load after
   -- TrueLevel are not known when this panel is created.
-  local otherY = -896
+  local otherY = -946
   local function buildOther()
     if panel._otherBuilt or not ns.Coexist then
       return
@@ -355,7 +358,7 @@ function SettingsUI:toggle()
   local f = self.panel
   f:SetParent(UIParent)
   f:ClearAllPoints()
-  f:SetSize(420, 860)
+  f:SetSize(420, 910)
   f:SetPoint("CENTER", 180, 20)
   f:SetFrameStrata("DIALOG")
   if f.SetBackdrop then
