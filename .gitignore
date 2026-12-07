@@ -1,2 +1,5 @@
 *.luac
 .DS_Store
+tools/__pycache__/
+tools/cache/
+__pycache__/

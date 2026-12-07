@@ -1,60 +1,108 @@
 # TrueLevel quest-DB sources
 
 The files under `DB/` are generated. Do not edit them by hand.
-Regenerate:
+Regenerate from the open server dump (primary) plus optional Questie
+gap-fill:
 
 ```bash
+tools/fetch_serverdb.sh /tmp/serverdb
+python3 tools/extract_serverdb.py \
+  --sql /tmp/serverdb/ClassicDB_1_12_1_z2815.sql.gz \
+  --maps tools/vendor/conversion.json \
+  --out tools/cache/server.lua
+
+# Optional: Questie Forever as cross-check / 9xxxx fill
 tools/fetch_questdb.sh /tmp/qdb-src
-lua5.1 tools/build_questdb.lua --src /tmp/qdb-src --out DB
+
+lua5.1 tools/build_questdb.lua \
+  --src /tmp/qdb-src \
+  --server tools/cache/server.lua \
+  --recorded tools/cache/recorded.lua \
+  --out DB
+
+# Questie-free build (reports coverage lost):
+lua5.1 tools/build_questdb.lua --no-questie --server tools/cache/server.lua --out /tmp/db-no-questie
 ```
 
-`tools/fetch_questdb.sh` is **not** required at addon load time. It only
-refreshes the GPL inputs when Forever (or QuestieDB) patches.
+`tools/fetch_*.sh` is **not** required at addon load time. It only
+refreshes GPL inputs when you rebuild `DB/`.
 
-## Chosen source: QuestieDB Forever (GPL-3.0)
+## Primary source: cMaNGOS classic-db (GPL-3.0)
 
 | Input | Upstream | License |
 | --- | --- | --- |
-| `foreverQuestDB.lua`, `foreverNpcDB.lua`, `foreverObjectDB.lua`, `foreverItemDB.lua` | [Questie/QuestieDB](https://github.com/Questie/QuestieDB) `data/Forever/` | GPL-3.0 (CurseForge + team consent for GPLv3 forks) |
-| `foreverBaseQuest.lua`, `foreverBaseNpc.lua`, `foreverBaseObject.lua` | QuestieDB `src/corrections/Forever/generated/` | GPL-3.0 |
-| `foreverQuestFixes.lua` | QuestieDB `src/corrections/Forever/` | GPL-3.0 |
-| `conversion.json` | QuestieDB `data/Forever/` (Classic 1.15.9 → Forever 1.60.1 uiMapID / AreaTable) | GPL-3.0 |
-| `zones.lua` | QuestieDB `src/corrections/enum/zones.lua` | GPL-3.0 |
-| TrueLevel overlay | `tools/forever_overlay.lua` | GPL-3.0 (this project) |
+| `ClassicDB_1_12_1_z2815.sql.gz` | [cmangos/classic-db](https://github.com/cmangos/classic-db) `Full_DB/` | **GPL-3.0** (`LICENSE.md` in that repo) |
+| Extracted cache | `tools/extract_serverdb.py` → `tools/cache/server.lua` | GPL-3.0 (derived) |
+| Map bounds / Classic→Forever assignment | `tools/vendor/conversion.json` from [Questie/QuestieDB](https://github.com/Questie/QuestieDB) `data/Forever/conversion.json` | GPL-3.0 |
+
+cMaNGOS `COPYRIGHT.md` notes that *World of Warcraft* is a Blizzard
+trademark and that the SQL is a fair-use demonstration of the
+emulator. TrueLevel consumes the **world database facts** (quest ids,
+starter/ender relations, spawn positions, loot sources, race/class
+masks, levels, chains) and converts coordinates itself. We do not
+ship the SQL dump.
+
+### Why not VMaNGOS as the primary dump
+
+VMaNGOS core is GPL-2.0-or-later. The companion `vmangos/database`
+world dump was **not reachable** from this environment (GitHub 404 /
+inaccessible). cMaNGOS classic-db is the same era of vanilla world
+data, explicitly **GPL-3.0**, and matches TrueLevel’s license. If a
+VMaNGOS dump becomes available, `extract_serverdb.py` accepts the
+same table names (`quest_template`, `creature`, `creature_questrelation`,
+`creature_involvedrelation`, `gameobject*`, `*_loot_template`).
+
+We did not scrape Wowhead or any site whose terms forbid it.
+
+## Gap-fill / cross-check: QuestieDB Forever (GPL-3.0)
+
+Used **only** to fill Forever-only 9xxxx content and as a build-time
+diff until our own data covers it. Per-record provenance in `ns._QD.P`
+marks `questie` so those rows can be dropped later (`--no-questie`).
+
+| Input | Upstream | License |
+| --- | --- | --- |
+| `foreverQuestDB.lua` and friends | QuestieDB `data/Forever/` | GPL-3.0 |
+| `foreverBase*` + `foreverQuestFixes.lua` | QuestieDB `src/corrections/Forever/` | GPL-3.0 |
 
 QuestieDB LICENSE.md also carries an “all rights reserved” disclaimer.
-CurseForge lists the project as GPL-3.0, and the Questie team has stated
-they are fine with GPLv3 forks of the data. TrueLevel is GPL-3.0 so the
-combination is license-compatible. Attribution is this file plus the
-header comment on every generated `DB/*.lua`.
+CurseForge lists the project as GPL-3.0, and the Questie team has
+stated they are fine with GPLv3 forks of the data. TrueLevel is
+GPL-3.0 so the combination is license-compatible.
 
-## Why not cMaNGOS / VMaNGOS as the primary dump
+## Recorded (in-game) and manual overlay
 
-cMaNGOS and VMaNGOS classic world databases are GPL and would also be
-legal. QuestieDB Forever is already:
+| Input | Where | Provenance |
+| --- | --- | --- |
+| Owner SavedVariables | `WTF\Account\<ACCOUNT>\SavedVariables\TrueLevel.lua` | `recorded` after `tools/ingest_recorded.lua` |
+| `/tl export` string | same ingest tool | `recorded` |
+| `tools/forever_overlay.lua` | this repo | `manual` (highest) |
 
-- converted onto Forever `uiMapID`s (Mulgore / EPL / Redridge / Stormwind
-  assignment changes are in `conversion.json`)
-- merged with a generated Forever delta (9xxxx quests, new NPCs)
-- patched by authored `foreverQuestFixes.lua`
+Override hierarchy: **manual > recorded > server-db > questie**.
 
-Re-extracting from mangos SQL and redoing that conversion would duplicate
-work and likely be *less* accurate for Forever. We did not scrape Wowhead
-or any site whose terms forbid it.
+## Coordinate conversion
 
-## What “Forever” means in this dump (honest)
+Mangos stores ADT world coordinates: **X north, Y west, Z up**.
+Blizzard uiMap percents are 0–100 with (0,0) at the top-left of the
+map texture. `tools/coords.py` uses `conversion.json` bounds:
 
-QuestieDB’s own conversion notes call the Forever files a **converted Era
-baseline, not complete Forever content**. TrueLevel therefore ships:
+```
+pctX = 100 * (left - worldY) / (left - right)
+pctY = 100 * (top  - worldX) / (top  - bottom)
+```
 
-1. Classic 1–60 quests remapped to Forever maps (assumed, unless a
-   curated guide step is marked `verified`).
-2. Forever-only quest IDs in the 9xxxx range from `foreverBaseQuest`
-   (present in the DB; not in-game verified one by one).
-3. A small TrueLevel overlay (`tools/forever_overlay.lua`) for differences
-   we have actually checked (currently: disable quest 1132).
+If the map `changed` (Mulgore, EPL, Redridge, Stormwind assignment),
+Forever scale/offset coefficients are applied. The smallest containing
+outdoor map wins (Elwynn over Eastern Kingdoms). Points outside
+−2..102 are dropped; survivors are clamped to 0–100 and clustered
+to at most four points per entity per map.
 
-See README “Verified vs assumed” for travel / boats / missing continents.
+Validated against Forever-verified Human 1–10 NPCs:
+
+| NPC | Expected | Converted | Error (map %) |
+| --- | --- | --- | --- |
+| Marshal McBride (197) | 1429 48.8, 41.6 | 1429 48.9, 41.6 | 0.1 |
+| Deputy Willem (823) | 1429 48.2, 42.8 | 1429 48.2, 42.9 | 0.1 |
 
 ## Compact schema
 
@@ -65,5 +113,7 @@ objItems, parent }`
 
 `flags`: bit0 dungeon/raid, bit1 repeatable, bit2 Forever-only id (≥90000).
 
-Empty lists are the token `n`. Spawns are clustered to at most four
-points per entity per map so the in-game table stays small.
+`ns._QD.P[id]` is sparse provenance: `0` server-db, `1` questie,
+`2` recorded, `3` manual. Missing `P[id]` means server-db.
+
+Empty lists are the token `n`.

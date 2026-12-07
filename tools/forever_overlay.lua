@@ -29,7 +29,7 @@ return {
   assumed = {
     "QuestieDB Forever files are a converted Classic 1.15.9 baseline plus generated Forever deltas (foreverBase*) and authored foreverQuestFixes. QuestieDB itself labels this 'converted Era baseline, not complete Forever content'.",
     "Hyjal / Riverglades / Darkspear Islands / Skyborne race bits are present when Questie encoded them; we did not independently verify every 9xxxx quest in a live client.",
-    "NPC/object coordinates are Questie spawn clusters remapped onto Forever uiMapIDs. Treat as Classic-era percents unless a curated guide step sets coordsVerified.",
+    "NPC/object coordinates are cMaNGOS world coords converted to Forever uiMap percents (tools/coords.py). Treat as Classic-era percents unless a curated guide step sets coordsVerified or the recorder has overwritten the spawn.",
     "Dungeon / raid / repeatable quests are in the DB but the planner skips them unless they are already in the quest log.",
   },
 }

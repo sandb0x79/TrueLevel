@@ -54,6 +54,20 @@ function QuestDB.row(id)
   return ns._QD.Q[id]
 end
 
+-- Sparse: missing P[id] means server-db (0). 1 questie, 2 recorded, 3 manual.
+function QuestDB.provenance(id)
+  if not id or not QuestDB.ready() then
+    return nil
+  end
+  if not QuestDB.row(id) then
+    return nil
+  end
+  if ns._QD.P and ns._QD.P[id] then
+    return ns._QD.P[id]
+  end
+  return 0
+end
+
 function QuestDB.name(id)
   local q = QuestDB.row(id)
   return q and q[1] or nil

@@ -60,7 +60,23 @@ GetZoneText = function()
   return _G.MockPlayer and _G.MockPlayer.zone or "Elwynn Forest"
 end
 UnitAffectingCombat = function()
-  return false
+  return _G.MockPlayer and _G.MockPlayer.combat or false
+end
+GetTime = function()
+  return _G.MockNow or 0
+end
+UnitGUID = function(unit)
+  local p = _G.MockPlayer or {}
+  if unit == "target" then
+    return p.targetGUID
+  end
+  if unit == "mouseover" then
+    return p.mouseoverGUID
+  end
+  if unit == "npc" or unit == "questnpc" then
+    return p.npcGUID
+  end
+  return p.guid
 end
 
 C_Map = {

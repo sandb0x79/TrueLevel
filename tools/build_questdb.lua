@@ -1,23 +1,34 @@
 --[[
   TrueLevel quest-DB generator.
 
-  Reads QuestieDB Forever Lua (GPL-3.0) from --src and writes compact
-  addon tables under DB/. Run from the repo root:
+  Primary baseline: cMaNGOS classic world SQL via tools/cache/server.lua
+  (GPL-3.0). QuestieDB Forever is an optional gap-fill / cross-check.
+  Recorded ingest and tools/forever_overlay.lua overlay on top.
 
-    lua5.1 tools/build_questdb.lua --src /path/to/qdb-src --out DB
+    lua5.1 tools/build_questdb.lua \
+      --src /tmp/qdb-src \
+      --server tools/cache/server.lua \
+      --recorded tools/cache/recorded.lua \
+      --out DB
 
-  Expected --src files (see tools/fetch_questdb.sh):
-    foreverQuestDB.lua foreverNpcDB.lua foreverObjectDB.lua foreverItemDB.lua
-    foreverBaseQuest.lua foreverBaseNpc.lua foreverBaseObject.lua
-    foreverQuestFixes.lua  (optional)
-    conversion.json zones.lua expansions.lua
+    lua5.1 tools/build_questdb.lua --no-questie --server tools/cache/server.lua --out DB
 ]]
 
 local SRC, OUT = ".", "DB"
+local SERVER = "tools/cache/server.lua"
+local RECORDED = "tools/cache/recorded.lua"
+local NO_QUESTIE = false
+local DIFF_OUT = "tools/cache/diff-server-questie.txt"
 for i = 1, #arg do
   if arg[i] == "--src" then SRC = arg[i + 1] or SRC end
   if arg[i] == "--out" then OUT = arg[i + 1] or OUT end
+  if arg[i] == "--server" then SERVER = arg[i + 1] or SERVER end
+  if arg[i] == "--recorded" then RECORDED = arg[i + 1] or RECORDED end
+  if arg[i] == "--no-questie" then NO_QUESTIE = true end
+  if arg[i] == "--diff" then DIFF_OUT = arg[i + 1] or DIFF_OUT end
 end
+
+local PROV = dofile("tools/provenance.lua")
 
 local function read(path)
   local f, err = io.open(path, "r")
@@ -218,16 +229,28 @@ local function load_correction(path, modName)
   return {}
 end
 
-print("Loading QuestieDB Forever blobs from " .. SRC)
-local quests = load_blob(SRC .. "/foreverQuestDB.lua")
-local npcs = load_blob(SRC .. "/foreverNpcDB.lua")
-local objects = load_blob(SRC .. "/foreverObjectDB.lua")
-local items = load_blob(SRC .. "/foreverItemDB.lua")
-print(string.format("  base quests=%d npcs=%d objects=%d items=%d",
-  (function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end)(quests),
-  (function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end)(npcs),
-  (function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end)(objects),
-  (function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end)(items)))
+local quests, npcs, objects, items = {}, {}, {}, {}
+local haveQuestie = false
+if not NO_QUESTIE then
+  local probe = read(SRC .. "/foreverQuestDB.lua")
+  if probe then
+    haveQuestie = true
+    print("Loading QuestieDB Forever blobs from " .. SRC)
+    quests = load_blob(SRC .. "/foreverQuestDB.lua")
+    npcs = load_blob(SRC .. "/foreverNpcDB.lua")
+    objects = load_blob(SRC .. "/foreverObjectDB.lua")
+    items = load_blob(SRC .. "/foreverItemDB.lua")
+    print(string.format("  base quests=%d npcs=%d objects=%d items=%d",
+      (function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end)(quests),
+      (function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end)(npcs),
+      (function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end)(objects),
+      (function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end)(items)))
+  else
+    print("Questie src missing at " .. SRC .. "; continuing without it")
+  end
+else
+  print("Questie gap-fill disabled (--no-questie)")
+end
 
 local function empty_row()
   local r = {}
@@ -310,44 +333,48 @@ local function merge_entity(dest, patch, keyset)
   return dest
 end
 
-print("Applying Forever delta-base (quests/npcs/objects)...")
-local qDelta = load_correction(SRC .. "/foreverBaseQuest.lua", "ForeverBaseQuest")
-local nq = 0
-for id, patch in pairs(qDelta) do
-  nq = nq + 1
-  quests[id] = quests[id] or empty_row()
-  apply_patch(quests[id], patch)
-end
-print("  quest patches", nq)
+if haveQuestie then
+  print("Applying Forever delta-base (quests/npcs/objects)...")
+  local qDelta = load_correction(SRC .. "/foreverBaseQuest.lua", "ForeverBaseQuest")
+  local nq = 0
+  for id, patch in pairs(qDelta) do
+    nq = nq + 1
+    quests[id] = quests[id] or empty_row()
+    apply_patch(quests[id], patch)
+  end
+  print("  quest patches", nq)
 
-local nDelta = load_correction(SRC .. "/foreverBaseNpc.lua", "ForeverBaseNpc")
-local nn = 0
-for id, patch in pairs(nDelta) do
-  nn = nn + 1
-  npcs[id] = merge_entity(npcs[id], patch, npcKeys)
-end
-print("  npc patches", nn)
+  local nDelta = load_correction(SRC .. "/foreverBaseNpc.lua", "ForeverBaseNpc")
+  local nn = 0
+  for id, patch in pairs(nDelta) do
+    nn = nn + 1
+    npcs[id] = merge_entity(npcs[id], patch, npcKeys)
+  end
+  print("  npc patches", nn)
 
-local oDelta = load_correction(SRC .. "/foreverBaseObject.lua", "ForeverBaseObject")
-local no = 0
-for id, patch in pairs(oDelta) do
-  no = no + 1
-  objects[id] = merge_entity(objects[id], patch, objectKeys)
-end
-print("  object patches", no)
+  local oDelta = load_correction(SRC .. "/foreverBaseObject.lua", "ForeverBaseObject")
+  local no = 0
+  for id, patch in pairs(oDelta) do
+    no = no + 1
+    objects[id] = merge_entity(objects[id], patch, objectKeys)
+  end
+  print("  object patches", no)
 
-local qFixes = load_correction(SRC .. "/foreverQuestFixes.lua", "ForeverQuestFixes")
-local nf = 0
-for id, patch in pairs(qFixes) do
-  nf = nf + 1
-  quests[id] = quests[id] or empty_row()
-  apply_patch(quests[id], patch)
+  local qFixes = load_correction(SRC .. "/foreverQuestFixes.lua", "ForeverQuestFixes")
+  local nf = 0
+  for id, patch in pairs(qFixes) do
+    nf = nf + 1
+    quests[id] = quests[id] or empty_row()
+    apply_patch(quests[id], patch)
+  end
+  print("  authored quest fixes", nf)
 end
-print("  authored quest fixes", nf)
 
 -- AreaTable id -> Forever uiMapID (QuestieDB conversion.json + known vanilla map).
 local areaToMap = {
-  [1]=1426,[3]=1418,[4]=1419,[8]=1435,[10]=1431,[11]=1437,[12]=1429,[14]=1411,
+  [1]=1426,[3]=1418,[4]=1419,[8]=1435,[9]=1429,[10]=1431,[11]=1437,[12]=1429,[14]=1411,
+  [24]=1429,[34]=1429,[59]=1429,[132]=1426,[154]=1420,[155]=1420,[188]=1438,
+  [220]=1412,[221]=1412,[256]=1438,[363]=1411,[364]=1411,[365]=1411,
   [15]=1445,[16]=1447,[17]=1413,[28]=1422,[33]=1434,[36]=1416,[38]=1432,[40]=1436,
   [41]=1430,[44]=1433,[45]=1417,[46]=1428,[47]=1425,[51]=1427,[85]=1420,[130]=1421,
   [139]=1423,[141]=1438,[148]=1439,[215]=1412,[267]=1424,[331]=1440,[357]=1444,
@@ -537,8 +564,10 @@ local stats = {
   quests = 0, named = 0, foreverNew = 0, disabled = 0, dungeon = 0,
   repeatable = 0, alliance = 0, horde = 0, both = 0, withStart = 0,
   missingName = 0, coords = 0,
+  provServer = 0, provQuestie = 0, provRecorded = 0, provManual = 0,
 }
 
+local Pout = {}
 local Qout = {}
 for id, row in pairs(quests) do
   if type(id) == "number" and type(row) == "table" and not overlayDisable[id] then
@@ -622,6 +651,7 @@ for id, row in pairs(quests) do
         sn, so, si, en, eo, ids_of(preS), ids_of(preG), ids_of(excl),
         oc, oo, oi, parent, zone,
       }
+      Pout[id] = PROV.QUESTIE
       stats.quests = stats.quests + 1
       stats.named = stats.named + 1
     else
@@ -701,6 +731,262 @@ for id, _ in pairs(neededObj) do
   end
 end
 
+local function list_or_nil(v)
+  if type(v) ~= "table" or #v == 0 then
+    return nil
+  end
+  return v
+end
+
+local function server_quest_row(id, q)
+  local zone = tonumber(q.zone) or 0
+  local ui = 0
+  if zone > 0 then
+    ui = areaToMap[zone] or 0
+  end
+  if ui == 0 and zone >= 1411 then
+    ui = toUi(zone) or 0
+  end
+  local packedFlags = 0
+  if q.dungeon then
+    packedFlags = packedFlags + 1
+  end
+  if q.repeatable then
+    packedFlags = packedFlags + 2
+  end
+  if id >= 90000 then
+    packedFlags = packedFlags + 4
+  end
+  return {
+    q.name or "",
+    tonumber(q.qlevel) or 0,
+    tonumber(q.minlevel) or 0,
+    tonumber(q.races) or 0,
+    tonumber(q.classes) or 0,
+    ui,
+    packedFlags,
+    tonumber(q.next) or 0,
+    list_or_nil(q.sn), list_or_nil(q.so), list_or_nil(q.si),
+    list_or_nil(q.en), list_or_nil(q.eo),
+    list_or_nil(q.preS), list_or_nil(q.preG), list_or_nil(q.excl),
+    list_or_nil(q.oc), list_or_nil(q.oo), list_or_nil(q.oi),
+    tonumber(q.parent) or 0,
+    zone,
+  }
+end
+
+local function overlay_entity(dest, id, name, packed)
+  dest[id] = { name or "", packed }
+end
+
+local function first_point_of(packed)
+  if type(packed) ~= "table" or not packed[1] or not packed[1][2] then
+    return nil
+  end
+  local ui = packed[1][1]
+  local pt = packed[1][2][1]
+  if not pt then
+    return nil
+  end
+  return ui, pt[1], pt[2]
+end
+
+local questieSnapshot = {}
+for id, q in pairs(Qout) do
+  questieSnapshot[id] = { name = q[1], sn = q[9] }
+end
+
+local function load_lua_table(path)
+  local text = read(path)
+  if not text then
+    return nil
+  end
+  local fn, err = loadstring(text, path)
+  if not fn then
+    io.stderr:write("skip " .. path .. ": " .. tostring(err) .. "\n")
+    return nil
+  end
+  local ok, data = pcall(fn)
+  if not ok or type(data) ~= "table" then
+    io.stderr:write("exec fail " .. path .. ": " .. tostring(data) .. "\n")
+    return nil
+  end
+  return data
+end
+
+local function apply_named_dump(dump, prov)
+  if type(dump) ~= "table" then
+    return 0
+  end
+  local nq = 0
+  if type(dump.quests) == "table" then
+    for id, q in pairs(dump.quests) do
+      if type(id) == "number" and type(q) == "table" and type(q.name) == "string" and q.name ~= "" then
+        if not overlayDisable[id] then
+          Qout[id] = server_quest_row(id, q)
+          if prov == PROV.SERVER then
+            Pout[id] = nil
+          else
+            Pout[id] = prov
+          end
+          nq = nq + 1
+        end
+      end
+    end
+  end
+  if type(dump.npcs) == "table" then
+    for id, e in pairs(dump.npcs) do
+      if type(id) == "number" and type(e) == "table" then
+        overlay_entity(Nout, id, e.name, e.spawns)
+      end
+    end
+  end
+  if type(dump.objects) == "table" then
+    for id, e in pairs(dump.objects) do
+      if type(id) == "number" and type(e) == "table" then
+        overlay_entity(Oout, id, e.name, e.spawns)
+      end
+    end
+  end
+  if type(dump.items) == "table" then
+    for id, e in pairs(dump.items) do
+      if type(id) == "number" and type(e) == "table" then
+        Iout[id] = { list_or_nil(e.npcDrops or e[1]), list_or_nil(e.objDrops or e[2]) }
+      end
+    end
+  end
+  return nq
+end
+
+local serverDump = load_lua_table(SERVER)
+if serverDump then
+  local n = apply_named_dump(serverDump, PROV.SERVER)
+  print("Overlaid server-db quests", n, "from", SERVER)
+else
+  print("No server dump at " .. SERVER .. " (run tools/extract_serverdb.py)")
+end
+
+local recordedDump = load_lua_table(RECORDED)
+if recordedDump then
+  local n = apply_named_dump(recordedDump, PROV.RECORDED)
+  print("Overlaid recorded quests", n, "from", RECORDED)
+end
+
+-- Diff report: Questie vs server (before recorded), for gap-fill planning.
+if serverDump and next(questieSnapshot) and DIFF_OUT then
+  local onlyQ, onlyS, nameMis, startMis, coordMis = {}, {}, {}, {}, {}
+  local sQuests = serverDump.quests or {}
+  for id in pairs(questieSnapshot) do
+    if not sQuests[id] then
+      onlyQ[#onlyQ + 1] = id
+    end
+  end
+  for id in pairs(sQuests) do
+    if not questieSnapshot[id] then
+      onlyS[#onlyS + 1] = id
+    end
+  end
+  local function idset(list)
+    local t = {}
+    if type(list) == "table" then
+      for i = 1, #list do
+        t[list[i]] = true
+      end
+    end
+    return t
+  end
+  local function same_ids(a, b)
+    local A, B = idset(a), idset(b)
+    for k in pairs(A) do
+      if not B[k] then
+        return false
+      end
+    end
+    for k in pairs(B) do
+      if not A[k] then
+        return false
+      end
+    end
+    return true
+  end
+  for id, snap in pairs(questieSnapshot) do
+    local sq = sQuests[id]
+    if sq then
+      if sq.name and snap.name and sq.name ~= snap.name then
+        nameMis[#nameMis + 1] = id
+      end
+      if not same_ids(snap.sn, sq.sn) then
+        startMis[#startMis + 1] = id
+      end
+    end
+  end
+  if type(serverDump.npcs) == "table" then
+    for id, e in pairs(serverDump.npcs) do
+      local qe = Nout[id] -- already overlaid; compare via Questie original if present
+      -- Use packed server vs leftover: skip if no Questie row originally.
+    end
+  end
+  -- Coord disagreements: Questie Nout was overwritten. Re-pack a few known NPCs
+  -- from leftover snapshot is gone; compare server vs Questie-named lookup in npcs.
+  if type(npcs) == "table" then
+    for id, e in pairs(serverDump.npcs or {}) do
+      local qrow = npcs[id]
+      if qrow then
+        local qpacked = pack_spawns(qrow[7])
+        local spacked = e.spawns
+        local qui, qx, qy = first_point_of(qpacked)
+        local sui, sx, sy = first_point_of(spacked)
+        if qui and sui and qui == sui and qx and sx then
+          local dx, dy = qx - sx, qy - sy
+          local d = math.sqrt(dx * dx + dy * dy)
+          if d > 5 then
+            coordMis[#coordMis + 1] = { id, d, qui, qx, qy, sx, sy }
+          end
+        end
+      end
+    end
+  end
+  table.sort(onlyQ)
+  table.sort(onlyS)
+  table.sort(nameMis)
+  table.sort(startMis)
+  os.execute("mkdir -p tools/cache")
+  local lines = {
+    string.format("TrueLevel server vs Questie diff\nserver=%s\n", SERVER),
+    string.format("only_questie %d\n", #onlyQ),
+    string.format("only_server %d\n", #onlyS),
+    string.format("name_mismatch %d\n", #nameMis),
+    string.format("starter_npc_mismatch %d\n", #startMis),
+    string.format("npc_coord_gt_5pct %d\n", #coordMis),
+    "--- only_questie (first 40) ---\n",
+  }
+  for i = 1, math.min(40, #onlyQ) do
+    local id = onlyQ[i]
+    local snap = questieSnapshot[id]
+    lines[#lines + 1] = string.format("%d\t%s\n", id, snap and snap.name or "")
+  end
+  lines[#lines + 1] = "--- only_server (first 40) ---\n"
+  for i = 1, math.min(40, #onlyS) do
+    local id = onlyS[i]
+    local q = sQuests[id]
+    lines[#lines + 1] = string.format("%d\t%s\n", id, q and q.name or "")
+  end
+  lines[#lines + 1] = "--- coord mismatches (first 20) ---\n"
+  table.sort(coordMis, function(a, b) return a[2] > b[2] end)
+  for i = 1, math.min(20, #coordMis) do
+    local c = coordMis[i]
+    lines[#lines + 1] = string.format("npc %d d=%.1f ui=%d questie=%.1f,%.1f server=%.1f,%.1f\n",
+      c[1], c[2], c[3], c[4], c[5], c[6], c[7])
+  end
+  write(DIFF_OUT, table.concat(lines))
+  print("Wrote", DIFF_OUT,
+    "only_questie", #onlyQ, "only_server", #onlyS,
+    "coord>5%", #coordMis)
+  stats.onlyQuestie = #onlyQ
+  stats.onlyServer = #onlyS
+  stats.coordMismatch = #coordMis
+end
+
 local function first_spawn_ui(list, lookup)
   if type(list) ~= "table" then
     return 0
@@ -765,23 +1051,30 @@ local function enc_list(t)
 end
 
 local function enc_spawns(packed)
-  if not packed then
+  if type(packed) ~= "table" or #packed == 0 then
     return "n"
   end
   local b = { "{" }
+  local any = false
   for i = 1, #packed do
-    if i > 1 then
-      b[#b + 1] = ","
-    end
     local ui, pts = packed[i][1], packed[i][2]
-    b[#b + 1] = "{" .. ui .. ",{"
-    for j = 1, #pts do
-      if j > 1 then
+    if type(ui) == "number" and type(pts) == "table" and #pts > 0 then
+      if any then
         b[#b + 1] = ","
       end
-      b[#b + 1] = string.format("{%.1f,%.1f}", pts[j][1], pts[j][2])
+      any = true
+      b[#b + 1] = "{" .. ui .. ",{"
+      for j = 1, #pts do
+        if j > 1 then
+          b[#b + 1] = ","
+        end
+        b[#b + 1] = string.format("{%.1f,%.1f}", pts[j][1], pts[j][2])
+      end
+      b[#b + 1] = "}}"
     end
-    b[#b + 1] = "}}"
+  end
+  if not any then
+    return "n"
   end
   b[#b + 1] = "}"
   return table.concat(b)
@@ -798,14 +1091,73 @@ local function num(v)
   return tostring(v)
 end
 
+-- Recompute stats after merge (Questie counts were intermediate).
+stats.quests, stats.foreverNew, stats.dungeon, stats.repeatable = 0, 0, 0, 0
+stats.alliance, stats.horde, stats.both, stats.withStart = 0, 0, 0, 0
+stats.provServer, stats.provQuestie, stats.provRecorded, stats.provManual = 0, 0, 0, 0
+stats.coords = 0
+for id, q in pairs(Qout) do
+  stats.quests = stats.quests + 1
+  local flags = tonumber(q[7]) or 0
+  if math.floor(flags / 1) % 2 == 1 then
+    stats.dungeon = stats.dungeon + 1
+  end
+  if math.floor(flags / 2) % 2 == 1 then
+    stats.repeatable = stats.repeatable + 1
+  end
+  if id >= 90000 or math.floor(flags / 4) % 2 == 1 then
+    stats.foreverNew = stats.foreverNew + 1
+  end
+  local races = tonumber(q[4]) or 0
+  local low = races % 4294967296
+  if low == 0 then
+    stats.both = stats.both + 1
+  elseif math.floor(low / 1) % 2 == 1 or math.floor(low / 4) % 2 == 1 or math.floor(low / 8) % 2 == 1 or math.floor(low / 64) % 2 == 1 then
+    stats.alliance = stats.alliance + 1
+  else
+    stats.horde = stats.horde + 1
+  end
+  if q[9] or q[10] or q[11] then
+    stats.withStart = stats.withStart + 1
+  end
+  local p = Pout[id]
+  if p == PROV.QUESTIE then
+    stats.provQuestie = stats.provQuestie + 1
+  elseif p == PROV.RECORDED then
+    stats.provRecorded = stats.provRecorded + 1
+  elseif p == PROV.MANUAL then
+    stats.provManual = stats.provManual + 1
+  else
+    stats.provServer = stats.provServer + 1
+  end
+end
+for _, row in pairs(Nout) do
+  if row[2] then
+    stats.coords = stats.coords + 1
+  end
+end
+for _, row in pairs(Oout) do
+  if row[2] then
+    stats.coords = stats.coords + 1
+  end
+end
+
 os.execute("mkdir -p " .. OUT)
 
-local header = "-- Generated by tools/build_questdb.lua from QuestieDB Forever data (GPL-3.0).\n-- Do not edit by hand. See tools/SOURCES.md.\nlocal ns=TrueLevel\nns._QD=ns._QD or {}\nlocal n=nil\n"
+local srcLabel = "cMaNGOS classic-db"
+if haveQuestie then
+  srcLabel = "cMaNGOS classic-db + QuestieDB Forever gap-fill"
+end
+if NO_QUESTIE then
+  srcLabel = "cMaNGOS classic-db (Questie-free)"
+end
+local header = "-- Generated by tools/build_questdb.lua. Primary: cMaNGOS classic-db (GPL-3.0).\n-- Do not edit by hand. See tools/SOURCES.md.\nlocal ns=TrueLevel\nns._QD=ns._QD or {}\nlocal n=nil\n"
 
 -- Meta
 local meta = {
   header,
-  "ns._QD.meta={v=1,source='QuestieDB Forever',license='GPL-3.0'}\n",
+  string.format("ns._QD.meta={v=2,source=%q,license='GPL-3.0',questie=%s}\n",
+    srcLabel, haveQuestie and "true" or "false"),
   "ns._QD.mapName={",
 }
 local maps = {}
@@ -892,7 +1244,25 @@ Alliance={1429,1426,1438,1436,1432,1439,1433,1431,1437,1440,1442,1441,1434,1424,
 Horde={1411,1412,1420,1413,1421,1442,1440,1441,1424,1417,1443,1434,1445,1435,1418,1446,1444,1425,1449,1448,1452,1428,1422,1423,1451,1419},
 }
 ]]
+-- Sparse provenance: missing id means server-db (0).
+ib[#ib + 1] = "local P={}\nns._QD.P=P\n"
+local pids = {}
+for id, p in pairs(Pout) do
+  if p and p ~= 0 then
+    pids[#pids + 1] = id
+  end
+end
+table.sort(pids)
+for i = 1, #pids do
+  local id = pids[i]
+  ib[#ib + 1] = string.format("P[%d]=%d\n", id, Pout[id])
+end
 write(OUT .. "/Index.lua", table.concat(ib))
+
+local nNpc, nObj, nItem = 0, 0, 0
+for _ in pairs(Nout) do nNpc = nNpc + 1 end
+for _ in pairs(Oout) do nObj = nObj + 1 end
+for _ in pairs(Iout) do nItem = nItem + 1 end
 
 write(OUT .. "/stats.json", string.format([[{
   "quests": %d,
@@ -909,13 +1279,25 @@ write(OUT .. "/stats.json", string.format([[{
   "items": %d,
   "entitiesWithCoords": %d,
   "zonesIndexed": %d,
-  "missingName": %d
+  "missingName": %d,
+  "provServer": %d,
+  "provQuestie": %d,
+  "provRecorded": %d,
+  "provManual": %d,
+  "onlyQuestie": %d,
+  "onlyServer": %d,
+  "coordMismatch": %d,
+  "questieEnabled": %s
 }
 ]], stats.quests, stats.foreverNew, stats.disabled, stats.dungeon, stats.repeatable,
   stats.alliance, stats.horde, stats.both, stats.withStart,
-  (function() local n=0 for _ in pairs(Nout) do n=n+1 end return n end)(),
-  (function() local n=0 for _ in pairs(Oout) do n=n+1 end return n end)(),
-  (function() local n=0 for _ in pairs(Iout) do n=n+1 end return n end)(),
-  stats.coords, #zids, stats.missingName))
+  nNpc, nObj, nItem,
+  stats.coords, #zids, stats.missingName,
+  stats.provServer, stats.provQuestie, stats.provRecorded, stats.provManual,
+  stats.onlyQuestie or 0, stats.onlyServer or 0, stats.coordMismatch or 0,
+  haveQuestie and "true" or "false"))
 
-print("Wrote " .. OUT .. " stats.quests=" .. stats.quests .. " foreverNew=" .. stats.foreverNew)
+print("Wrote " .. OUT .. " stats.quests=" .. stats.quests
+  .. " server=" .. stats.provServer
+  .. " questie=" .. stats.provQuestie
+  .. " foreverNew=" .. stats.foreverNew)

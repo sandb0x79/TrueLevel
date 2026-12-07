@@ -1,0 +1,588 @@
+--[[
+  In-game data recorder. Off the combat log and off OnUpdate.
+
+  Logs quest accept/turn-in (NPC/object + player uiMap percent), objective
+  progress with position, throttled NPC sightings, unknown quest details,
+  and taxi/boat usage. Compact SavedVariables with dedup and caps.
+  Nothing is sent anywhere; share via the SavedVariables file or /tl export.
+]]
+
+local ns = TrueLevel
+local Recorder = {}
+ns.Recorder = Recorder
+
+Recorder.VERSION = 1
+Recorder.CAPS = {
+  accept = 500,
+  turnin = 500,
+  obj = 1000,
+  npc = 2000,
+  unknown = 100,
+  travel = 200,
+}
+-- Round coords to 0.1 so nearby samples collapse.
+local GRID = 10
+-- Mouseover / target: one sample per NPC per cell per this many seconds.
+local NPC_THROTTLE = 8
+local NPC_CELL = 1.5
+
+local lastNpcAt = {}
+
+function Recorder.resetThrottle()
+  lastNpcAt = {}
+end
+
+local function round1(x)
+  if not x then
+    return nil
+  end
+  return math.floor(x * GRID + 0.5) / GRID
+end
+
+local function now()
+  if GetTime then
+    return GetTime()
+  end
+  return os.time()
+end
+
+function Recorder.defaults()
+  return {
+    ver = Recorder.VERSION,
+    accept = {},
+    turnin = {},
+    obj = {},
+    npc = {},
+    unknown = {},
+    travel = {},
+    stats = { dropped = 0, hoursHint = 0, started = 0 },
+  }
+end
+
+function Recorder.enabled()
+  local db = ns.accountDB or TrueLevelAccountDB
+  if db and db.settings and db.settings.recorder ~= nil then
+    return db.settings.recorder and true or false
+  end
+  if ns.Settings and ns.Settings.get then
+    local v = ns.Settings.get("recorder")
+    if v == nil then
+      return true
+    end
+    return v and true or false
+  end
+  return true
+end
+
+function Recorder.store()
+  local db = ns.accountDB
+  if not db then
+    if TrueLevelAccountDB then
+      db = TrueLevelAccountDB
+      ns.accountDB = db
+    else
+      TrueLevelAccountDB = { settings = { recorder = true }, recorder = Recorder.defaults() }
+      db = TrueLevelAccountDB
+      ns.accountDB = db
+    end
+  end
+  db.recorder = db.recorder or Recorder.defaults()
+  local r = db.recorder
+  r.accept = r.accept or {}
+  r.turnin = r.turnin or {}
+  r.obj = r.obj or {}
+  r.npc = r.npc or {}
+  r.unknown = r.unknown or {}
+  r.travel = r.travel or {}
+  r.stats = r.stats or { dropped = 0, hoursHint = 0, started = 0 }
+  if (r.stats.started or 0) == 0 then
+    r.stats.started = now()
+  end
+  return r
+end
+
+local function count(t)
+  local n = 0
+  if type(t) ~= "table" then
+    return 0
+  end
+  for _ in pairs(t) do
+    n = n + 1
+  end
+  return n
+end
+
+function Recorder.counts(store)
+  store = store or Recorder.store()
+  return {
+    accept = count(store.accept),
+    turnin = count(store.turnin),
+    obj = count(store.obj),
+    npc = count(store.npc),
+    unknown = count(store.unknown),
+    travel = type(store.travel) == "table" and #store.travel or 0,
+    dropped = store.stats and store.stats.dropped or 0,
+  }
+end
+
+local function drop(store)
+  store.stats = store.stats or { dropped = 0 }
+  store.stats.dropped = (store.stats.dropped or 0) + 1
+end
+
+function Recorder.playerPos()
+  local mapID
+  if ns.Compat and ns.Compat.bestMapForPlayer then
+    mapID = ns.Compat.bestMapForPlayer()
+  end
+  if not mapID then
+    return nil
+  end
+  local x, y
+  if ns.Compat and ns.Compat.playerMapXY then
+    x, y = ns.Compat.playerMapXY(mapID)
+  end
+  if ns.Util and ns.Util.toPercent then
+    x, y = ns.Util.toPercent(x, y)
+  elseif x and x <= 1 then
+    x, y = x * 100, (y or 0) * 100
+  end
+  if not x or not y then
+    return nil
+  end
+  return mapID, round1(x), round1(y)
+end
+
+local function parseCreatureId(guid)
+  if type(guid) ~= "string" then
+    return nil
+  end
+  -- Creature-0-server-instance-zone-id-spawn  (modern)
+  local id = guid:match("[Cc]reature%-%d+%-%d+%-%d+%-%d+%-(%d+)")
+  if id then
+    return tonumber(id)
+  end
+  -- GameObject-0-...-id-spawn
+  id = guid:match("[Gg]ame[Oo]bject%-%d+%-%d+%-%d+%-%d+%-(%d+)")
+  if id then
+    return tonumber(id), "object"
+  end
+  -- Classic hex GUID: 0xF13xxxNNNNNNNN where bits encode type+id. Skip.
+  return nil
+end
+
+function Recorder.unitNpcId(unit)
+  if not unit or not UnitGUID then
+    return nil
+  end
+  local guid = UnitGUID(unit)
+  local id, kind = parseCreatureId(guid)
+  if kind == "object" then
+    return nil, id
+  end
+  return id, nil
+end
+
+function Recorder.talkingNpc()
+  local npc, obj
+  npc = Recorder.unitNpcId("questnpc")
+  if npc then
+    return npc, nil
+  end
+  npc = Recorder.unitNpcId("npc")
+  if npc then
+    return npc, nil
+  end
+  npc, obj = Recorder.unitNpcId("target")
+  return npc, obj
+end
+
+local function inCombat()
+  if UnitAffectingCombat then
+    return UnitAffectingCombat("player") and true or false
+  end
+  return false
+end
+
+function Recorder.logAccept(questID, npcID, objID, ui, x, y)
+  if not questID then
+    return false
+  end
+  local store = Recorder.store()
+  if store.accept[questID] then
+    return false
+  end
+  if count(store.accept) >= Recorder.CAPS.accept then
+    drop(store)
+    return false
+  end
+  store.accept[questID] = { npc = npcID or 0, obj = objID or 0, ui = ui or 0, x = x or 0, y = y or 0 }
+  return true
+end
+
+function Recorder.logTurnin(questID, npcID, objID, ui, x, y)
+  if not questID then
+    return false
+  end
+  local store = Recorder.store()
+  if store.turnin[questID] then
+    return false
+  end
+  if count(store.turnin) >= Recorder.CAPS.turnin then
+    drop(store)
+    return false
+  end
+  store.turnin[questID] = { npc = npcID or 0, obj = objID or 0, ui = ui or 0, x = x or 0, y = y or 0 }
+  return true
+end
+
+local function objKey(questID, kind, entity, ui, x, y)
+  return string.format("%d:%s:%d:%d:%.1f:%.1f", questID, kind or "?", entity or 0, ui or 0, x or 0, y or 0)
+end
+
+function Recorder.logObjective(questID, kind, entity, ui, x, y)
+  if not questID then
+    return false
+  end
+  local store = Recorder.store()
+  local key = objKey(questID, kind, entity, ui, x, y)
+  if store.obj[key] then
+    return false
+  end
+  if count(store.obj) >= Recorder.CAPS.obj then
+    drop(store)
+    return false
+  end
+  store.obj[key] = { q = questID, k = kind or "?", e = entity or 0, ui = ui or 0, x = x or 0, y = y or 0 }
+  return true
+end
+
+function Recorder.logNpc(npcID, ui, x, y)
+  if not npcID or npcID == 0 or not ui then
+    return false
+  end
+  x, y = round1(x), round1(y)
+  local store = Recorder.store()
+  local bucket = store.npc[npcID]
+  local isNew = type(bucket) ~= "table"
+  if isNew then
+    if count(store.npc) >= Recorder.CAPS.npc then
+      drop(store)
+      return false
+    end
+    bucket = {}
+    store.npc[npcID] = bucket
+  end
+  for i = 1, #bucket do
+    local s = bucket[i]
+    if s.ui == ui and math.abs((s.x or 0) - (x or 0)) < NPC_CELL and math.abs((s.y or 0) - (y or 0)) < NPC_CELL then
+      s.n = (s.n or 1) + 1
+      s.x = round1(((s.x or x) * (s.n - 1) + (x or 0)) / s.n)
+      s.y = round1(((s.y or y) * (s.n - 1) + (y or 0)) / s.n)
+      return true
+    end
+  end
+  -- New spawn cell: one new point per NPC per throttle window.
+  local t = now()
+  if lastNpcAt[npcID] and (t - lastNpcAt[npcID]) < NPC_THROTTLE then
+    return false
+  end
+  lastNpcAt[npcID] = t
+  -- Cap samples per NPC.
+  if #bucket >= 6 then
+    drop(store)
+    return false
+  end
+  bucket[#bucket + 1] = { ui = ui, x = x, y = y, n = 1 }
+  return true
+end
+
+function Recorder.logUnknown(questID, title, level, objectives)
+  if not questID then
+    return false
+  end
+  local store = Recorder.store()
+  if store.unknown[questID] then
+    return false
+  end
+  if count(store.unknown) >= Recorder.CAPS.unknown then
+    drop(store)
+    return false
+  end
+  store.unknown[questID] = {
+    title = tostring(title or ""),
+    level = tonumber(level) or 0,
+    obj = tostring(objectives or ""),
+  }
+  return true
+end
+
+function Recorder.logTravel(kind, ui, x, y)
+  local store = Recorder.store()
+  store.travel = store.travel or {}
+  x, y = round1(x), round1(y)
+  local last = store.travel[#store.travel]
+  if last and last.k == kind and last.ui == ui and last.x == x and last.y == y then
+    return false
+  end
+  if #store.travel >= Recorder.CAPS.travel then
+    drop(store)
+    return false
+  end
+  store.travel[#store.travel + 1] = { k = kind or "taxi", ui = ui or 0, x = x or 0, y = y or 0 }
+  return true
+end
+
+local function maybeUnknown(questID)
+  if not questID or not ns.QuestDB or not ns.QuestDB.ready then
+    return
+  end
+  if ns.QuestDB.row(questID) then
+    return
+  end
+  local title, level
+  if ns.Compat then
+    title = ns.Compat.getQuestTitle and ns.Compat.getQuestTitle(questID)
+  end
+  if C_QuestLog and C_QuestLog.GetQuestObjectives then
+    local objs = C_QuestLog.GetQuestObjectives(questID) or {}
+    local bits = {}
+    for i = 1, #objs do
+      bits[#bits + 1] = objs[i].text or ""
+    end
+    Recorder.logUnknown(questID, title, level, table.concat(bits, ";"))
+  else
+    Recorder.logUnknown(questID, title, level, "")
+  end
+end
+
+function Recorder.onQuestAccepted(questIndex, questID)
+  if not Recorder.enabled() then
+    return
+  end
+  questID = questID or questIndex
+  local ui, x, y = Recorder.playerPos()
+  local npc, obj = Recorder.talkingNpc()
+  Recorder.logAccept(questID, npc, obj, ui, x, y)
+  maybeUnknown(questID)
+end
+
+function Recorder.onQuestTurnedIn(questID)
+  if not Recorder.enabled() then
+    return
+  end
+  local ui, x, y = Recorder.playerPos()
+  local npc, obj = Recorder.talkingNpc()
+  Recorder.logTurnin(questID, npc, obj, ui, x, y)
+end
+
+function Recorder.onObjective(questID)
+  if not Recorder.enabled() or not questID then
+    return
+  end
+  local ui, x, y = Recorder.playerPos()
+  local npc = Recorder.unitNpcId("target")
+  Recorder.logObjective(questID, "p", npc or 0, ui, x, y)
+end
+
+function Recorder.onUnit(unit)
+  if not Recorder.enabled() then
+    return
+  end
+  -- Sightings are throttled; skip in combat to stay off the hot path.
+  if inCombat() then
+    return
+  end
+  local npc = Recorder.unitNpcId(unit)
+  if not npc then
+    return
+  end
+  local ui, x, y = Recorder.playerPos()
+  Recorder.logNpc(npc, ui, x, y)
+end
+
+function Recorder.onTaxi()
+  if not Recorder.enabled() then
+    return
+  end
+  local ui, x, y = Recorder.playerPos()
+  Recorder.logTravel("taxi", ui, x, y)
+end
+
+function Recorder.onBoat()
+  if not Recorder.enabled() then
+    return
+  end
+  local ui, x, y = Recorder.playerPos()
+  Recorder.logTravel("boat", ui, x, y)
+end
+
+-- Compact copyable string. WoW addons cannot make network calls.
+local function esc(s)
+  s = tostring(s or "")
+  s = s:gsub("[|;]", " ")
+  s = s:gsub("%s+", " ")
+  return s
+end
+
+function Recorder.encode(store)
+  store = store or Recorder.store()
+  local parts = { "TL6", tostring(Recorder.VERSION) }
+  local function add(tag, body)
+    parts[#parts + 1] = tag .. body
+  end
+  for id, r in pairs(store.accept or {}) do
+    add("a", string.format("%d:%d:%d:%d:%.1f:%.1f", id, r.npc or 0, r.obj or 0, r.ui or 0, r.x or 0, r.y or 0))
+  end
+  for id, r in pairs(store.turnin or {}) do
+    add("t", string.format("%d:%d:%d:%d:%.1f:%.1f", id, r.npc or 0, r.obj or 0, r.ui or 0, r.x or 0, r.y or 0))
+  end
+  for _, r in pairs(store.obj or {}) do
+    add("o", string.format("%d:%s:%d:%d:%.1f:%.1f", r.q or 0, r.k or "p", r.e or 0, r.ui or 0, r.x or 0, r.y or 0))
+  end
+  for id, bucket in pairs(store.npc or {}) do
+    for i = 1, #bucket do
+      local s = bucket[i]
+      add("n", string.format("%d:%d:%.1f:%.1f:%d", id, s.ui or 0, s.x or 0, s.y or 0, s.n or 1))
+    end
+  end
+  for id, u in pairs(store.unknown or {}) do
+    add("u", string.format("%d:%d:%s", id, u.level or 0, esc(u.title)))
+  end
+  for i = 1, #(store.travel or {}) do
+    local t = store.travel[i]
+    add("x", string.format("%s:%d:%.1f:%.1f", t.k or "taxi", t.ui or 0, t.x or 0, t.y or 0))
+  end
+  return table.concat(parts, "|")
+end
+
+function Recorder.decode(s)
+  local store = Recorder.defaults()
+  if type(s) ~= "string" or s:sub(1, 3) ~= "TL6" then
+    return nil, "not a TrueLevel export"
+  end
+  for rec in string.gmatch(s, "[^|]+") do
+    local tag = rec:sub(1, 1)
+    local body = rec:sub(2)
+    if rec == "TL6" or rec == "1" or rec:match("^%d+$") then
+      -- header / version
+    elseif tag == "a" or tag == "t" then
+      local qid, npc, obj, ui, x, y = body:match("^(%d+):(%d+):(%d+):(%d+):(%-?[%d.]+):(%-?[%d.]+)$")
+      if qid then
+        local row = { npc = tonumber(npc), obj = tonumber(obj), ui = tonumber(ui), x = tonumber(x), y = tonumber(y) }
+        if tag == "a" then
+          store.accept[tonumber(qid)] = row
+        else
+          store.turnin[tonumber(qid)] = row
+        end
+      end
+    elseif tag == "o" then
+      local qid, k, e, ui, x, y = body:match("^(%d+):(%w+):(%d+):(%d+):(%-?[%d.]+):(%-?[%d.]+)$")
+      if qid then
+        local key = objKey(tonumber(qid), k, tonumber(e), tonumber(ui), tonumber(x), tonumber(y))
+        store.obj[key] = { q = tonumber(qid), k = k, e = tonumber(e), ui = tonumber(ui), x = tonumber(x), y = tonumber(y) }
+      end
+    elseif tag == "n" then
+      local id, ui, x, y, n = body:match("^(%d+):(%d+):(%-?[%d.]+):(%-?[%d.]+):(%d+)$")
+      if id then
+        id = tonumber(id)
+        store.npc[id] = store.npc[id] or {}
+        store.npc[id][#store.npc[id] + 1] = { ui = tonumber(ui), x = tonumber(x), y = tonumber(y), n = tonumber(n) }
+      end
+    elseif tag == "u" then
+      local id, level, title = body:match("^(%d+):(%d+):(.*)$")
+      if id then
+        store.unknown[tonumber(id)] = { title = title or "", level = tonumber(level) or 0, obj = "" }
+      end
+    elseif tag == "x" then
+      local k, ui, x, y = body:match("^(%w+):(%d+):(%-?[%d.]+):(%-?[%d.]+)$")
+      if k then
+        store.travel[#store.travel + 1] = { k = k, ui = tonumber(ui), x = tonumber(x), y = tonumber(y) }
+      end
+    end
+  end
+  return store
+end
+
+function Recorder.statusLine()
+  local on = Recorder.enabled()
+  local c = Recorder.counts()
+  return string.format(
+    "recorder %s  accept=%d turnin=%d obj=%d npc=%d unknown=%d travel=%d dropped=%d",
+    on and "on" or "off",
+    c.accept, c.turnin, c.obj, c.npc, c.unknown, c.travel, c.dropped
+  )
+end
+
+function Recorder.setEnabled(on)
+  local db = ns.accountDB or TrueLevelAccountDB
+  if db then
+    db.settings = db.settings or {}
+    db.settings.recorder = on and true or false
+  end
+  if ns.Settings and ns.Settings.set then
+    ns.Settings.set("recorder", on and true or false)
+  end
+end
+
+-- Size estimate: one accept ~ 40 bytes in SV, one NPC sample ~ 35, export is denser.
+function Recorder.estimateBytes(store)
+  store = store or Recorder.store()
+  local c = Recorder.counts(store)
+  return c.accept * 48 + c.turnin * 48 + c.obj * 56 + c.npc * 40 + c.unknown * 80 + c.travel * 32 + 64
+end
+
+function Recorder.showExport()
+  local s = Recorder.encode()
+  if ns.print then
+    ns.print(Recorder.statusLine())
+    ns.print("Nothing is sent anywhere. Copy the string below, or pull WTF\\Account\\<ACCOUNT>\\SavedVariables\\TrueLevel.lua")
+  end
+  if not CreateFrame then
+    if ns.print then
+      ns.print(s)
+    end
+    return s
+  end
+  if not Recorder._export then
+    local f = CreateFrame("Frame", "TrueLevelExportFrame", UIParent, "BackdropTemplate")
+    f:SetSize(520, 180)
+    f:SetPoint("CENTER")
+    f:SetFrameStrata("DIALOG")
+    if f.SetBackdrop then
+      f:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 16,
+        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+      })
+      f:SetBackdropColor(0.06, 0.06, 0.07, 0.96)
+    end
+    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", 12, -10)
+    title:SetText("TrueLevel recorder export")
+    local box = CreateFrame("EditBox", "TrueLevelExportBox", f, "InputBoxTemplate")
+    box:SetPoint("TOPLEFT", 16, -36)
+    box:SetPoint("BOTTOMRIGHT", -16, 40)
+    box:SetAutoFocus(true)
+    box:SetMultiLine(true)
+    box:SetMaxLetters(0)
+    local close = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    close:SetSize(80, 22)
+    close:SetPoint("BOTTOMRIGHT", -12, 10)
+    close:SetText("Close")
+    close:SetScript("OnClick", function() f:Hide() end)
+    f:SetScript("OnMouseDown", function(self) self:StartMoving() end)
+    f:SetScript("OnMouseUp", function(self) self:StopMovingOrSizing() end)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    Recorder._export = f
+    Recorder._exportBox = box
+  end
+  Recorder._exportBox:SetText(s)
+  Recorder._exportBox:HighlightText()
+  Recorder._export:Show()
+  return s
+end
+
+return Recorder

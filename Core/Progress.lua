@@ -38,6 +38,7 @@ function Progress.defaultsAccount()
       arrowSize = 56,
       showMinimap = true,
       minimapAngle = -140,
+      recorder = true,
     },
   }
 end

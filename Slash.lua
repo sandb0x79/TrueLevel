@@ -22,6 +22,8 @@ local function printHelp()
   ns.print("  /tl guide auto   pick by faction + level again")
   ns.print("  /tl reset        clear skip/done overrides for this character")
   ns.print("  /tl debug        toggle debug prints")
+  ns.print("  /tl recorder     recorder status (on/off to toggle)")
+  ns.print("  /tl export       copyable recorder string (nothing is sent anywhere)")
 end
 
 SlashCmdList["TRUELEVEL"] = function(msg)
@@ -111,6 +113,28 @@ SlashCmdList["TRUELEVEL"] = function(msg)
   elseif cmd == "debug" then
     ns.debug = not ns.debug
     ns.print("Debug " .. (ns.debug and "on" or "off"))
+  elseif cmd == "recorder" then
+    rest = ns.Util.trim(rest or "")
+    if rest == "on" or rest == "off" then
+      ns.Recorder.setEnabled(rest == "on")
+    elseif rest ~= "" then
+      ns.print("Usage: /tl recorder [on|off]")
+      return
+    end
+    ns.print(ns.Recorder.statusLine())
+    ns.print("SavedVariables: WTF\\Account\\<ACCOUNT>\\SavedVariables\\TrueLevel.lua  (nothing is uploaded)")
+  elseif cmd == "export" then
+    if ns.Recorder.showExport then
+      ns.Recorder.showExport()
+    else
+      local s = ns.Recorder.encode()
+      ns.print(ns.Recorder.statusLine())
+      if #s < 220 then
+        ns.print(s)
+      else
+        ns.print("Export is " .. #s .. " bytes. Copy from SavedVariables TrueLevel.lua (recorder table). Nothing is sent anywhere.")
+      end
+    end
   else
     printHelp()
   end

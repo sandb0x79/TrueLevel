@@ -63,22 +63,62 @@ local function questEvent(reason)
   end
 end
 
-handlers.QUEST_ACCEPTED = questEvent("accept")
-handlers.QUEST_TURNED_IN = questEvent("turnin")
+handlers.QUEST_ACCEPTED = function(a, b)
+  if ns.Recorder then
+    ns.Recorder.onQuestAccepted(a, b or a)
+  end
+  return questEvent("accept")()
+end
+handlers.QUEST_TURNED_IN = function(questID)
+  if ns.Recorder then
+    ns.Recorder.onQuestTurnedIn(questID)
+  end
+  return questEvent("turnin")()
+end
 handlers.QUEST_REMOVED = questEvent("removed")
 handlers.QUEST_LOG_UPDATE = questEvent("log")
-handlers.QUEST_WATCH_UPDATE = questEvent("watch")
-handlers.QUEST_LOG_CRITERIA_UPDATE = questEvent("criteria")
+handlers.QUEST_WATCH_UPDATE = function(questID)
+  if ns.Recorder then
+    ns.Recorder.onObjective(questID)
+  end
+  return questEvent("watch")()
+end
+handlers.QUEST_LOG_CRITERIA_UPDATE = function(questID)
+  if ns.Recorder then
+    ns.Recorder.onObjective(questID)
+  end
+  return questEvent("criteria")()
+end
 handlers.QUEST_COMPLETE = questEvent("complete-dialog")
 handlers.QUEST_AUTOCOMPLETE = questEvent("autocomplete")
 handlers.PLAYER_LEVEL_UP = questEvent("level")
 handlers.ZONE_CHANGED = questEvent("zone")
 handlers.ZONE_CHANGED_NEW_AREA = questEvent("zone")
 handlers.ZONE_CHANGED_INDOORS = questEvent("zone")
-handlers.PLAYER_CONTROL_LOST = questEvent("control")
+handlers.PLAYER_CONTROL_LOST = function()
+  if ns.Recorder then
+    ns.Recorder.onBoat()
+  end
+  return questEvent("control")()
+end
 handlers.PLAYER_CONTROL_GAINED = questEvent("control")
-handlers.TAXIMAP_OPENED = questEvent("taxi")
+handlers.TAXIMAP_OPENED = function()
+  if ns.Recorder then
+    ns.Recorder.onTaxi()
+  end
+  return questEvent("taxi")()
+end
 handlers.TAXIMAP_CLOSED = questEvent("taxi")
+handlers.PLAYER_TARGET_CHANGED = function()
+  if ns.Recorder then
+    ns.Recorder.onUnit("target")
+  end
+end
+handlers.UPDATE_MOUSEOVER_UNIT = function()
+  if ns.Recorder then
+    ns.Recorder.onUnit("mouseover")
+  end
+end
 
 handlers.UNIT_SPELLCAST_SUCCEEDED = function(unit, _, spellID)
   if unit ~= "player" then
