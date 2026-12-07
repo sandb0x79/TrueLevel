@@ -180,8 +180,9 @@ local function routeCtx(questID, extra)
   local result = ns.lastResult
   extra.route = extra.route or Automate.isRouteQuest(questID, result)
   extra.level = extra.level or world.level
-  extra.class = extra.class or world.class
-  extra.race = extra.race or world.race
+  local C = ns.Compat
+  extra.class = extra.class or world.class or (C and C.playerClass and C.playerClass())
+  extra.race = extra.race or world.race or (C and C.playerRace and C.playerRace())
   extra.elite = extra.elite
   if extra.elite == nil and ns.QuestDB and ns.QuestDB.isDungeon then
     extra.elite = ns.QuestDB.isDungeon(questID)
@@ -196,6 +197,8 @@ local function routeCtx(questID, extra)
   end
   return extra
 end
+
+Automate.routeCtx = routeCtx
 
 function Automate.onDetail()
   local C = ns.Compat

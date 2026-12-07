@@ -273,3 +273,112 @@ H.describe("0.14.0 class quests: auto-accept", function()
     H.isTrue(ok)
   end)
 end)
+
+H.describe("0.14.0 class quests: fix round", function()
+  local ORG = 1454
+
+  local function fakeOffer(mapID, level)
+    return {
+      id = "fake-class-a", kind = "accept", quest = 6999999, title = "Far Trial", qlevel = level or 30,
+      classQuest = true,
+      where = { mapID = mapID, map = "Far Zone", x = 50.0, y = 50.0, npc = "Far Giver" },
+    }
+  end
+
+  local function withOffers(offers, fn)
+    local old = ns.QuestDB.classOffers
+    ns.QuestDB.classOffers = function() return offers end
+    local ok, err = pcall(fn)
+    ns.QuestDB.classOffers = old
+    if not ok then
+      error(err, 0)
+    end
+  end
+
+  local function elwynnDone()
+    local w = world({
+      level = 30, class = "WARRIOR", race = "Human", faction = "Alliance",
+      mapID = ELWYNN, x = 42.0, y = 65.0,
+    })
+    local g = ns.Registry.pickDefault({ faction = "Alliance", race = "Human", level = 30, class = "WARRIOR" })
+    return g, w
+  end
+
+  H.it("zone done, class quest on another continent: travel advice stays current, class quest is next", function()
+    local g, w = elwynnDone()
+    withOffers({ fakeOffer(ORG) }, function()
+      local r = ns.Engine.resolve(g, w, ns.Progress.newEmpty())
+      H.notNil(r.current)
+      H.isTrue(r.current.zoneDone or r.current.zoneAdvice, "zone-done advice should stay current")
+      H.isFalse(r.classQuests.isCurrent)
+      H.isTrue(r.next ~= nil and r.next.quest == 6999999, "class quest should be next")
+    end)
+  end)
+
+  H.it("negative control: the same offer in the advised leg (same continent) becomes current", function()
+    local g, w = elwynnDone()
+    withOffers({ fakeOffer(1436) }, function()
+      local r = ns.Engine.resolve(g, w, ns.Progress.newEmpty())
+      H.eq(r.current and r.current.quest, 6999999)
+      H.isTrue(r.classQuests.isCurrent)
+    end)
+  end)
+
+  H.it("best class step: same continent first, then nearest, then highest level", function()
+    local w = horde(30, "WARRIOR", DUROTAR, 52.0, 43.0)
+    local across = fakeOffer(ELWYNN, 50)
+    local same = fakeOffer(ORG, 20)
+    H.eq((ns.Planner.bestClassStep({ across, same }, w)), same)
+  end)
+
+  H.it("a hub whose only work is other-class quests is not advised", function()
+    local w = horde(10, "WARRIOR", ELWYNN, 42.0, 65.0)
+    local g = hordeGuide(10, "WARRIOR")
+    local old = ns.QuestDB.classRaceOk
+    ns.QuestDB.classRaceOk = function() return true end
+    local unfiltered = ns.Planner.recommendZones(w, g, nil)
+    ns.QuestDB.classRaceOk = function() return false end
+    local none = ns.Planner.recommendZones(w, g, nil)
+    ns.QuestDB.classRaceOk = old
+    H.isTrue(#unfiltered > 0, "control: hubs exist when nothing is filtered")
+    H.eq(#none, 0)
+  end)
+
+  H.it("a skipped predecessor does not hold back its chain", function()
+    local w = horde(20, "WARRIOR", DUROTAR, 52.0, 43.0)
+    local function ids(offers)
+      local t = {}
+      for i = 1, #offers do
+        t[#t + 1] = offers[i].quest
+      end
+      return t
+    end
+    H.isFalse(contains(ids(ns.QuestDB.classOffers(w)), 1824), "control: Trial waits for Ruga")
+    H.isTrue(contains(ids(ns.QuestDB.classOffers(w, { [RUGA] = true })), 1824), "skipped Ruga frees the Trial")
+  end)
+
+  H.it("resetCaches rebuilds the class id list", function()
+    local w = horde(20, "WARRIOR", DUROTAR, 52.0, 43.0)
+    local before = #ns.QuestDB.classOffers(w)
+    ns.QuestDB.resetCaches()
+    H.eq(#ns.QuestDB.classOffers(w), before)
+  end)
+
+  H.it("automate reads class and race directly before any resolve", function()
+    local saved = ns.lastWorld
+    local oc, orc = ns.Compat.playerClass, ns.Compat.playerRace
+    ns.lastWorld = { onQuest = {}, completed = {} } -- no class resolved yet
+    ns.Compat.playerClass = function() return "WARRIOR" end
+    ns.Compat.playerRace = function() return "Orc" end
+    local ok, err = pcall(function()
+      local ctx = ns.Automate.routeCtx(TAMING)
+      H.eq(ctx.class, "WARRIOR")
+      H.eq(ctx.race, "Orc")
+    end)
+    ns.Compat.playerClass, ns.Compat.playerRace = oc, orc
+    ns.lastWorld = saved
+    if not ok then
+      error(err, 0)
+    end
+  end)
+end)

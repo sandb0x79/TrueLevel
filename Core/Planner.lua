@@ -2086,7 +2086,8 @@ function Planner.recommendZones(world, guide, skipMap)
             local diff = ql - player
             local on = world.onQuest and world.onQuest[qid]
             local done = world.completed and world.completed[qid]
-            if not on and not done and diff <= cap and diff >= -5 then
+            if not on and not done and diff <= cap and diff >= -5
+              and not (ns.QuestDB.classRaceOk and not ns.QuestDB.classRaceOk(qid, world)) then
               if ns.QuestDB.factionOf then
                 local f = ns.QuestDB.factionOf(q[4])
                 if not f or f == faction then
@@ -2618,6 +2619,41 @@ function Planner.classLines(offers)
   return lines, steps
 end
 
+-- Best class step for the zone-done moment: same continent as the player
+-- first, then nearest, then highest quest level, then lowest quest id.
+function Planner.bestClassStep(steps, world, current)
+  local function key(st)
+    local pm = st.where and st.where.mapID
+    local same = not ns.Util.crossContinent(world and world.mapID, pm)
+    local d
+    if same and ns.Travel and ns.Travel.distance and world and world.x and st.where then
+      d = ns.Travel.distance(world.mapID, world.x, world.y, pm, st.where.x, st.where.y)
+    end
+    return same and 0 or 1, d or math.huge
+  end
+  local best, bestI, bc, bd
+  for i = 1, #steps do
+    local st = steps[i]
+    local c, d = key(st)
+    local better = not best
+    if best and not better then
+      if c ~= bc then
+        better = c < bc
+      elseif d ~= bd then
+        better = d < bd
+      elseif (st.qlevel or 0) ~= (best.qlevel or 0) then
+        better = (st.qlevel or 0) > (best.qlevel or 0)
+      else
+        better = (st.quest or 0) < (best.quest or 0)
+      end
+    end
+    if better then
+      best, bestI, bc, bd = st, i, c, d
+    end
+  end
+  return best, bestI
+end
+
 function Planner.plan(guide, world, progress, reasons)
   progress = progress or ns.Progress.newEmpty()
   local cands = Planner.candidates(guide, world, progress, reasons)
@@ -3084,18 +3120,38 @@ function Planner.plan(guide, world, progress, reasons)
   if #classSteps > 0 then
     classInfo = { lines = classLines, steps = classSteps, isCurrent = false }
     if not escort and current and (current.zoneDone or current.zoneAdvice) then
-      local pick = classSteps[1]
-      local zone = (pick.where and pick.where.map) or "another zone"
-      whyPick = "Class quest: " .. (pick.title or "?") .. " in " .. zone .. ". " .. (current.title or "")
-      current = pick
-      currentIndex = 970000
-      nextStep = nil
-      classInfo.isCurrent = true
-      local rest = {}
-      for i = 2, #classSteps do
-        rest[#rest + 1] = classSteps[i]
+      -- The travel advice stays the pick. A class quest takes over only
+      -- inside the advised leg (the advised zone, or the same continent as
+      -- the player and the advised target); otherwise it rides as Next
+      -- (when Next is free) or stays a window line.
+      local pick, idx = Planner.bestClassStep(classSteps, world, current)
+      if pick then
+        local tMap = current.where and current.where.mapID
+        local pm = pick.where and pick.where.mapID
+        local function zoneOf(m)
+          return m and (Planner.zoneMapID(m) or m)
+        end
+        local inLeg = tMap and pm and (zoneOf(pm) == zoneOf(tMap)
+          or (not ns.Util.crossContinent(world.mapID, tMap) and not ns.Util.crossContinent(world.mapID, pm)))
+        local rest = {}
+        for i = 1, #classSteps do
+          if i ~= idx then
+            rest[#rest + 1] = classSteps[i]
+          end
+        end
+        if inLeg then
+          local zone = (pick.where and pick.where.map) or "another zone"
+          whyPick = "Class quest: " .. (pick.title or "?") .. " in " .. zone .. ". " .. (current.title or "")
+          current = pick
+          currentIndex = 970000
+          nextStep = nil
+          classInfo.isCurrent = true
+          classInfo.lines = Planner.classLines(rest)
+        elseif not nextStep then
+          nextStep = pick
+          classInfo.lines = Planner.classLines(rest)
+        end
       end
-      classInfo.lines = Planner.classLines(rest)
     end
   end
   if current and not (classInfo and classInfo.isCurrent) and Planner.isClassStep(current) then

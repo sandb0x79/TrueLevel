@@ -157,6 +157,12 @@ end
 local classIds -- [classFile] = { questId, ... }, built once per class
 local classPred -- [questId] = { class quests whose next is questId }
 
+-- Specs that swap ns._QD call this so the lazy class caches rebuild.
+function QuestDB.resetCaches()
+  classIds = nil
+  classPred = nil
+end
+
 local function classQuestIds(classFile)
   classIds = classIds or {}
   if classIds[classFile] then
@@ -180,7 +186,7 @@ end
 -- A class chain is offered from its head: a class quest whose predecessor
 -- (a class quest naming it as next) is not done waits for that one, so
 -- Speak with Ruga is the line, not Ruga's Trial as well.
-local function waitsOnClassPred(id, world)
+local function waitsOnClassPred(id, world, skippedQuests)
   if not classPred then
     classPred = {}
     for pid, q in pairs(ns._QD.Q) do
@@ -197,7 +203,8 @@ local function waitsOnClassPred(id, world)
   end
   for i = 1, #preds do
     local p = preds[i]
-    if QuestDB.classRaceOk(p, world) and not (world.completed and world.completed[p]) then
+    if QuestDB.classRaceOk(p, world) and not (world.completed and world.completed[p])
+      and not (skippedQuests and skippedQuests[p]) then
       return true
     end
   end
@@ -227,7 +234,7 @@ function QuestDB.classOffers(world, skippedQuests)
       and not QuestDB.exclusiveBlocked(id, world)
       and not QuestDB.breadcrumbGone(id, world)
       and QuestDB.prereqsMet(id, world)
-      and not waitsOnClassPred(id, world)
+      and not waitsOnClassPred(id, world, skippedQuests)
     if take then
       local step = QuestDB.makeStep("accept", id, world)
       if step and step.where and step.where.mapID
