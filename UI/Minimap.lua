@@ -22,24 +22,36 @@ function MinimapButton:create()
   if self.button or not Minimap then
     return
   end
+  -- LibDBIcon-style construction: 31x31 button, 53x53 tracking border at
+  -- TOPLEFT, 20x20 background, 17px icon inset into the circle. The old
+  -- CENTER icon + border offset (-10, 10) sat the square artwork outside
+  -- the circular rim.
   local btn = CreateFrame("Button", "TrueLevelMinimapButton", Minimap)
   btn:SetSize(31, 31)
-  btn:SetFrameStrata("MEDIUM")
+  btn:SetFrameStrata((Minimap.GetFrameStrata and Minimap:GetFrameStrata()) or "MEDIUM")
   btn:SetFrameLevel((Minimap.GetFrameLevel and Minimap:GetFrameLevel() or 5) + 8)
   btn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
   btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   btn:RegisterForDrag("LeftButton")
 
+  local bg = btn:CreateTexture(nil, "BACKGROUND")
+  bg:SetSize(20, 20)
+  bg:SetPoint("TOPLEFT", 7, -5)
+  bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+
   local icon = btn:CreateTexture(nil, "ARTWORK")
-  icon:SetSize(20, 20)
-  icon:SetPoint("CENTER", 0, 1)
+  icon:SetSize(17, 17)
+  icon:SetPoint("TOPLEFT", 7, -6)
   icon:SetTexture("Interface\\Icons\\INV_Misc_Map_01")
-  icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  icon:SetTexCoord(0.05, 0.95, 0.05, 0.95)
+  if icon.SetMask then
+    icon:SetMask("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+  end
   self.icon = icon
 
   local border = btn:CreateTexture(nil, "OVERLAY")
   border:SetSize(53, 53)
-  border:SetPoint("TOPLEFT", -10, 10)
+  border:SetPoint("TOPLEFT")
   border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
 
   local dragging = false

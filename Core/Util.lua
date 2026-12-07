@@ -64,9 +64,13 @@ function Util.normalizeAngle(a)
   return a
 end
 
--- Textures/Arrow.tga: gold chevron, tip at the top of the image, stem at the
--- bottom. SetRotation(0) already points up = forward. No extra art offset.
+-- Textures/Arrow3D.tga: gold arrow viewed from above, tip at the top of the
+-- image. SetRotation(0) already points up = forward. No extra art offset.
+-- GROUND_TILT < 1 foreshortens the texture so it reads as lying on the
+-- ground pointing ahead, not as a flat HUD chevron aimed at the top of
+-- the screen. Heading math is still atan2(dWest, dNorth) - facing.
 Util.ARROW_ART_OFFSET = 0
+Util.ARROW_GROUND_TILT = 0.56
 
 -- Continent yards from C_Map.GetWorldPosFromMapPos:
 --   world X points north, world Y points west.

@@ -19,7 +19,10 @@
               giver from the player (nearest-neighbor tour), not the
               highest XP/min score. Far turn-ins are held until the
               route passes their NPC unless a follow-up unlocks here.
-              Same-zone always beats another zone. Earlier-zone leftovers
+              Same-zone always beats another zone. Ready turn-ins and
+              on-level completes in the current zone beat any cross-zone
+              travel; zone advice is only injected when this zone is empty
+              of stay-work. Earlier-zone leftovers
               (Stromgarde Badges while you stand in Theramore) are tagged
               "away". Live NPC target/gossip promotes a matching pickup
               or turn-in immediately. Hysteresis sticks the current step
@@ -636,7 +639,8 @@ function Planner.legHasWork(cands, world, from)
     if questWorkKind(step.kind)
       and not Planner.shouldDeprioritize(step, world)
       and not Planner.isGrey(step, world)
-      and not Planner.isDeferred(step, world) then
+      and not Planner.isDeferred(step, world)
+      and not Planner.isLowConfidence(step, world) then
       if Planner.isDelivery(step, world) then
         if Planner.stepYards(step, world, from) <= Planner.HOLD_YARDS then
           return true
@@ -1235,6 +1239,57 @@ local function appendChain(text, step, world)
   return text
 end
 
+-- Walk C_Map parents until we hit a known outdoor zone (Theramore keep → 1445).
+function Planner.zoneMapID(mapID)
+  if not mapID then
+    return nil
+  end
+  local names = ns._QD and ns._QD.mapName
+  if names and names[mapID] then
+    return mapID
+  end
+  if C_Map and C_Map.GetMapInfo then
+    local guard = 0
+    local id = mapID
+    while id and guard < 8 do
+      guard = guard + 1
+      if names and names[id] then
+        return id
+      end
+      local info = C_Map.GetMapInfo(id)
+      if not info or not info.parentMapID or info.parentMapID == id then
+        break
+      end
+      id = info.parentMapID
+    end
+  end
+  return mapID
+end
+
+-- Ready turn-ins, vendor buys, and on-level completes in this zone. These
+-- must beat cross-zone travel; optional unverified pickups do not qualify.
+local function zoneHasStayWork(cands, world)
+  if not cands then
+    return false
+  end
+  for i = 1, #cands do
+    local st = cands[i].step or cands[i]
+    local kind = st.kind
+    if kind == "turnin" and not Planner.isGrey(st, world) then
+      return true
+    end
+    if kind == "buy" then
+      return true
+    end
+    if (kind == "complete" or kind == "use")
+      and not Planner.isDeferred(st, world)
+      and not Planner.isGrey(st, world) then
+      return true
+    end
+  end
+  return false
+end
+
 local function zoneHasQuestWork(cands, world, requireFit)
   if not cands then
     return false
@@ -1258,7 +1313,7 @@ local function zoneHasAny(cands)
 end
 
 function Planner.pickFocus(world, byMap, backbone)
-  local here = world and world.mapID
+  local here = Planner.zoneMapID(world and world.mapID) or (world and world.mapID)
   if here and zoneHasQuestWork(byMap[here], world, true) then
     return here, "here"
   end
@@ -1730,15 +1785,20 @@ function Planner.plan(guide, world, progress, reasons)
 
   local function firstUsable()
     local ideal = hasIdeal()
+    local heldStay
     for i = 1, #ranked do
       local e = ranked[i]
       local st = e.step
       if Planner.isDeferred(st, from) then
         -- keep in-log, never current
-      elseif e.held and not e.live then
-        -- far delivery; finish this leg first
       elseif Planner.isLowConfidence(st, from) and not e.live then
-        -- skip
+        -- skip unverified optionals
+      elseif e.held and not e.live then
+        -- Far delivery, but keep as a fallback so a leftover optional
+        -- cannot empty the zone and inject cross-zone travel.
+        if not heldStay and questWorkKind(st.kind) then
+          heldStay = e
+        end
       elseif ideal and not questWorkKind(st.kind) then
         -- skip taxi/goto while on-level quest work exists
       elseif ideal and Planner.isKillObjective(st) and not Planner.isGrouped(from) and Planner.levelDiff(st, from) >= 3 then
@@ -1747,7 +1807,7 @@ function Planner.plan(guide, world, progress, reasons)
         return e, i
       end
     end
-    return nil
+    return heldStay
   end
 
   -- Stick the current step unless another candidate is clearly better
@@ -1799,12 +1859,20 @@ function Planner.plan(guide, world, progress, reasons)
     end
   end
 
-  local currentMeta = firstUsable()
+  local function takeCurrent()
+    local meta = firstUsable()
+    if meta and meta.held then
+      meta.held = false
+    end
+    return meta
+  end
+
+  local currentMeta = takeCurrent()
   local current = currentMeta and currentMeta.step or nil
   if current and current.where and Planner.stepYards(current, from) > Planner.NEAR_YARDS then
     headingWhere = current.where
     rankFrom(from)
-    currentMeta = firstUsable()
+    currentMeta = takeCurrent()
     current = currentMeta and currentMeta.step or nil
   elseif hubBusy then
     for i = 1, #ranked do
@@ -1952,11 +2020,15 @@ function Planner.plan(guide, world, progress, reasons)
   away = awayFit
 
   if not current then
-    local advice, recs = Planner.zoneAdviceStep(world, guide, focus)
-    if advice then
-      current = advice
-      whyPick = advice.text
-      currentIndex = 900000
+    -- Cross-zone travel only when this zone has no ready turn-in, buy,
+    -- or on-level complete left. /tl why uses the advice text as the reason.
+    if not zoneHasStayWork(ranked, from) then
+      local advice = Planner.zoneAdviceStep(world, guide, focus)
+      if advice then
+        current = advice
+        whyPick = advice.text
+        currentIndex = 900000
+      end
     end
   elseif current and current.zoneAdvice then
     whyPick = current.text

@@ -168,10 +168,13 @@ C_Map = {
   end,
   GetMapInfo = function(id)
     if id == 1429 then
-      return { name = "Elwynn Forest" }
+      return { name = "Elwynn Forest", parentMapID = 1414 }
     end
     if id == 1445 then
-      return { name = "Dustwallow Marsh" }
+      return { name = "Dustwallow Marsh", parentMapID = 1414 }
+    end
+    if id == 5000 then
+      return { name = "Foothold Citadel", parentMapID = 1445 }
     end
     return { name = "Unknown" }
   end,

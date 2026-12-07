@@ -3,10 +3,27 @@ local Arrow = {}
 ns.Arrow = Arrow
 
 local INTERVAL = 0.08
-local TEXTURE = "Interface\\AddOns\\TrueLevel\\Textures\\Arrow"
+local TEXTURE_3D = "Interface\\AddOns\\TrueLevel\\Textures\\Arrow3D"
+local TEXTURE_FLAT = "Interface\\AddOns\\TrueLevel\\Textures\\Arrow"
 
 local function size()
   return ns.Display.clampArrowSize(ns.Settings.get("arrowSize"))
+end
+
+local function tilt()
+  local t = ns.Util and ns.Util.ARROW_GROUND_TILT or 0.56
+  if t < 0.35 then
+    t = 0.35
+  end
+  if t > 1 then
+    t = 1
+  end
+  return t
+end
+
+local function texSize()
+  local s = size()
+  return s, math.floor(s * tilt() + 0.5)
 end
 
 function Arrow:captionEnabled()
@@ -22,9 +39,10 @@ function Arrow:applySize()
   if self:captionEnabled() then
     extra = 38
   end
-  self.frame:SetSize(s, s + extra)
+  local tw, th = texSize()
+  self.frame:SetSize(s, th + extra)
   if self.tex then
-    self.tex:SetSize(s, s)
+    self.tex:SetSize(tw, th)
   end
 end
 
@@ -37,8 +55,9 @@ function Arrow:create()
   if ns.Settings.get("showArrowObjective") ~= false then
     extra = 38
   end
+  local tw, th = texSize()
   local f = CreateFrame("Frame", "TrueLevelArrow", UIParent)
-  f:SetSize(s, s + extra)
+  f:SetSize(s, th + extra)
   f:SetPoint("TOP", UIParent, "CENTER", 0, -20)
   f:SetFrameStrata("HIGH")
   f:SetClampedToScreen(true)
@@ -54,14 +73,17 @@ function Arrow:create()
     self:StopMovingOrSizing()
   end)
 
-  -- Shipped TGA (gold chevron, 64x64, 32-bit alpha). v0.3.0 drew
-  -- Interface\Buttons\WHITE8X8 behind Rotating-MinimapArrow; on Forever
-  -- that glow is an opaque black square and the minimap arrow atlas is
-  -- missing or unclipped, which is the square labeled with the zone name.
+  -- Ground-tilted gold arrow (Arrow3D.tga). Height is foreshortened so the
+  -- art reads as lying on the ground pointing ahead. Same SetRotation as
+  -- v0.6.3 (bearing - facing). Flat Arrow.tga is the fallback if the 3D
+  -- file is missing. v0.3.0 drew WHITE8X8 behind Rotating-MinimapArrow.
   local tex = f:CreateTexture(nil, "ARTWORK")
   tex:SetPoint("TOP", 0, 0)
-  tex:SetSize(s, s)
-  tex:SetTexture(TEXTURE)
+  tex:SetSize(tw, th)
+  tex:SetTexture(TEXTURE_3D)
+  if tex.GetTexture and not tex:GetTexture() then
+    tex:SetTexture(TEXTURE_FLAT)
+  end
   tex:SetTexCoord(0, 1, 0, 1)
   tex:SetBlendMode("BLEND")
   tex:SetVertexColor(1, 1, 1, 1)
@@ -92,6 +114,7 @@ function Arrow:create()
 
   self.frame = f
   self.target = nil
+  self:applySize()
   if ns.Settings.get("showArrow") ~= false then
     f:Show()
   else
