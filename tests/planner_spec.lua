@@ -243,9 +243,21 @@ H.describe("The Deserters chain (Theramore 0.6.0 screenshot)", function()
 
   H.it("only offers the Vimes Deserters turn-in for part 2 once the live log says complete", function()
     local guide = ns.Registry.get("alliance-30-45")
-    local id, r = current(guide, atVimes({
-      [1287] = { complete = true, objectives = {} },
-    }, { [1286] = true }))
+    -- Stand on Vimes: optional 1287-t is while-you're-here, and must beat
+    -- a required inn pickup ~150 yd away. From the keep approach (66.7, 47.2)
+    -- that pickup would correctly win instead.
+    local id, r = current(guide, world({
+      level = 34,
+      class = "ROGUE",
+      race = "Human",
+      faction = "Alliance",
+      mapID = 1445,
+      zone = "Dustwallow Marsh",
+      x = 68.2,
+      y = 48.6,
+      onQuest = { [1287] = { complete = true, objectives = {} } },
+      completed = { [1286] = true },
+    }))
     H.notNil(r.current)
     H.eq(r.current.quest, 1287)
     H.eq(r.current.kind, "turnin")

@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.6.3"
+ns.version = "0.6.4"
 ns.debug = false
 
 local function printMsg(msg)
@@ -99,6 +99,7 @@ function App:resolve(reason)
     end
   end
   ns.Progress.saveGuide(guide.id, progress)
+  ns.lastResult = result
   if result.inconsistent and reason ~= "resync" then
     ns.dprint("state moved (" .. tostring(reason) .. "): " .. tostring(progress.lastStepId or "?") .. " -> " .. tostring(result.current and result.current.id or "done"))
   end

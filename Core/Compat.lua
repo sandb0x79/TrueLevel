@@ -131,6 +131,35 @@ function Compat.zoneText()
   return nil
 end
 
+function Compat.unitName(unit)
+  if not unit or not UnitName then
+    return nil
+  end
+  local name = UnitName(unit)
+  if type(name) == "string" and name ~= "" then
+    return name
+  end
+  return nil
+end
+
+function Compat.unitNpcId(unit)
+  if ns.Recorder and ns.Recorder.unitNpcId then
+    return ns.Recorder.unitNpcId(unit)
+  end
+  return nil
+end
+
+-- Quest ID of the gossip / greeting / detail frame, when the client exposes it.
+function Compat.dialogQuestID()
+  if GetQuestID then
+    local id = tonumber(GetQuestID())
+    if id and id > 0 then
+      return id
+    end
+  end
+  return nil
+end
+
 function Compat.bestMapForPlayer()
   if C_Map and C_Map.GetBestMapForUnit then
     return C_Map.GetBestMapForUnit("player")

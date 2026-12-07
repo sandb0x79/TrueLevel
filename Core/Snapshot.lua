@@ -23,6 +23,13 @@ function Snapshot.empty()
     hearthReady = false,
     bindZone = nil,
     bindMapID = nil,
+    talkNpcId = nil,
+    talkNpcName = nil,
+    targetNpcId = nil,
+    targetNpcName = nil,
+    mouseoverNpcId = nil,
+    mouseoverNpcName = nil,
+    dialogQuestID = nil,
   }
 end
 
@@ -114,6 +121,21 @@ function Snapshot.capture(guide)
         objectives = C.getQuestObjectives(q),
       }
     end
+  end
+
+  local function unitPair(unit)
+    local id = C.unitNpcId and C.unitNpcId(unit) or nil
+    local name = C.unitName and C.unitName(unit) or nil
+    return id, name
+  end
+  world.talkNpcId, world.talkNpcName = unitPair("questnpc")
+  if not world.talkNpcId and not world.talkNpcName then
+    world.talkNpcId, world.talkNpcName = unitPair("npc")
+  end
+  world.targetNpcId, world.targetNpcName = unitPair("target")
+  world.mouseoverNpcId, world.mouseoverNpcName = unitPair("mouseover")
+  if C.dialogQuestID then
+    world.dialogQuestID = C.dialogQuestID()
   end
 
   -- Scan the log so shared / unexpected quests still move the engine.

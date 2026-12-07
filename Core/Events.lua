@@ -4,6 +4,21 @@ local frame = CreateFrame("Frame", "TrueLevelEventFrame")
 ns.eventFrame = frame
 
 local queued = false
+local function doResolve(reason)
+  if ns.Settings.get("autoResync") then
+    local guide = ns.App:activeGuide()
+    local world = ns.lastWorld
+    if guide and world then
+      local progress = ns.Progress.forGuide(guide.id)
+      local bad = ns.Engine.looksInconsistent(guide, world, progress)
+      if bad then
+        ns.Engine.resync(progress)
+      end
+    end
+  end
+  ns.App:resolve(reason)
+end
+
 local function queueResolve(reason)
   if queued then
     return
@@ -12,19 +27,15 @@ local function queueResolve(reason)
   -- Coalesce quest-log / zone / level bursts. Planner is not OnUpdate.
   ns.Compat.after(0.15, function()
     queued = false
-    if ns.Settings.get("autoResync") then
-      local guide = ns.App:activeGuide()
-      local world = ns.lastWorld
-      if guide and world then
-        local progress = ns.Progress.forGuide(guide.id)
-        local bad = ns.Engine.looksInconsistent(guide, world, progress)
-        if bad then
-          ns.Engine.resync(progress)
-        end
-      end
-    end
-    ns.App:resolve(reason)
+    doResolve(reason)
   end)
+end
+
+-- Accept / turn-in / talking to a giver should re-plan this frame, not
+-- 150 ms later, so the step under the cursor becomes current immediately.
+local function resolveNow(reason)
+  queued = false
+  doResolve(reason)
 end
 
 local handlers = {}
@@ -68,13 +79,22 @@ handlers.QUEST_ACCEPTED = function(a, b)
   if ns.Recorder then
     ns.Recorder.onQuestAccepted(a, b or a)
   end
-  return questEvent("accept")()
+  return resolveNow("accept")
 end
 handlers.QUEST_TURNED_IN = function(questID)
   if ns.Recorder then
     ns.Recorder.onQuestTurnedIn(questID)
   end
-  return questEvent("turnin")()
+  return resolveNow("turnin")
+end
+handlers.GOSSIP_SHOW = function()
+  return resolveNow("gossip")
+end
+handlers.QUEST_GREETING = function()
+  return resolveNow("greeting")
+end
+handlers.QUEST_DETAIL = function()
+  return resolveNow("detail")
 end
 handlers.QUEST_REMOVED = questEvent("removed")
 handlers.QUEST_LOG_UPDATE = questEvent("log")
@@ -114,11 +134,13 @@ handlers.PLAYER_TARGET_CHANGED = function()
   if ns.Recorder then
     ns.Recorder.onUnit("target")
   end
+  return queueResolve("target")
 end
 handlers.UPDATE_MOUSEOVER_UNIT = function()
   if ns.Recorder then
     ns.Recorder.onUnit("mouseover")
   end
+  return queueResolve("mouseover")
 end
 
 handlers.UNIT_SPELLCAST_SUCCEEDED = function(unit, _, spellID)

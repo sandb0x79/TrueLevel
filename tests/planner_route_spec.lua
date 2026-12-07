@@ -78,11 +78,9 @@ H.describe("Theramore hub-first vs Lost Point (0.6.2 screenshot)", function()
       [1286] = { complete = true, objectives = {} },
     }))
     H.notNil(r.current)
+    H.eq(r.current.quest, 1204, "required Morgan Stern pickup, not optional Byron")
     H.eq(r.current.kind, "accept")
-    H.isTrue(
-      r.current.quest == 1204 or r.current.quest == 1282,
-      "expected Mudrock or Smiling Jim, got " .. tostring(r.current.id) .. " q=" .. tostring(r.current.quest)
-    )
+    H.eq(r.current.where.npc, "Morgan Stern")
     H.isTrue((r.current.where.x or 0) > 60, "expected a Theramore-isle pickup, x=" .. tostring(r.current.where.x))
     H.neq(r.current.where.npc, "Balos Jacken")
     local yards = ns.Planner.stepYards(r.current, theramoreInn({}))
@@ -268,5 +266,178 @@ H.describe("hearth and efficiency helpers", function()
     local runT = ns.Planner.stepYards(step, w) / ns.Planner.RUN_SPEED
     H.isTrue(runT > 20, "fixture should be a long run, runT=" .. tostring(runT))
     H.eq(ns.Planner.flightSeconds(w, step), 20)
+  end)
+end)
+
+H.describe("0.6.4 inn: required Morgan Stern before optional Guard Byron", function()
+  local function innWorld(extra)
+    extra = extra or {}
+    extra.x = extra.x or 66.31
+    extra.y = extra.y or 45.38
+    return theramoreInn(extra.onQuest, extra)
+  end
+
+  H.it("picks Morgan Stern at ~5 yd over optional Byron at 27 yd (0.6.3 screenshot)", function()
+    local g = ns.Registry.get("alliance-30-45")
+    local w = innWorld()
+    local r = resolve(g, w)
+    H.notNil(r.current)
+    H.eq(r.current.quest, 1204)
+    H.eq(r.current.kind, "accept")
+    H.eq(r.current.where.npc, "Morgan Stern")
+    H.isFalse(r.current.optional and true or false)
+    local sternYards = ns.Planner.stepYards(r.current, w)
+    H.isTrue(sternYards <= 10, "Stern should be within 10 yd, yards=" .. tostring(sternYards))
+    H.notNil(r.next)
+    H.eq(r.next.quest, 1282)
+    H.eq(r.next.kind, "accept")
+    H.isTrue(r.next.optional and true or false, "Byron is optional while-you're-here")
+    local byronYards = ns.Planner.stepYards(r.next, w)
+    H.isTrue(byronYards <= ns.Planner.WHILE_HERE_YARDS + 5, "Byron should be while-here, yards=" .. tostring(byronYards))
+    H.notNil(r.whyList)
+    H.isTrue(#r.whyList >= 2, "why list should have several candidates")
+    H.eq(r.whyList[1].quest, 1204)
+    H.isFalse(r.whyList[1].optional)
+    local foundByron = false
+    for i = 1, #r.whyList do
+      if r.whyList[i].quest == 1282 then
+        foundByron = true
+        H.isTrue(r.whyList[i].optional)
+      end
+    end
+    H.isTrue(foundByron, "Byron should appear in /tl why")
+    local lines = ns.Planner.formatWhy(r.whyList)
+    H.isTrue(lines[1]:find("Mudrock"), lines[1])
+    H.isTrue(lines[1]:find("yd"), lines[1])
+    H.isTrue(lines[1]:find("score"), lines[1])
+  end)
+
+  H.it("promotes the NPC the player is talking to, even if another required step is closer", function()
+    local g = ns.Registry.get("alliance-30-45")
+    local w = innWorld({ targetNpcId = 4921, targetNpcName = "Guard Byron" })
+    H.isTrue(ns.Planner.matchesLiveNpc({
+      kind = "accept", quest = 1282, where = loc(66.1, 46.1, "Guard Byron"),
+    }, w))
+    local r = resolve(g, w)
+    H.eq(r.current.quest, 1282)
+    H.eq(r.current.where.npc, "Guard Byron")
+    H.isTrue(r.whyList[1].live)
+  end)
+
+  H.it("promotes Morgan Stern by dialog quest ID", function()
+    local g = ns.Registry.get("alliance-30-45")
+    local w = innWorld({ dialogQuestID = 1204, x = 66.1, y = 46.1 })
+    local r = resolve(g, w)
+    H.eq(r.current.quest, 1204)
+  end)
+
+  H.it("does not jitter from Stern to a slightly closer required when sticky", function()
+    local g = guide({
+      { id = "stern-a", kind = "accept", quest = 1204, title = "Mudrock Soup and Bugs", qlevel = 35,
+        where = loc(66.3, 45.5, "Morgan Stern") },
+      { id = "vimes-a", kind = "accept", quest = 1286, title = "The Deserters", qlevel = 35,
+        where = loc(66.35, 45.55, "Captain Garran Vimes") },
+    })
+    local w = innWorld()
+    local p = progress()
+    p.lastStepId = "stern-a"
+    local r = resolve(g, w, p)
+    H.eq(r.current.id, "stern-a")
+  end)
+
+  H.it("does flip an optional sticky when a closer required hub step exists", function()
+    local g = ns.Registry.get("alliance-30-45")
+    local w = innWorld()
+    local p = progress()
+    p.lastStepId = "a30-1282-a"
+    local r = resolve(g, w, p)
+    H.eq(r.current.quest, 1204)
+  end)
+end)
+
+H.describe("Theramore hub + Lost Point walk does not skip a nearby giver", function()
+  local function availableGivers(g, w, p, radius)
+    local r = resolve(g, w, p)
+    local planned = ns.Planner.plan(g, w, p, r.reasons)
+    -- Engine.resolve already planned; re-plan to inspect all focus candidates
+    -- via pickups + current + next is not enough. Walk candidates instead.
+    local cands = ns.Planner.candidates(g, w, p, r.reasons)
+    local near = {}
+    for i = 1, #cands do
+      local st = cands[i].step
+      if (st.kind == "accept" or st.kind == "turnin") and st.where and st.where.x then
+        local yards = ns.Planner.stepYards(st, w)
+        if yards <= radius then
+          near[#near + 1] = { step = st, yards = yards }
+        end
+      end
+    end
+    return r, near
+  end
+
+  H.it("never points past an available giver within 20 yd", function()
+    local g = ns.Registry.get("alliance-30-45")
+    local p = progress()
+    local onQuest = {}
+    local completed = {}
+    local stops = {
+      { x = 66.31, y = 45.38, name = "inn-stern" },
+      { x = 66.1, y = 46.1, name = "byron" },
+      { x = 68.2, y = 48.6, name = "vimes" },
+      { x = 65.1, y = 47.1, name = "aden" },
+      { x = 36.1, y = 54.3, name = "lost-point" },
+    }
+    local sequence = {}
+    for s = 1, #stops do
+      local stop = stops[s]
+      local w = theramoreInn(onQuest, { x = stop.x, y = stop.y, completed = completed })
+      local r, near = availableGivers(g, w, p, 20)
+      H.notNil(r.current, "no current at " .. stop.name)
+      if #near > 0 then
+        local curYards = ns.Planner.stepYards(r.current, w)
+        local nearest = near[1]
+        for i = 2, #near do
+          if near[i].yards < nearest.yards then
+            nearest = near[i]
+          end
+        end
+        H.isTrue(
+          curYards <= 20 or r.current.where.npc == nearest.step.where.npc,
+          stop.name .. " sent the player past " .. tostring(nearest.step.where.npc)
+            .. " (" .. string.format("%.1f", nearest.yards) .. " yd) to "
+            .. tostring(r.current.where and r.current.where.npc) .. " ("
+            .. string.format("%.1f", curYards) .. " yd) quest=" .. tostring(r.current.quest)
+        )
+      end
+      sequence[#sequence + 1] = {
+        stop = stop.name,
+        id = r.current.id,
+        quest = r.current.quest,
+        npc = r.current.where and r.current.where.npc,
+        kind = r.current.kind,
+      }
+      -- Scripted player: take the current pickup/turn-in if they are standing on that NPC.
+      local curYards = ns.Planner.stepYards(r.current, w)
+      if curYards <= 20 and r.current.quest then
+        if r.current.kind == "accept" then
+          onQuest[r.current.quest] = { complete = false, objectives = {} }
+        elseif r.current.kind == "turnin" then
+          onQuest[r.current.quest] = nil
+          completed[r.current.quest] = true
+        end
+      end
+    end
+    H.eq(sequence[1].quest, 1204, "first stop is Morgan Stern")
+    H.eq(sequence[1].npc, "Morgan Stern")
+    -- After taking 1204 at the inn, Byron is the while-you're-here optional.
+    -- The second stop is physically at Byron.
+    local w2 = theramoreInn(onQuest, { x = 66.1, y = 46.1, completed = completed })
+    local r2 = resolve(g, w2, p)
+    -- 1204 was accepted at stop 1, so Byron should be current or already taken.
+    H.isTrue(
+      r2.current.quest == 1282 or onQuest[1282] or completed[1282],
+      "Byron pickup should be current or already taken after the inn, got "
+        .. tostring(r2.current and r2.current.id)
+    )
   end)
 end)

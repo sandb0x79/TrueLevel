@@ -104,6 +104,23 @@ UnitGUID = function(unit)
   end
   return p.guid
 end
+UnitName = function(unit)
+  local p = _G.MockPlayer or {}
+  if unit == "target" then
+    return p.targetName
+  end
+  if unit == "mouseover" then
+    return p.mouseoverName
+  end
+  if unit == "npc" or unit == "questnpc" then
+    return p.npcName
+  end
+  return p.name
+end
+GetQuestID = function()
+  local p = _G.MockPlayer or {}
+  return p.dialogQuestID
+end
 
 local MAP_WORLD = 4000
 

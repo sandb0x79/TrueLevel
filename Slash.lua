@@ -23,6 +23,7 @@ local function printHelp()
   ns.print("  /tl reset        clear skip/done overrides for this character")
   ns.print("  /tl debug        toggle debug prints")
   ns.print("  /tl arrowdebug   print arrow facing/bearing/world positions")
+  ns.print("  /tl why          print the top 5 planner candidates (distance, score, flags)")
   ns.print("  /tl recorder     recorder status (on/off to toggle)")
   ns.print("  /tl export       copyable recorder string (nothing is sent anywhere)")
 end
@@ -114,6 +115,21 @@ SlashCmdList["TRUELEVEL"] = function(msg)
   elseif cmd == "debug" then
     ns.debug = not ns.debug
     ns.print("Debug " .. (ns.debug and "on" or "off"))
+  elseif cmd == "why" then
+    local result = ns.App and ns.App:resolve("why")
+    local whyList = result and result.whyList
+    if (not whyList or #whyList == 0) and ns.Planner and ns.lastWorld then
+      local guide = ns.App and ns.App:activeGuide()
+      if guide then
+        local planned = ns.Planner.plan(guide, ns.lastWorld, ns.Progress.forGuide(guide.id))
+        whyList = planned and planned.whyList
+      end
+    end
+    local lines = ns.Planner and ns.Planner.formatWhy(whyList) or { "Planner is not loaded." }
+    ns.print("why (top " .. tostring(#lines) .. "):")
+    for i = 1, #lines do
+      ns.print(lines[i])
+    end
   elseif cmd == "arrowdebug" then
     local lines
     if ns.Arrow and ns.Arrow.debugLines then

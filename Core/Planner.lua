@@ -13,11 +13,17 @@
               preferring zones that already have a quest in the log.
   Score     = hub work within ~180 yd first (pickups + ready turn-ins
               batched before leaving town), then estimated XP/minute
-              with clustered objectives. Far turn-ins are held until the
+              with clustered objectives. Optional steps do not get the
+              hub bonus unless they are "while you're here" (~30 yd).
+              Inside a hub, the current step is the nearest required
+              giver from the player (nearest-neighbor tour), not the
+              highest XP/min score. Far turn-ins are held until the
               route passes their NPC unless a follow-up unlocks here.
               Same-zone always beats another zone. Earlier-zone leftovers
               (Stromgarde Badges while you stand in Theramore) are tagged
-              "away".
+              "away". Live NPC target/gossip promotes a matching pickup
+              or turn-in immediately. Hysteresis sticks the current step
+              until another is clearly better.
 
   Pickup suggestions are unsatisfied accept steps in the focus zone that
   the player qualifies for and has not completed. They are first-class
@@ -136,9 +142,15 @@ end
 
 -- Hub radius: pickups / ready turn-ins / nearby objectives inside this
 -- band are batched before any far target. Vanilla run ~7 yd/s.
+-- WHILE_HERE: optional steps only join the town tour when they are
+-- basically free (standing next to the giver) or Complete-everything.
 Planner.NEAR_YARDS = 180
+Planner.WHILE_HERE_YARDS = 30
 Planner.CLUSTER_YARDS = 220
 Planner.RUN_SPEED = 7
+Planner.HYSTERESIS_YARDS = 20
+Planner.HYSTERESIS_SCORE = 800
+Planner.WHY_LIMIT = 5
 
 function Planner.settingsMode()
   local m = ns.Settings and ns.Settings.get("efficiencyMode")
@@ -226,17 +238,55 @@ function Planner.stepYards(step, world, from)
     return 4000
   end
   local toMap = step.where.mapID or from.mapID
+  local fromMap = from.mapID
   if ns.Compat and ns.Compat.worldDistance then
-    local d = ns.Compat.worldDistance(from.mapID, from.x, from.y, toMap, step.where.x, step.where.y)
+    local d = ns.Compat.worldDistance(fromMap, from.x, from.y, toMap, step.where.x, step.where.y)
     if d then
       return d
     end
+  end
+  -- Percent fallback is only valid on the same uiMapID. Mixing a Theramore
+  -- inn child-map percent with Dustwallow 1445 made Guard Byron look closer
+  -- than Morgan Stern even when the player was standing on Stern.
+  if fromMap and toMap and fromMap ~= toMap then
+    return 4000
   end
   local pct = ns.Util.distance(from.x, from.y, step.where.x, step.where.y)
   if pct then
     return pct * 40
   end
   return 4000
+end
+
+-- Prefer the player's position on the focus/zone map so an inn sub-map
+-- still measures Dustwallow percents. Tests inject x/y on the zone map
+-- already and are left alone.
+function Planner.playerAnchor(world, mapID)
+  if not world then
+    return world
+  end
+  mapID = mapID or world.mapID
+  if world.mapID and mapID and world.mapID == mapID and world.x then
+    return world
+  end
+  if ns.Compat and ns.Compat.playerXYForStep and mapID then
+    local m, x, y = ns.Compat.playerXYForStep(mapID)
+    if x and y then
+      if ns.Util and ns.Util.toPercent then
+        x, y = ns.Util.toPercent(x, y)
+      end
+      if x and y then
+        local from = {}
+        for k, v in pairs(world) do
+          from[k] = v
+        end
+        from.mapID = m or mapID
+        from.x, from.y = x, y
+        return from
+      end
+    end
+  end
+  return world
 end
 
 function Planner.shouldDeprioritize(step, world)
@@ -329,15 +379,189 @@ function Planner.hubHasWork(cands, world)
   if not cands then
     return false
   end
+  local mode = Planner.settingsMode()
   for i = 1, #cands do
     local step = cands[i].step
     if questWorkKind(step.kind) and not Planner.shouldDeprioritize(step, world) and not Planner.isGrey(step, world) then
-      if Planner.stepYards(step, world) <= Planner.NEAR_YARDS then
+      local yards = Planner.stepYards(step, world)
+      if not step.optional and yards <= Planner.NEAR_YARDS then
+        return true
+      end
+      if step.optional and yards <= Planner.WHILE_HERE_YARDS then
+        return true
+      end
+      if step.optional and mode == "complete" and yards <= Planner.NEAR_YARDS then
         return true
       end
     end
   end
   return false
+end
+
+function Planner.npcIdsForStep(step)
+  if not step or not step.quest or not ns.QuestDB or not ns.QuestDB.row then
+    return nil
+  end
+  local q = ns.QuestDB.row(step.quest)
+  if not q then
+    return nil
+  end
+  local kind = step.kind
+  if kind == "turnin" then
+    return q[12]
+  end
+  if kind == "complete" and ns.QuestDB.talkToOtherNpc and ns.QuestDB.talkToOtherNpc(step.quest) then
+    return q[12]
+  end
+  if kind == "accept" then
+    return q[9]
+  end
+  return nil
+end
+
+function Planner.matchesLiveNpc(step, world)
+  if not step or not world then
+    return false
+  end
+  local kind = step.kind
+  if kind ~= "accept" and kind ~= "turnin" then
+    if not (kind == "complete" and step.quest and ns.QuestDB and ns.QuestDB.talkToOtherNpc and ns.QuestDB.talkToOtherNpc(step.quest)) then
+      return false
+    end
+  end
+  if world.dialogQuestID and step.quest and world.dialogQuestID == step.quest then
+    return true
+  end
+  local npcId = world.talkNpcId or world.targetNpcId or world.mouseoverNpcId
+  local npcName = world.talkNpcName or world.targetNpcName or world.mouseoverNpcName
+  if npcId then
+    local ids = Planner.npcIdsForStep(step)
+    if type(ids) == "table" then
+      for i = 1, #ids do
+        if ids[i] == npcId then
+          return true
+        end
+      end
+    end
+  end
+  if npcName and step.where and step.where.npc then
+    if string.lower(npcName) == string.lower(step.where.npc) then
+      return true
+    end
+  end
+  return false
+end
+
+-- Lower is better. Required givers at your feet beat optional givers at
+-- your feet; optional only joins the tour when it is within WHILE_HERE
+-- (or anywhere in the hub under Complete everything). Far work shares
+-- weight 50 and is ordered by score instead.
+function Planner.nearbyWeight(step, yards, world)
+  yards = yards or 4000
+  if not step or not questWorkKind(step.kind) then
+    return 50
+  end
+  if Planner.shouldDeprioritize(step, world) or Planner.isGrey(step, world) then
+    return 60
+  end
+  if yards <= Planner.WHILE_HERE_YARDS then
+    local opt = step.optional and 1 or 0
+    return opt * 0.5 + yards / 1000
+  end
+  if not step.optional and yards <= Planner.NEAR_YARDS then
+    return 10 + yards / 1000
+  end
+  if step.optional and yards <= Planner.NEAR_YARDS then
+    if Planner.settingsMode() == "complete" then
+      return 15 + yards / 1000
+    end
+    return 25 + yards / 1000
+  end
+  return 50
+end
+
+function Planner.compareRanked(a, b)
+  local al, bl = a.live and 1 or 0, b.live and 1 or 0
+  if al ~= bl then
+    return al > bl
+  end
+  if a.weight ~= b.weight then
+    return a.weight < b.weight
+  end
+  if (a.weight or 50) < 50 and a.yards ~= b.yards then
+    return (a.yards or 4000) < (b.yards or 4000)
+  end
+  if a.score ~= b.score then
+    return (a.score or 0) > (b.score or 0)
+  end
+  return (a.index or 0) < (b.index or 0)
+end
+
+function Planner.buildWhyList(ranked, world, n)
+  n = n or Planner.WHY_LIMIT
+  local out = {}
+  if not ranked then
+    return out
+  end
+  for i = 1, math.min(n, #ranked) do
+    local e = ranked[i]
+    local st = e.step
+    out[#out + 1] = {
+      id = st.id,
+      title = st.title,
+      quest = st.quest,
+      kind = st.kind,
+      npc = st.where and st.where.npc or nil,
+      yards = e.yards,
+      score = e.score,
+      weight = e.weight,
+      optional = st.optional and true or false,
+      held = e.held and true or false,
+      live = e.live and true or false,
+      grey = Planner.isGrey(st, world) and true or false,
+      reason = e.why,
+    }
+  end
+  return out
+end
+
+function Planner.formatWhy(whyList)
+  local lines = {}
+  if not whyList or #whyList == 0 then
+    return { "No candidate steps." }
+  end
+  for i = 1, #whyList do
+    local e = whyList[i]
+    local flags = {}
+    if e.optional then
+      flags[#flags + 1] = "optional"
+    end
+    if e.held then
+      flags[#flags + 1] = "held"
+    end
+    if e.live then
+      flags[#flags + 1] = "live-npc"
+    end
+    if e.grey then
+      flags[#flags + 1] = "grey"
+    end
+    if e.reason and e.reason ~= "" then
+      flags[#flags + 1] = tostring(e.reason)
+    end
+    local flagStr = #flags > 0 and table.concat(flags, ", ") or "-"
+    local npc = e.npc and (" @ " .. e.npc) or ""
+    lines[#lines + 1] = string.format(
+      "%d. %s %s%s  %.0f yd  score %.0f  [%s]",
+      i,
+      e.kind or "?",
+      e.title or e.id or "?",
+      npc,
+      e.yards or 0,
+      e.score or 0,
+      flagStr
+    )
+  end
+  return lines
 end
 
 local function clusterCandidates(list, world)
@@ -394,15 +618,24 @@ function Planner.score(step, world, focusMapID, index, ctx)
   end
 
   local s = 10000
-  -- Nearby non-grey work always beats a far target, even a ready turn-in.
-  if yards <= Planner.NEAR_YARDS and not grey then
-    s = s + 80000
+  local kind = step.kind
+  -- Nearby *required* quest work always beats a far target. Optional steps
+  -- used to get the same +80000, and a −90 optional penalty could not win
+  -- against XP/min or a noisy distance. They only get a smaller "while
+  -- you're here" bump inside 30 yd.
+  if yards <= Planner.NEAR_YARDS and not grey and questWorkKind(kind) then
+    if step.optional then
+      if yards <= Planner.WHILE_HERE_YARDS then
+        s = s + 25000
+      end
+    else
+      s = s + 80000
+    end
   end
   if Planner.holdFarTurnin(step, world, ctx.hubBusy) then
     s = s - 30000
   end
 
-  local kind = step.kind
   local kindW = KIND_SCORE[kind] or 0
   if mode == "maxxp" then
     kindW = kindW * 0.45
@@ -415,7 +648,10 @@ function Planner.score(step, world, focusMapID, index, ctx)
     s = s + 120
   end
   if step.optional then
-    s = s - 90
+    s = s - 2000
+  end
+  if ctx.live then
+    s = s + 200000
   end
   if step.fromDB then
     s = s - 200
@@ -500,6 +736,9 @@ local function describePick(current, meta, ranked, world)
       if s.id ~= current.id and questWorkKind(s.kind) and Planner.stepYards(s, world) <= Planner.NEAR_YARDS then
         n = n + 1
       end
+    end
+    if current.optional and yards <= Planner.WHILE_HERE_YARDS then
+      return "While you're here"
     end
     if n > 0 then
       return "Town pickups first (" .. (n + 1) .. " nearby)"
@@ -737,6 +976,7 @@ function Planner.plan(guide, world, progress, reasons)
   end
   local byMap = groupByMap(cands)
   local focus, whyFocus = Planner.pickFocus(world, byMap, backbone)
+  local from = Planner.playerAnchor(world, focus)
 
   local ranked = {}
   if focus and byMap[focus] then
@@ -744,47 +984,100 @@ function Planner.plan(guide, world, progress, reasons)
       ranked[#ranked + 1] = byMap[focus][i]
     end
   end
-  clusterCandidates(ranked, world)
-  local hubBusy = Planner.hubHasWork(ranked, world)
+  clusterCandidates(ranked, from)
+  local hubBusy = Planner.hubHasWork(ranked, from)
   local headingWhere
-  local function rankFrom(from)
-    table.sort(ranked, function(a, b)
-      local ctxa = { from = from, hubBusy = hubBusy, clusterSize = a.clusterSize, headingWhere = headingWhere }
-      local ctxb = { from = from, hubBusy = hubBusy, clusterSize = b.clusterSize, headingWhere = headingWhere }
-      local sa = Planner.score(a.step, world, focus, a.index, ctxa)
-      local sb = Planner.score(b.step, world, focus, b.index, ctxb)
-      if sa == sb then
-        return a.index < b.index
-      end
-      return sa > sb
-    end)
+  local function decorate(fromPos)
+    for i = 1, #ranked do
+      local e = ranked[i]
+      local live = Planner.matchesLiveNpc(e.step, world)
+      local ctx = {
+        from = fromPos,
+        hubBusy = hubBusy,
+        clusterSize = e.clusterSize,
+        headingWhere = headingWhere,
+        live = live,
+      }
+      e.yards = Planner.stepYards(e.step, from, fromPos)
+      e.score = Planner.score(e.step, from, focus, e.index, ctx)
+      e.live = live
+      e.held = Planner.holdFarTurnin(e.step, from, hubBusy)
+      e.weight = Planner.nearbyWeight(e.step, e.yards, from)
+    end
   end
-  rankFrom(world)
+  local function rankFrom(fromPos)
+    decorate(fromPos)
+    table.sort(ranked, Planner.compareRanked)
+  end
+  rankFrom(from)
+
+  -- Stick the current step unless another candidate is clearly better
+  -- (live NPC, required vs optional, much closer, or a large score gap).
+  local stickyId = progress and progress.lastStepId
+  if stickyId and ranked[1] and not ranked[1].live then
+    local sticky
+    for i = 1, #ranked do
+      if ranked[i].step.id == stickyId then
+        sticky = ranked[i]
+        break
+      end
+    end
+    local win = ranked[1]
+    if sticky and win and win.step.id ~= stickyId then
+      local keep = true
+      if sticky.step.optional and not win.step.optional and (win.weight or 50) < 25 then
+        keep = false
+      elseif (win.weight or 50) + 0.4 < (sticky.weight or 50) then
+        keep = false
+      elseif (win.yards or 4000) + Planner.HYSTERESIS_YARDS < (sticky.yards or 4000)
+        and (win.weight or 50) <= (sticky.weight or 50) + 0.05 then
+        keep = false
+      elseif (win.score - sticky.score) >= Planner.HYSTERESIS_SCORE
+        and (win.weight or 50) <= (sticky.weight or 50) then
+        keep = false
+      end
+      if keep then
+        local idx
+        for i = 1, #ranked do
+          if ranked[i].step.id == stickyId then
+            idx = i
+            break
+          end
+        end
+        if idx and idx > 1 then
+          local held = ranked[idx]
+          table.remove(ranked, idx)
+          table.insert(ranked, 1, held)
+        end
+      end
+    end
+  end
 
   local currentMeta = ranked[1]
   local current = currentMeta and currentMeta.step or nil
-  if current and current.where and Planner.stepYards(current, world) > Planner.NEAR_YARDS then
+  if current and current.where and Planner.stepYards(current, from) > Planner.NEAR_YARDS then
     headingWhere = current.where
-    rankFrom(world)
+    rankFrom(from)
     currentMeta = ranked[1]
     current = currentMeta and currentMeta.step or nil
   elseif hubBusy then
     for i = 1, #ranked do
       local st = ranked[i].step
-      if st.where and Planner.stepYards(st, world) > Planner.NEAR_YARDS then
+      if st.where and Planner.stepYards(st, from) > Planner.NEAR_YARDS then
         headingWhere = st.where
         break
       end
     end
   end
+  local whyList = Planner.buildWhyList(ranked, from, Planner.WHY_LIMIT)
   local currentIndex = currentMeta and currentMeta.index or nil
-  local whyPick = describePick(current, currentMeta, ranked, world)
+  local whyPick = describePick(current, currentMeta, ranked, from)
   local nextStep
   if current and current.where and current.where.x and #ranked > 1 then
-    -- Nearest-neighbor: next is whatever scores best from the current step,
-    -- not the second-best from where the player is standing now.
+    -- Nearest-neighbor from the current stop, still required-before-optional
+    -- and while-you're-here for free optionals (Byron after Stern).
     local curId = current.id
-    rankFrom({ x = current.where.x, y = current.where.y, mapID = current.where.mapID or world.mapID })
+    rankFrom({ x = current.where.x, y = current.where.y, mapID = current.where.mapID or from.mapID })
     for i = 1, #ranked do
       if ranked[i].step.id ~= curId then
         nextStep = ranked[i].step
@@ -822,8 +1115,8 @@ function Planner.plan(guide, world, progress, reasons)
       if oa ~= ob then
         return not oa
       end
-      local da = Planner.stepYards(a, world)
-      local db = Planner.stepYards(b, world)
+      local da = Planner.stepYards(a, from)
+      local db = Planner.stepYards(b, from)
       if da == db then
         return (a.id or "") < (b.id or "")
       end
@@ -870,5 +1163,6 @@ function Planner.plan(guide, world, progress, reasons)
     away = away,
     mode = focus and "zone" or "linear",
     whyPick = whyPick,
+    whyList = whyList,
   }
 end
