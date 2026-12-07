@@ -234,6 +234,19 @@ H.describe("0.11.0 A3 guide-author notes are dev-only", function()
     H.isTrue((ns.Display.stepNote(step) or ""):find("confirm on Forever", 1, true), "debug shows dev")
     ns.debug = prev
   end)
+
+  H.it("unverified-location notes show only in debug mode", function()
+    local prev = ns.debug
+    local a = { id = "u1", text = "t", where = { map = 1434, x = 1, y = 1, coordsVerified = false } }
+    local b = { id = "u2", text = "t", locationUnverified = true }
+    ns.debug = false
+    H.isNil(ns.Display.stepNote(a))
+    H.isNil(ns.Display.stepNote(b))
+    ns.debug = true
+    H.isTrue((ns.Display.stepNote(a) or ""):find("unverified", 1, true) ~= nil, "debug shows coords note")
+    H.isTrue((ns.Display.stepNote(b) or ""):find("unverified", 1, true) ~= nil, "debug shows location note")
+    ns.debug = prev
+  end)
 end)
 
 H.describe("0.11.0 A4 zone done for your level", function()

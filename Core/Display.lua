@@ -19,9 +19,9 @@ function Display.stepNote(step)
     bits[#bits + 1] = step.note
   elseif step.singleSpawn then
     bits[#bits + 1] = (ns.L and ns.L["RARE_SPAWN"]) or "rare/single spawn, may need to wait"
-  elseif step.locationUnverified then
+  elseif ns.debug and step.locationUnverified then
     bits[#bits + 1] = (ns.L and ns.L["LOCATION_UNVERIFIED"]) or "location unverified"
-  elseif step.where and step.where.coordsVerified == false then
+  elseif ns.debug and step.where and step.where.coordsVerified == false then
     bits[#bits + 1] = (ns.L and ns.L["UNVERIFIED"]) or "coords unverified"
   end
   if ns.debug and step.dev then
