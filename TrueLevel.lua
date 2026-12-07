@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.2.0"
+ns.version = "0.3.0"
 ns.debug = false
 
 local function printMsg(msg)
@@ -41,6 +41,9 @@ function App:init()
   end
   if ns.SettingsUI then
     ns.SettingsUI:create()
+  end
+  if ns.MinimapButton then
+    ns.MinimapButton:create()
   end
 end
 

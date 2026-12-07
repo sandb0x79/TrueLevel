@@ -20,5 +20,6 @@ dofile(root .. "/tests/resync_spec.lua")
 dofile(root .. "/tests/guide_spec.lua")
 dofile(root .. "/tests/snapshot_spec.lua")
 dofile(root .. "/tests/bracket_spec.lua")
+dofile(root .. "/tests/display_spec.lua")
 
 harness.summary()

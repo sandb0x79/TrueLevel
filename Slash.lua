@@ -5,7 +5,7 @@ SLASH_TRUELEVEL2 = "/truelevel"
 
 local function printHelp()
   ns.print("commands:")
-  ns.print("  /tl              toggle the window")
+  ns.print("  /tl              toggle the window (right-click the frame for a menu)")
   ns.print("  /tl next         mark current step done")
   ns.print("  /tl prev         previous step")
   ns.print("  /tl skip         skip current step (and its quest chain)")
@@ -14,7 +14,8 @@ local function printHelp()
   ns.print("  /tl lock         lock or unlock the window")
   ns.print("  /tl arrow        toggle the waypoint arrow")
   ns.print("  /tl scale 1.0    set UI scale")
-  ns.print("  /tl opt          compact settings")
+  ns.print("  /tl opt          Interface options (TrueLevel)")
+  ns.print("  /tl minimap      toggle the minimap button")
   ns.print("  /tl where        print map id and coordinates")
   ns.print("  /tl guide        list guides")
   ns.print("  /tl guide <id>   lock this guide (overrides auto by level)")
@@ -59,6 +60,10 @@ SlashCmdList["TRUELEVEL"] = function(msg)
     end
   elseif cmd == "opt" or cmd == "options" or cmd == "config" then
     ns.SettingsUI:toggle()
+  elseif cmd == "minimap" then
+    local on = not ns.Settings.get("showMinimap")
+    ns.Settings.set("showMinimap", on)
+    ns.print(on and "Minimap button on." or "Minimap button off.")
   elseif cmd == "where" then
     local mapID = ns.Compat.bestMapForPlayer()
     local x, y = ns.Compat.playerMapXY(mapID)

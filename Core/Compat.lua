@@ -216,3 +216,51 @@ function Compat.clearWaypoint()
     C_Map.ClearUserWaypoint()
   end
 end
+
+-- Forever is vanilla-era content on a modern client (interface 16001).
+-- Prefer the Dragonflight+ Settings API; fall back to Interface Options.
+function Compat.registerOptionsCategory(panel, title)
+  if not panel then
+    return "none"
+  end
+  panel.name = title or "TrueLevel"
+  if type(Settings) == "table" and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
+    local category = Settings.RegisterCanvasLayoutCategory(panel, panel.name)
+    if category then
+      Settings.RegisterAddOnCategory(category)
+      ns.optionsCategory = category
+      return "settings"
+    end
+  end
+  if InterfaceOptions_AddCategory then
+    InterfaceOptions_AddCategory(panel)
+    return "interface-options"
+  end
+  return "standalone"
+end
+
+function Compat.openOptionsCategory(panel)
+  if type(Settings) == "table" and Settings.OpenToCategory then
+    local cat = ns.optionsCategory
+    if cat then
+      local id = panel and panel.name
+      if cat.GetID then
+        id = cat:GetID()
+      elseif cat.ID then
+        id = cat.ID
+      end
+      Settings.OpenToCategory(id)
+      return true
+    end
+    if panel and panel.name then
+      Settings.OpenToCategory(panel.name)
+      return true
+    end
+  end
+  if InterfaceOptionsFrame_OpenToCategory and panel then
+    InterfaceOptionsFrame_OpenToCategory(panel)
+    InterfaceOptionsFrame_OpenToCategory(panel)
+    return true
+  end
+  return false
+end

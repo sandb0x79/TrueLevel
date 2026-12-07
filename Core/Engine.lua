@@ -177,6 +177,35 @@ function Engine.isBehind(step, world, progress, guide)
   return false
 end
 
+-- Optional leftovers must not rewind a player who already has later required
+-- guide work. "Log always wins" still applies to required quests; an optional
+-- still in the log (Bartolo's cloak while Dustwallow is in the log) is
+-- deferred, not current. /tl prev can pin it back.
+function Engine.isOptionalDeferred(step, world, guide)
+  if not step or not step.optional or not guide then
+    return false
+  end
+  local _, idx = Engine.findStep(guide, step.id)
+  if not idx then
+    return false
+  end
+  for i = idx + 1, #guide.steps do
+    local s = guide.steps[i]
+    if s and not s.optional and Engine.isApplicable(s, world) then
+      local q = s.quest
+      -- Same-quest complete/turnin of something that started earlier does not
+      -- count (Hillsbrad weaves Bartolo accept in front of Farren completes).
+      local first = q and firstIndexOfQuest(guide, q)
+      if first and first > idx then
+        if Engine.questOn(world, q) or Engine.questDone(world, q) then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
 local function requiredQuestsSkipped(step, world, progress)
   local req = step.requiresQuest
   if not req or #req == 0 then
@@ -254,6 +283,10 @@ function Engine.stepSatisfied(step, world, progress, guide)
     if sameQuestAcceptSkipped(step, world, progress, guide) then
       return true, "quest-skipped"
     end
+  end
+
+  if Engine.isOptionalDeferred(step, world, guide) then
+    return true, "optional-deferred"
   end
 
   local behind, behindWhy = Engine.isBehind(step, world, progress, guide)
@@ -344,17 +377,23 @@ function Engine.resolve(guide, world, progress)
 
   local current, nextStep, currentIndex
   local reasons = {}
+  local totalCount, doneCount = 0, 0
   for i = 1, #guide.steps do
     local step = guide.steps[i]
     local ok, why = Engine.stepSatisfied(step, world, progress, guide)
     reasons[i] = why
+    if Engine.isApplicable(step, world) then
+      totalCount = totalCount + 1
+      if ok then
+        doneCount = doneCount + 1
+      end
+    end
     if not ok then
       if not current then
         current = step
         currentIndex = i
       elseif not nextStep then
         nextStep = step
-        break
       end
     end
   end
@@ -395,6 +434,8 @@ function Engine.resolve(guide, world, progress)
     inconsistent = inconsistent,
     done = display == nil,
     reasons = reasons,
+    doneCount = doneCount,
+    totalCount = totalCount,
   }
 end
 

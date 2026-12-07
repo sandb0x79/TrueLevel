@@ -1,0 +1,148 @@
+local H = arg.harness
+local ns = TrueLevel
+
+H.describe("display helpers", function()
+  H.it("formats a same-map where hint with coords and yards", function()
+    local step = {
+      where = { mapID = 1445, map = "Dustwallow Marsh", x = 66.4, y = 45.2 },
+    }
+    local world = { mapID = 1445, x = 66.4, y = 45.2 }
+    H.eq(ns.Display.whereHint(step, world), "Dustwallow Marsh  ·  66.4, 45.2  ·  0 yd")
+  end)
+
+  H.it("omits yards when the step is on another map", function()
+    local step = {
+      where = { mapID = 1424, map = "Hillsbrad Foothills", x = 46.0, y = 31.0 },
+    }
+    local world = { mapID = 1445, x = 66.4, y = 45.2 }
+    H.eq(ns.Display.whereHint(step, world), "Hillsbrad Foothills  ·  46.0, 31.0")
+  end)
+
+  H.it("turns live objectives into 0/8 style lines", function()
+    local text, finished = ns.Display.objectiveLine({
+      text = "Forked Mudrock Tongue: 0/8",
+      numFulfilled = 0,
+      numRequired = 8,
+      finished = false,
+    })
+    H.eq(text, "Forked Mudrock Tongue  0/8")
+    H.isFalse(finished)
+  end)
+
+  H.it("pulls complete-step objectives from the snapshot", function()
+    local step = { kind = "complete", quest = 1204 }
+    local world = {
+      onQuest = {
+        [1204] = {
+          objectives = {
+            { text = "Forked Mudrock Tongue: 2/8", numFulfilled = 2, numRequired = 8, finished = false },
+          },
+        },
+      },
+    }
+    local lines = ns.Display.objectiveLines(step, world)
+    H.eq(#lines, 1)
+    H.eq(lines[1].text, "Forked Mudrock Tongue  2/8")
+  end)
+
+  H.it("clamps progress fraction", function()
+    H.eq(ns.Display.progressFraction(0, 10), 0)
+    H.eq(ns.Display.progressFraction(5, 10), 0.5)
+    H.eq(ns.Display.progressFraction(10, 10), 1)
+    H.eq(ns.Display.progressFraction(12, 10), 1)
+    H.eq(ns.Display.progressFraction(1, 0), 0)
+  end)
+
+  H.it("builds a quiet next-step hint", function()
+    local hint = ns.Display.nextHint({ kind = "accept", title = "Mudrock Soup and Bugs" })
+    H.eq(hint, "Next: Accept  Mudrock Soup and Bugs")
+  end)
+
+  H.it("does not shout OPTIONAL in the kind label", function()
+    H.eq(ns.Display.kindLabel({ kind = "complete", optional = true }), "Complete")
+  end)
+end)
+
+H.describe("settings defaults", function()
+  H.it("migrates the v0.2.0 center float to the minimap-side default", function()
+    TrueLevelAccountDB = { schema = 1, settings = { point = { "CENTER", "CENTER", 0, 180 } } }
+    TrueLevelCharDB = {}
+    ns.Progress.load()
+    local p = TrueLevelAccountDB.settings.point
+    H.eq(p[1], "TOPRIGHT")
+    H.eq(p[2], "TOPRIGHT")
+    H.eq(p[3], -280)
+    H.eq(p[4], -20)
+  end)
+
+  H.it("leaves a custom window position alone", function()
+    TrueLevelAccountDB = { schema = 1, settings = { point = { "LEFT", "LEFT", 40, 0 } } }
+    TrueLevelCharDB = {}
+    ns.Progress.load()
+    local p = TrueLevelAccountDB.settings.point
+    H.eq(p[1], "LEFT")
+    H.eq(p[3], 40)
+  end)
+
+  H.it("fills new 0.3.0 setting keys for existing accounts", function()
+    TrueLevelAccountDB = { schema = 1, settings = { locked = true } }
+    TrueLevelCharDB = {}
+    ns.Progress.load()
+    H.isTrue(TrueLevelAccountDB.settings.showArrow)
+    H.isTrue(TrueLevelAccountDB.settings.showMinimap)
+    H.eq(TrueLevelAccountDB.settings.arrowSize, 56)
+    H.eq(TrueLevelAccountDB.settings.fontScale, 1)
+    H.eq(TrueLevelCharDB.frameWidth, 300)
+  end)
+
+  H.it("clamps saved frame size and persists it per character", function()
+    TrueLevelAccountDB = {}
+    TrueLevelCharDB = {}
+    ns.Progress.load()
+    local w, h = ns.Progress.getFrameSize()
+    H.eq(w, 300)
+    H.eq(h, 118)
+    ns.Progress.setFrameSize(12, 999)
+    w, h = ns.Progress.getFrameSize()
+    H.eq(w, 240)
+    H.eq(h, 420)
+  end)
+
+  H.it("resetWindowLayout restores the minimap-side default", function()
+    TrueLevelAccountDB = {}
+    TrueLevelCharDB = {}
+    ns.Progress.load()
+    TrueLevelAccountDB.settings.point = { "LEFT", "LEFT", 12, 0 }
+    TrueLevelCharDB.frameWidth = 500
+    ns.Progress.resetWindowLayout()
+    H.eq(TrueLevelAccountDB.settings.point[1], "TOPRIGHT")
+    H.eq(TrueLevelCharDB.frameWidth, 300)
+  end)
+end)
+
+H.describe("layout clamps and minimap math", function()
+  H.it("clamps font, backdrop, arrow, and scale", function()
+    H.eq(ns.Display.clampFontScale(0.1), 0.8)
+    H.eq(ns.Display.clampFontScale(3), 1.6)
+    H.eq(ns.Display.clampBackdropAlpha(0), 0.35)
+    H.eq(ns.Display.clampArrowSize(10), 36)
+    H.eq(ns.Display.clampArrowSize(200), 96)
+    H.eq(ns.Display.clampScale(0.2), 0.7)
+  end)
+
+  H.it("places the minimap button on a circle", function()
+    local x, y = ns.Display.minimapOffset(0, 80)
+    H.eq(math.floor(x + 0.5), 80)
+    H.eq(math.floor(y + 0.5), 0)
+    local a = ns.Display.minimapAngle(80, 0)
+    H.eq(a, 0)
+    local x2, y2 = ns.Display.minimapOffset(90, 80)
+    H.eq(math.floor(x2 + 0.5), 0)
+    H.eq(math.floor(y2 + 0.5), 80)
+  end)
+
+  H.it("keeps wrapped content width inside the frame", function()
+    H.isTrue(ns.Display.contentWidth(300) < 300)
+    H.isTrue(ns.Display.contentWidth(240) >= 160)
+  end)
+end)

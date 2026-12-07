@@ -43,6 +43,9 @@ end
 
 handlers.PLAYER_ENTERING_WORLD = function()
   ns.Compat.after(0.4, function()
+    if ns.MinimapButton and not ns.MinimapButton.button then
+      ns.MinimapButton:create()
+    end
     if not seenEnteringWorld then
       seenEnteringWorld = true
       local guide = ns.App:activeGuide()

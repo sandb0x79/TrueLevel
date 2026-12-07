@@ -17,139 +17,234 @@ function Settings.get(key)
   return db.settings[key]
 end
 
+local function apply(key, value)
+  if key == "scale" and ns.UI then
+    ns.UI:setScale(value)
+  elseif key == "fontScale" and ns.UI then
+    ns.UI:applyFonts()
+    ns.UI:reflow()
+  elseif key == "backdropAlpha" and ns.UI then
+    ns.UI:applyBackdrop()
+  elseif key == "showArrow" and ns.Arrow then
+    ns.Arrow:setEnabled(value)
+  elseif key == "arrowSize" and ns.Arrow then
+    ns.Arrow:applySize()
+  elseif key == "showMinimap" and ns.MinimapButton then
+    ns.MinimapButton:setEnabled(value)
+  elseif key == "minimapAngle" and ns.MinimapButton then
+    ns.MinimapButton:place()
+  elseif key == "hidden" and ns.UI and ns.UI.frame then
+    if value then
+      ns.UI.frame:Hide()
+    else
+      ns.UI.frame:Show()
+    end
+  elseif key == "locked" and ns.UI then
+    ns.UI:applyLock()
+  end
+end
+
 function Settings.set(key, value)
   local db = ns.accountDB or TrueLevelAccountDB
   if not db then
     return
   end
   db.settings = db.settings or {}
+  if key == "fontScale" then
+    value = ns.Display.clampFontScale(value)
+  elseif key == "backdropAlpha" then
+    value = ns.Display.clampBackdropAlpha(value)
+  elseif key == "arrowSize" then
+    value = ns.Display.clampArrowSize(value)
+  elseif key == "scale" then
+    value = ns.Display.clampScale(value)
+  end
   db.settings[key] = value
-  if key == "scale" and ns.UI then
-    ns.UI:setScale(value)
-  end
-  if key == "showArrow" and ns.Arrow then
-    ns.Arrow:setEnabled(value)
-  end
+  apply(key, value)
 end
 
 local SettingsUI = {}
 ns.SettingsUI = SettingsUI
 
-local function checkbox(parent, label, key, y)
-  local b = CreateFrame("Button", nil, parent)
+local function checkbox(parent, label, key, y, invert)
+  local b = CreateFrame("CheckButton", nil, parent)
   b:SetPoint("TOPLEFT", 16, y)
-  b:SetSize(220, 20)
-  local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  fs:SetAllPoints()
-  fs:SetJustifyH("LEFT")
-  local function paint()
+  b:SetSize(24, 24)
+  b:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
+  b:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
+  b:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight")
+  b:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
+  local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  fs:SetPoint("LEFT", b, "RIGHT", 6, 1)
+  fs:SetText(label)
+  b._key = key
+  b._invert = invert
+  b._refresh = function()
     local on = ns.Settings.get(key) and true or false
-    fs:SetText((on and "[x]  " or "[ ]  ") .. label)
+    if invert then
+      on = not on
+    end
+    b:SetChecked(on)
   end
-  paint()
-  b:SetScript("OnClick", function()
-    ns.Settings.set(key, not ns.Settings.get(key))
-    paint()
-    if ns.App then
+  b._refresh()
+  b:SetScript("OnClick", function(self)
+    local on = self:GetChecked() and true or false
+    if invert then
+      on = not on
+    end
+    ns.Settings.set(key, on)
+    if ns.App and (key == "showNext" or key == "hidden") then
       ns.App:resolve("settings")
     end
   end)
   return b
 end
 
+local function slider(parent, label, key, y, minV, maxV, step, fmt, clampFn)
+  local name = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  name:SetPoint("TOPLEFT", 20, y)
+  name:SetText(label)
+  local valueFs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  valueFs:SetPoint("LEFT", name, "RIGHT", 8, 0)
+  local s = CreateFrame("Slider", nil, parent)
+  s:SetPoint("TOPLEFT", 20, y - 18)
+  s:SetSize(280, 16)
+  s:SetOrientation("HORIZONTAL")
+  s:SetMinMaxValues(minV, maxV)
+  s:SetValueStep(step or 0.05)
+  if s.SetObeyStepOnDrag then
+    s:SetObeyStepOnDrag(true)
+  end
+  s:SetHitRectInsets(0, 0, -10, -10)
+  s:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+  local thumb = s:GetThumbTexture()
+  if thumb then
+    thumb:SetSize(16, 16)
+  end
+  local left = s:CreateTexture(nil, "BACKGROUND")
+  left:SetTexture("Interface\\Buttons\\UI-SliderBar-Border")
+  left:SetPoint("LEFT", -2, 0)
+  left:SetSize(8, 16)
+  local right = s:CreateTexture(nil, "BACKGROUND")
+  right:SetTexture("Interface\\Buttons\\UI-SliderBar-Border")
+  right:SetPoint("RIGHT", 2, 0)
+  right:SetSize(8, 16)
+  local mid = s:CreateTexture(nil, "BACKGROUND")
+  mid:SetTexture("Interface\\Buttons\\UI-SliderBar-Background")
+  mid:SetPoint("LEFT", left, "RIGHT", -2, 0)
+  mid:SetPoint("RIGHT", right, "LEFT", 2, 0)
+  mid:SetHeight(8)
+
+  local function paint()
+    local v = ns.Settings.get(key)
+    if clampFn then
+      v = clampFn(v)
+    end
+    s:SetValue(v)
+    valueFs:SetText(string.format(fmt or "%.2f", v))
+  end
+  paint()
+  s:SetScript("OnValueChanged", function(self, value)
+    if clampFn then
+      value = clampFn(value)
+    end
+    ns.Settings.set(key, value)
+    valueFs:SetText(string.format(fmt or "%.2f", value))
+  end)
+  s._refresh = paint
+  return s
+end
+
 function SettingsUI:create()
-  if self.frame then
+  if self.panel then
     return
   end
-  local f = CreateFrame("Frame", "TrueLevelSettings", UIParent, "BackdropTemplate")
-  f:SetSize(260, 220)
-  f:SetPoint("CENTER", 220, 40)
-  f:SetFrameStrata("DIALOG")
-  f:SetClampedToScreen(true)
-  f:SetMovable(true)
-  f:EnableMouse(true)
-  f:RegisterForDrag("LeftButton")
-  f:SetScript("OnDragStart", function(self)
-    self:StartMoving()
-  end)
-  f:SetScript("OnDragStop", function(self)
-    self:StopMovingOrSizing()
-  end)
-  f:SetBackdrop({
-    bgFile = "Interface\\Buttons\\WHITE8X8",
-    edgeFile = "Interface\\Buttons\\WHITE8X8",
-    edgeSize = 1,
-  })
-  f:SetBackdropColor(0.07, 0.08, 0.10, 0.95)
-  f:SetBackdropBorderColor(0.28, 0.26, 0.22, 0.9)
+  local panel = CreateFrame("Frame", "TrueLevelOptionsPanel")
+  panel.name = "TrueLevel"
+  panel:Hide()
 
-  local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  title:SetPoint("TOPLEFT", 16, -12)
+  local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+  title:SetPoint("TOPLEFT", 16, -16)
   title:SetText("TrueLevel")
-  title:SetTextColor(0.85, 0.70, 0.32)
 
-  checkbox(f, "Lock window", "locked", -36)
-  checkbox(f, "Show next step", "showNext", -60)
-  checkbox(f, "Show waypoint arrow", "showArrow", -84)
-  checkbox(f, "Hide in combat", "hideInCombat", -108)
-  checkbox(f, "Auto-resync when inconsistent", "autoResync", -132)
+  local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+  sub:SetText("v" .. tostring(ns.version or "0.3.0") .. "  ·  Forever  ·  drag the guide window, or this panel's sliders")
 
-  local scaleLabel = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  scaleLabel:SetPoint("TOPLEFT", 16, -164)
-  scaleLabel:SetText("Scale")
+  local widgets = {}
+  widgets[#widgets + 1] = checkbox(panel, "Show guide window", "hidden", -70, true)
+  widgets[#widgets + 1] = checkbox(panel, "Lock window (no drag / resize)", "locked", -96)
+  widgets[#widgets + 1] = checkbox(panel, "Show next step", "showNext", -122)
+  widgets[#widgets + 1] = checkbox(panel, "Show waypoint arrow", "showArrow", -148)
+  widgets[#widgets + 1] = checkbox(panel, "Hide window and arrow in combat", "hideInCombat", -174)
+  widgets[#widgets + 1] = checkbox(panel, "Show minimap button", "showMinimap", -200)
+  widgets[#widgets + 1] = checkbox(panel, "Auto-resync when the log disagrees", "autoResync", -226)
 
-  local minus = CreateFrame("Button", nil, f)
-  minus:SetSize(22, 18)
-  minus:SetPoint("LEFT", scaleLabel, "RIGHT", 12, 0)
-  local minusFs = minus:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  minusFs:SetAllPoints()
-  minusFs:SetText("–")
-  minus:SetScript("OnClick", function()
-    local s = ns.Settings.get("scale") or 1
-    s = math.max(0.7, math.floor((s - 0.1) * 10 + 0.5) / 10)
-    ns.Settings.set("scale", s)
-    self.value:SetText(string.format("%.1f", s))
+  widgets[#widgets + 1] = slider(panel, "Window scale", "scale", -268, 0.7, 1.6, 0.05, "%.2f", ns.Display.clampScale)
+  widgets[#widgets + 1] = slider(panel, "Font size", "fontScale", -318, 0.8, 1.6, 0.05, "%.2f", ns.Display.clampFontScale)
+  widgets[#widgets + 1] = slider(panel, "Backdrop opacity", "backdropAlpha", -368, 0.35, 0.95, 0.05, "%.2f", ns.Display.clampBackdropAlpha)
+  widgets[#widgets + 1] = slider(panel, "Arrow size", "arrowSize", -418, 36, 96, 2, "%.0f", ns.Display.clampArrowSize)
+
+  local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  reset:SetSize(200, 22)
+  reset:SetPoint("TOPLEFT", 20, -470)
+  reset:SetText("Reset window position")
+  reset:SetScript("OnClick", function()
+    ns.Progress.resetWindowLayout()
+    if ns.UI then
+      ns.UI:resetLayout()
+    end
+    ns.print("Window position and size reset.")
   end)
 
-  local value = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  value:SetPoint("LEFT", minus, "RIGHT", 8, 0)
-  value:SetText(string.format("%.1f", ns.Settings.get("scale") or 1))
-  self.value = value
+  local note = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  note:SetPoint("TOPLEFT", 20, -502)
+  note:SetPoint("RIGHT", -20, 0)
+  note:SetJustifyH("LEFT")
+  note:SetText("No auto-accept / auto-turn-in. Tracking stays log-driven. Right-click the guide or the minimap button for a short menu.")
 
-  local plus = CreateFrame("Button", nil, f)
-  plus:SetSize(22, 18)
-  plus:SetPoint("LEFT", value, "RIGHT", 8, 0)
-  local plusFs = plus:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  plusFs:SetAllPoints()
-  plusFs:SetText("+")
-  plus:SetScript("OnClick", function()
-    local s = ns.Settings.get("scale") or 1
-    s = math.min(1.6, math.floor((s + 0.1) * 10 + 0.5) / 10)
-    ns.Settings.set("scale", s)
-    self.value:SetText(string.format("%.1f", s))
+  panel:SetScript("OnShow", function()
+    for i = 1, #widgets do
+      if widgets[i]._refresh then
+        widgets[i]._refresh()
+      end
+    end
   end)
 
-  local close = CreateFrame("Button", nil, f)
-  close:SetSize(40, 18)
-  close:SetPoint("BOTTOMRIGHT", -12, 10)
-  local closeFs = close:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  closeFs:SetAllPoints()
-  closeFs:SetText("close")
-  close:SetScript("OnClick", function()
-    f:Hide()
-  end)
-
-  f:Hide()
-  self.frame = f
+  self.kind = ns.Compat.registerOptionsCategory(panel, "TrueLevel")
+  self.panel = panel
+  self.widgets = widgets
 end
 
 function SettingsUI:toggle()
-  if not self.frame then
+  if not self.panel then
     self:create()
   end
-  if self.frame:IsShown() then
-    self.frame:Hide()
+  if ns.Compat.openOptionsCategory(self.panel) then
+    return
+  end
+  -- Standalone fallback if neither Settings nor Interface Options exists.
+  local f = self.panel
+  f:SetParent(UIParent)
+  f:ClearAllPoints()
+  f:SetSize(420, 540)
+  f:SetPoint("CENTER", 180, 20)
+  f:SetFrameStrata("DIALOG")
+  if f.SetBackdrop then
+    f:SetBackdrop({
+      bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+      edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+      tile = true,
+      tileSize = 16,
+      edgeSize = 16,
+      insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    f:SetBackdropColor(0.06, 0.06, 0.07, 0.94)
+    f:SetBackdropBorderColor(0.72, 0.58, 0.28, 0.9)
+  end
+  if f:IsShown() then
+    f:Hide()
   else
-    self.frame:Show()
+    f:Show()
   end
 end

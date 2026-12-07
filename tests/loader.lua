@@ -22,6 +22,7 @@ TrueLevel = {
 local files = {
   "Locales/enUS.lua",
   "Core/Util.lua",
+  "Core/Display.lua",
   "Core/Compat.lua",
   "Core/Progress.lua",
   "Core/Snapshot.lua",

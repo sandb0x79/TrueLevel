@@ -186,6 +186,120 @@ H.describe("Alliance 30-45 guide", function()
     H.eq(id, "a30-goto-rebel")
   end)
 
+  H.it("a 34 in Theramore with Dustwallow quests does not stay on leftover Bartolo", function()
+    local guide = ns.Registry.get("alliance-30-45")
+    local id, r = current(guide, world({
+      level = 34,
+      class = "ROGUE",
+      race = "Human",
+      faction = "Alliance",
+      mapID = 1445,
+      zone = "Dustwallow Marsh",
+      x = 66.4,
+      y = 45.2,
+      onQuest = {
+        [565] = { complete = false, objectives = { { finished = false, numFulfilled = 0, numRequired = 10, text = "Yeti Fur: 0/10" } } },
+        [1204] = { complete = false, objectives = { { finished = false, numFulfilled = 0, numRequired = 8 } } },
+        [1252] = { complete = false, objectives = {} },
+        [1284] = { complete = false, objectives = {} },
+      },
+    }))
+    H.notNil(r.current)
+    H.neq(id, "a30-565-c")
+    H.neq(id, "a30-565-a")
+    H.neq(id, "a30-565-t")
+    H.eq(id, "a30-1204-c")
+    H.eq(r.current.where.map, "Dustwallow Marsh")
+    H.isTrue(not r.current.optional, "current should be required Dustwallow work, got " .. tostring(id))
+    H.isTrue(r.doneCount > 0)
+    H.isTrue(r.totalCount > r.doneCount)
+  end)
+
+  H.it("optional Bartolo in the log does not skip the next Hillsbrad required accept", function()
+    local guide = ns.Registry.get("alliance-30-45")
+    local id, r = current(guide, world({
+      level = 32,
+      class = "ROGUE",
+      race = "Human",
+      faction = "Alliance",
+      mapID = 1424,
+      zone = "Hillsbrad Foothills",
+      onQuest = {
+        [565] = { complete = false, objectives = { { finished = false, numFulfilled = 0, numRequired = 10 } } },
+      },
+    }))
+    -- 565 complete sits after the Farren circuit; Southshore's next required
+    -- pickup (Hints of a New Plague?) stays current. Dustwallow is not.
+    H.eq(id, "a30-659-a")
+    H.eq(r.current.where.map, "Hillsbrad Foothills")
+    local cloak
+    for i = 1, #guide.steps do
+      if guide.steps[i].id == "a30-565-c" then
+        cloak = guide.steps[i]
+        break
+      end
+    end
+    H.isFalse(ns.Engine.isOptionalDeferred(cloak, world({
+      level = 32,
+      class = "ROGUE",
+      faction = "Alliance",
+      onQuest = { [565] = { complete = false, objectives = {} } },
+    }), guide))
+  end)
+
+  H.it("optional Bartolo accept still appears at the Hillsbrad stop with no later required log", function()
+    local guide = ns.Registry.get("alliance-30-45")
+    local completed = {}
+    -- Everything before 565 accept is required STV/Hillsbrad pickup that would
+    -- otherwise be current. Mark those quests complete so the walk lands on 565.
+    local stop
+    for i = 1, #guide.steps do
+      if guide.steps[i].id == "a30-565-a" then
+        stop = i
+        break
+      end
+    end
+    H.notNil(stop)
+    for i = 1, stop - 1 do
+      local s = guide.steps[i]
+      if s.quest then
+        completed[s.quest] = true
+      end
+    end
+    local id, r = current(guide, world({
+      level = 32,
+      class = "ROGUE",
+      race = "Human",
+      faction = "Alliance",
+      mapID = 1424,
+      completed = completed,
+    }))
+    H.eq(id, "a30-565-a")
+    H.isTrue(r.current.optional)
+  end)
+
+  H.it("isOptionalDeferred is true when a later required quest is in the log", function()
+    local guide = ns.Registry.get("alliance-30-45")
+    local step
+    for i = 1, #guide.steps do
+      if guide.steps[i].id == "a30-565-c" then
+        step = guide.steps[i]
+        break
+      end
+    end
+    H.notNil(step)
+    local deferred = ns.Engine.isOptionalDeferred(step, world({
+      level = 34,
+      class = "ROGUE",
+      faction = "Alliance",
+      onQuest = {
+        [565] = { complete = false, objectives = {} },
+        [1204] = { complete = false, objectives = {} },
+      },
+    }), guide)
+    H.isTrue(deferred)
+  end)
+
   H.it("grey Supply and Demand (26) is skipped at 34 unless it is in the log", function()
     local guide = ns.Registry.get("alliance-30-45")
     local step

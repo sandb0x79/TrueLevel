@@ -2,8 +2,56 @@ local ns = TrueLevel
 local UI = {}
 ns.UI = UI
 
+local PAD = 12
+
+local TOOLTIP_BACKDROP = {
+  bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+  edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+  tile = true,
+  tileSize = 16,
+  edgeSize = 16,
+  insets = { left = 4, right = 4, top = 4, bottom = 4 },
+}
+
 local function colorize(hex, text)
   return "|cff" .. hex .. text .. "|r"
+end
+
+local function tooltip(frame, text, detail)
+  frame:SetScript("OnEnter", function(self)
+    if not GameTooltip then
+      return
+    end
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText(text or "", 1, 0.82, 0)
+    if detail then
+      GameTooltip:AddLine(detail, 0.9, 0.9, 0.9, true)
+    end
+    GameTooltip:Show()
+  end)
+  frame:SetScript("OnLeave", function()
+    if GameTooltip then
+      GameTooltip:Hide()
+    end
+  end)
+end
+
+local function texButton(parent, size, normal, pushed, tip, onClick)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(size, size)
+  b:SetNormalTexture(normal)
+  if pushed then
+    b:SetPushedTexture(pushed)
+  end
+  b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight")
+  local hi = b:GetHighlightTexture()
+  if hi then
+    hi:SetBlendMode("ADD")
+    hi:SetAllPoints()
+  end
+  b:SetScript("OnClick", onClick)
+  tooltip(b, tip)
+  return b
 end
 
 function UI:create()
@@ -11,23 +59,31 @@ function UI:create()
     return
   end
   local f = CreateFrame("Frame", "TrueLevelFrame", UIParent, "BackdropTemplate")
-  f:SetSize(300, 96)
+  local w, h = ns.Progress.getFrameSize()
+  f:SetSize(w, h)
   f:SetFrameStrata("MEDIUM")
   f:SetClampedToScreen(true)
   f:SetMovable(true)
+  f:SetResizable(true)
   f:EnableMouse(true)
   f:RegisterForDrag("LeftButton")
-  f:SetBackdrop({
-    bgFile = "Interface\\Buttons\\WHITE8X8",
-    edgeFile = "Interface\\Buttons\\WHITE8X8",
-    edgeSize = 1,
-  })
-  f:SetBackdropColor(0.07, 0.08, 0.10, 0.92)
-  f:SetBackdropBorderColor(0.28, 0.26, 0.22, 0.9)
+  f:SetBackdrop(TOOLTIP_BACKDROP)
 
-  local s = ns.Settings.get("point") or { "CENTER", "CENTER", 0, 180 }
+  local minW, minH, maxW, maxH = ns.Display.frameSizeBounds()
+  if f.SetResizeBounds then
+    f:SetResizeBounds(minW, minH, maxW, maxH)
+  else
+    if f.SetMinResize then
+      f:SetMinResize(minW, minH)
+    end
+    if f.SetMaxResize then
+      f:SetMaxResize(maxW, maxH)
+    end
+  end
+
+  local s = ns.Settings.get("point") or { "TOPRIGHT", "TOPRIGHT", -280, -20 }
   f:ClearAllPoints()
-  f:SetPoint(s[1] or "CENTER", UIParent, s[2] or "CENTER", s[3] or 0, s[4] or 180)
+  f:SetPoint(s[1] or "TOPRIGHT", UIParent, s[2] or "TOPRIGHT", s[3] or -280, s[4] or -20)
   f:SetScale(ns.Settings.get("scale") or 1)
 
   f:SetScript("OnDragStart", function(self)
@@ -40,85 +96,340 @@ function UI:create()
     local a, _, b, x, y = self:GetPoint()
     ns.Settings.set("point", { a, b, x, y })
   end)
+  f:SetScript("OnMouseUp", function(self, button)
+    if button == "RightButton" then
+      UI:toggleMenu()
+    end
+  end)
+  f:SetScript("OnSizeChanged", function()
+    if UI._sizing then
+      UI:reflow()
+    end
+  end)
 
-  local verb = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  verb:SetPoint("TOPLEFT", 12, -10)
-  verb:SetTextColor(0.85, 0.70, 0.32)
-  self.verb = verb
+  local icon = f:CreateTexture(nil, "ARTWORK")
+  icon:SetSize(16, 16)
+  icon:SetPoint("TOPLEFT", PAD, -11)
+  self.icon = icon
 
-  local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  title:SetPoint("LEFT", verb, "RIGHT", 8, 0)
-  title:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+  local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 6, 1)
+  title:SetPoint("RIGHT", f, "RIGHT", -28, 0)
   title:SetJustifyH("LEFT")
   title:SetWordWrap(false)
   self.title = title
 
-  local body = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  body:SetPoint("TOPLEFT", 12, -30)
-  body:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+  local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+  close:SetPoint("TOPRIGHT", 2, 2)
+  close:SetScale(0.72)
+  close:SetScript("OnClick", function()
+    f:Hide()
+    ns.Settings.set("hidden", true)
+    ns.print("Hidden. Type /tl to show.")
+  end)
+  tooltip(close, ns.L["HIDE"] or "Hide window")
+
+  local meta = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  meta:SetPoint("TOPLEFT", icon, "BOTTOMLEFT", 0, -6)
+  meta:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+  meta:SetJustifyH("LEFT")
+  meta:SetTextColor(0.78, 0.72, 0.55)
+  self.meta = meta
+
+  local where = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  where:SetPoint("TOPLEFT", meta, "BOTTOMLEFT", 0, -4)
+  where:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+  where:SetJustifyH("LEFT")
+  where:SetWordWrap(false)
+  where:SetTextColor(0.95, 0.95, 0.92)
+  self.where = where
+
+  local body = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  body:SetPoint("TOPLEFT", where, "BOTTOMLEFT", 0, -6)
+  body:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
   body:SetJustifyH("LEFT")
   body:SetJustifyV("TOP")
-  body:SetTextColor(0.90, 0.88, 0.82)
+  body:SetTextColor(0.92, 0.90, 0.84)
   body:SetWordWrap(true)
   self.body = body
 
+  local objectives = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  objectives:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -4)
+  objectives:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+  objectives:SetJustifyH("LEFT")
+  objectives:SetJustifyV("TOP")
+  objectives:SetWordWrap(true)
+  self.objectives = objectives
+
   local nextLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  nextLine:SetPoint("BOTTOMLEFT", 12, 28)
-  nextLine:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+  nextLine:SetPoint("TOPLEFT", objectives, "BOTTOMLEFT", 0, -6)
+  nextLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
   nextLine:SetJustifyH("LEFT")
   nextLine:SetWordWrap(false)
-  nextLine:SetTextColor(0.55, 0.54, 0.50)
+  nextLine:SetTextColor(0.62, 0.60, 0.55)
   self.nextLine = nextLine
 
-  local function tiny(label, x, onClick)
-    local b = CreateFrame("Button", nil, f)
-    b:SetSize(44, 18)
-    b:SetPoint("BOTTOMLEFT", x, 8)
-    b:SetScript("OnClick", onClick)
-    local fs = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    fs:SetAllPoints()
-    fs:SetText(label)
-    fs:SetTextColor(0.70, 0.68, 0.62)
-    b:SetScript("OnEnter", function()
-      fs:SetTextColor(0.95, 0.90, 0.75)
-    end)
-    b:SetScript("OnLeave", function()
-      fs:SetTextColor(0.70, 0.68, 0.62)
-    end)
-    return b
-  end
+  local barBg = f:CreateTexture(nil, "ARTWORK")
+  barBg:SetTexture("Interface\\Buttons\\WHITE8X8")
+  barBg:SetVertexColor(0.05, 0.05, 0.05, 0.7)
+  barBg:SetHeight(8)
+  self.barBg = barBg
 
-  tiny("‹", 8, function()
+  local bar = CreateFrame("StatusBar", nil, f)
+  bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+  bar:SetStatusBarColor(0.85, 0.70, 0.28)
+  bar:SetMinMaxValues(0, 1)
+  bar:SetHeight(6)
+  self.bar = bar
+  tooltip(bar, ns.L["PROGRESS"] or "Route progress")
+
+  local btnY = 10
+  local prev = texButton(f, 22, "Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Up", "Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Down", ns.L["PREV"] or "Previous step", function()
     ns.App:previous()
   end)
-  tiny("›", 36, function()
+  prev:SetPoint("BOTTOMLEFT", PAD - 2, btnY)
+  self.prevBtn = prev
+
+  local nxt = texButton(f, 22, "Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up", "Interface\\Buttons\\UI-SpellbookIcon-NextPage-Down", ns.L["NEXT_STEP"] or "Mark done / next", function()
     ns.App:next()
   end)
-  tiny("skip", 68, function()
+  nxt:SetPoint("LEFT", prev, "RIGHT", 2, 0)
+  self.nextBtn = nxt
+
+  local skip = texButton(f, 20, "Interface\\Buttons\\UI-GroupLoot-Pass-Up", "Interface\\Buttons\\UI-GroupLoot-Pass-Down", ns.L["SKIP"] or "Skip this step", function()
     ns.App:skip()
   end)
-  tiny("sync", 112, function()
+  skip:SetPoint("LEFT", nxt, "RIGHT", 8, 0)
+
+  local sync = texButton(f, 20, "Interface\\Buttons\\UI-RotationRight-Button-Up", "Interface\\Buttons\\UI-RotationRight-Button-Down", ns.L["SYNC"] or "Resync from quest log", function()
     ns.App:resync("manual")
   end)
-  tiny("opt", 156, function()
+  sync:SetPoint("LEFT", skip, "RIGHT", 4, 0)
+
+  local opt = texButton(f, 20, "Interface\\Buttons\\UI-OptionsButton", "Interface\\Buttons\\UI-OptionsButton", ns.L["SETTINGS"] or "Settings", function()
     ns.SettingsUI:toggle()
   end)
-  tiny("hide", 196, function()
-    f:Hide()
-    ns.print("Hidden. Type /tl to show.")
-  end)
+  opt:SetPoint("LEFT", sync, "RIGHT", 4, 0)
 
-  local stepCount = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  stepCount:SetPoint("BOTTOMRIGHT", -12, 10)
-  stepCount:SetTextColor(0.50, 0.48, 0.44)
-  self.stepCount = stepCount
+  local arrowBtn = texButton(f, 20, "Interface\\Minimap\\Rotating-MinimapArrow", "Interface\\Minimap\\Rotating-MinimapArrow", ns.L["ARROW"] or "Toggle waypoint arrow", function()
+    local on = not ns.Settings.get("showArrow")
+    ns.Settings.set("showArrow", on)
+    ns.print(on and "Arrow on." or "Arrow off.")
+  end)
+  arrowBtn:SetPoint("LEFT", opt, "RIGHT", 4, 0)
+  self.arrowBtn = arrowBtn
+
+  barBg:SetPoint("LEFT", arrowBtn, "RIGHT", 10, 0)
+  barBg:SetPoint("RIGHT", f, "RIGHT", -22, 0)
+  barBg:SetPoint("BOTTOM", f, "BOTTOM", 0, 14)
+  bar:SetPoint("LEFT", barBg, "LEFT", 1, 0)
+  bar:SetPoint("RIGHT", barBg, "RIGHT", -1, 0)
+  bar:SetPoint("CENTER", barBg, "CENTER")
+
+  local grip = CreateFrame("Button", nil, f)
+  grip:SetSize(16, 16)
+  grip:SetPoint("BOTTOMRIGHT", -1, 1)
+  local gt = grip:CreateTexture(nil, "OVERLAY")
+  gt:SetAllPoints()
+  gt:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+  grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+  grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+  grip:SetScript("OnMouseDown", function()
+    if ns.Settings.get("locked") then
+      return
+    end
+    UI._sizing = true
+    f:StartSizing("BOTTOMRIGHT")
+  end)
+  grip:SetScript("OnMouseUp", function()
+    UI._sizing = false
+    f:StopMovingOrSizing()
+    local nw, nh = ns.Display.clampFrameSize(f:GetWidth(), f:GetHeight())
+    f:SetSize(nw, nh)
+    ns.Progress.setFrameSize(nw, nh)
+    UI:reflow()
+  end)
+  tooltip(grip, ns.L["RESIZE"] or "Drag to resize")
+  self.grip = grip
 
   self.frame = f
+  self.fonts = {
+    { fs = title, base = 14 },
+    { fs = meta, base = 12 },
+    { fs = where, base = 13 },
+    { fs = body, base = 13 },
+    { fs = objectives, base = 13 },
+    { fs = nextLine, base = 11 },
+  }
+  self:createMenu()
+  self:applyBackdrop()
+  self:applyFonts()
+  self:applyLock()
+  self:reflow()
   if ns.Settings.get("hidden") then
     f:Hide()
   else
     f:Show()
   end
+end
+
+function UI:applyBackdrop()
+  if not self.frame then
+    return
+  end
+  local a = ns.Display.clampBackdropAlpha(ns.Settings.get("backdropAlpha"))
+  self.frame:SetBackdropColor(0.06, 0.06, 0.07, a)
+  self.frame:SetBackdropBorderColor(0.72, 0.58, 0.28, 0.85)
+end
+
+function UI:applyFonts()
+  local scale = ns.Display.clampFontScale(ns.Settings.get("fontScale"))
+  local list = self.fonts
+  if not list then
+    return
+  end
+  for i = 1, #list do
+    local item = list[i]
+    local fs = item.fs
+    if fs and fs.GetFont then
+      local font, _, flags = fs:GetFont()
+      if font then
+        fs:SetFont(font, item.base * scale, flags)
+      end
+    end
+  end
+end
+
+function UI:applyLock()
+  if self.grip then
+    if ns.Settings.get("locked") then
+      self.grip:Hide()
+    else
+      self.grip:Show()
+    end
+  end
+end
+
+function UI:reflow()
+  local f = self.frame
+  if not f then
+    return
+  end
+  local wrap = ns.Display.contentWidth(f:GetWidth())
+  if self.body then
+    self.body:SetWidth(wrap)
+  end
+  if self.objectives then
+    self.objectives:SetWidth(wrap)
+  end
+  self:fitHeight()
+end
+
+function UI:resetLayout()
+  if not self.frame then
+    return
+  end
+  local w, h = ns.Progress.getFrameSize()
+  self.frame:SetSize(w, h)
+  self.frame:ClearAllPoints()
+  local s = ns.Settings.get("point") or { "TOPRIGHT", "TOPRIGHT", -280, -20 }
+  self.frame:SetPoint(s[1] or "TOPRIGHT", UIParent, s[2] or "TOPRIGHT", s[3] or -280, s[4] or -20)
+  self:reflow()
+end
+
+function UI:createMenu()
+  if self.menu then
+    return
+  end
+  local m = CreateFrame("Frame", "TrueLevelMenu", UIParent, "BackdropTemplate")
+  m:SetSize(200, 172)
+  m:SetFrameStrata("DIALOG")
+  m:SetBackdrop(TOOLTIP_BACKDROP)
+  m:SetBackdropColor(0.07, 0.07, 0.08, 0.94)
+  m:SetBackdropBorderColor(0.72, 0.58, 0.28, 0.9)
+  m:Hide()
+  m:EnableMouse(true)
+  m:SetClampedToScreen(true)
+
+  local function row(label, y, fn)
+    local b = CreateFrame("Button", nil, m)
+    b:SetPoint("TOPLEFT", 8, y)
+    b:SetPoint("RIGHT", -8, 0)
+    b:SetHeight(20)
+    local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    fs:SetAllPoints()
+    fs:SetJustifyH("LEFT")
+    fs:SetText(label)
+    b:SetScript("OnEnter", function()
+      fs:SetTextColor(1, 0.82, 0)
+    end)
+    b:SetScript("OnLeave", function()
+      fs:SetTextColor(1, 1, 1)
+    end)
+    b:SetScript("OnClick", function()
+      m:Hide()
+      fn()
+    end)
+    return b
+  end
+
+  row(ns.L["SKIP"] or "Skip this step", -10, function()
+    ns.App:skip()
+  end)
+  row(ns.L["SYNC"] or "Resync from quest log", -30, function()
+    ns.App:resync("manual")
+  end)
+  row(ns.L["SETTINGS"] or "Settings", -50, function()
+    ns.SettingsUI:toggle()
+  end)
+  row(ns.L["LOCK"] or "Lock window", -70, function()
+    local locked = not ns.Settings.get("locked")
+    ns.Settings.set("locked", locked)
+    ns.print(locked and "Window locked." or "Window unlocked.")
+  end)
+  row(ns.L["ARROW"] or "Toggle waypoint arrow", -90, function()
+    local on = not ns.Settings.get("showArrow")
+    ns.Settings.set("showArrow", on)
+    ns.print(on and "Arrow on." or "Arrow off.")
+  end)
+  row(ns.L["MINIMAP"] or "Toggle minimap button", -110, function()
+    local on = not ns.Settings.get("showMinimap")
+    ns.Settings.set("showMinimap", on)
+    ns.print(on and "Minimap button on." or "Minimap button off.")
+  end)
+  row(ns.L["HIDE"] or "Hide window", -130, function()
+    self.frame:Hide()
+    ns.Settings.set("hidden", true)
+    ns.print("Hidden. Type /tl to show.")
+  end)
+
+  local catcher = CreateFrame("Button", "TrueLevelMenuCatcher", UIParent)
+  catcher:SetAllPoints(UIParent)
+  catcher:SetFrameStrata("HIGH")
+  catcher:Hide()
+  catcher:SetScript("OnClick", function()
+    m:Hide()
+    catcher:Hide()
+  end)
+  m:SetScript("OnHide", function()
+    catcher:Hide()
+  end)
+  self.menu = m
+  self.menuCatcher = catcher
+end
+
+function UI:toggleMenu()
+  if not self.menu then
+    self:createMenu()
+  end
+  if self.menu:IsShown() then
+    self.menu:Hide()
+    return
+  end
+  self.menu:ClearAllPoints()
+  self.menu:SetPoint("TOPLEFT", self.frame, "BOTTOMLEFT", 0, -2)
+  self.menu:Show()
+  self.menuCatcher:Show()
 end
 
 function UI:toggle()
@@ -154,15 +465,59 @@ function UI:onCombat(inCombat)
   end
 end
 
+local function stringHeight(fs)
+  if not fs then
+    return 0
+  end
+  local t = fs:GetText()
+  if not t or t == "" then
+    return 0
+  end
+  return fs:GetStringHeight() or 12
+end
+
+function UI:fitHeight()
+  local f = self.frame
+  if not f then
+    return
+  end
+  local h = 14 + 16 + 6
+  h = h + stringHeight(self.meta) + 4
+  h = h + stringHeight(self.where) + 6
+  h = h + stringHeight(self.body) + 4
+  h = h + stringHeight(self.objectives) + 6
+  h = h + stringHeight(self.nextLine) + 10
+  h = h + 24 + 10
+  local _, savedH = ns.Progress.getFrameSize()
+  if savedH and savedH > h then
+    h = savedH
+  end
+  local _, minH, _, maxH = ns.Display.frameSizeBounds()
+  if h < minH then
+    h = minH
+  end
+  if h > maxH then
+    h = maxH
+  end
+  if not self._sizing then
+    f:SetHeight(h)
+  end
+end
+
 function UI:showEmpty(msg)
   if not self.frame then
     return
   end
-  self.verb:SetText("")
+  self.currentStep = nil
+  self.icon:SetTexture(ns.Display.kindIcon("goto"))
   self.title:SetText("TrueLevel")
-  self.body:SetText(msg or "No guide loaded.")
+  self.meta:SetText("")
+  self.where:SetText("")
+  self.body:SetText(msg or ns.L["NO_GUIDE"] or "No guide loaded.")
+  self.objectives:SetText("")
   self.nextLine:SetText("")
-  self.stepCount:SetText("")
+  self.bar:SetValue(0)
+  self:reflow()
 end
 
 function UI:render(guide, result, world)
@@ -170,52 +525,68 @@ function UI:render(guide, result, world)
     return
   end
   if result.done or not result.current then
-    self.verb:SetText("")
+    self.currentStep = nil
+    self.icon:SetTexture(ns.Display.kindIcon("turnin"))
     self.title:SetText(guide.title)
+    self.meta:SetText("")
+    self.where:SetText("")
     self.body:SetText(ns.L["GUIDE_DONE"] or "This guide is complete.")
+    self.objectives:SetText("")
     self.nextLine:SetText("")
-    self.stepCount:SetText(#guide.steps .. "/" .. #guide.steps)
+    self.bar:SetValue(1)
+    self:reflow()
     return
   end
 
   local step = result.current
-  local verb = ns.Util.kindVerb(step.kind)
-  if step.optional then
-    verb = verb .. " · " .. (ns.L["OPTIONAL"] or "optional")
-  end
-  self.verb:SetText(string.upper(verb))
+  self.currentStep = step
+  self.icon:SetTexture(ns.Display.kindIcon(step.kind))
   self.title:SetText(ns.Util.stepTitle(step))
 
-  local body = step.text or ""
+  local metaBits = { ns.Display.kindLabel(step) }
+  if step.optional then
+    metaBits[#metaBits + 1] = ns.L["OPTIONAL"] or "Optional"
+  end
   if step.where and step.where.npc then
-    body = body
+    metaBits[#metaBits + 1] = step.where.npc
   end
+  self.meta:SetText(table.concat(metaBits, "  ·  "))
+
+  self.where:SetText(ns.Display.whereHint(step, world))
+
+  local body = step.text or ""
   if step.note then
-    body = body .. "  " .. colorize("8a8680", step.note)
+    body = body .. "  " .. colorize("9a9488", step.note)
   elseif step.where and step.where.coordsVerified == false then
-    body = body .. "  " .. colorize("8a8680", ns.L["UNVERIFIED"] or "coords unverified")
-  end
-  if world and step.kind == "complete" and step.quest and world.onQuest[step.quest] then
-    local objs = world.onQuest[step.quest].objectives
-    if objs and #objs > 0 then
-      local bits = {}
-      for i = 1, #objs do
-        local o = objs[i]
-        local mark = o.finished and "✓" or "·"
-        bits[#bits + 1] = mark .. " " .. (o.text or (tostring(o.numFulfilled) .. "/" .. tostring(o.numRequired)))
-      end
-      body = body .. "\n" .. table.concat(bits, "  ")
-    end
+    body = body .. "  " .. colorize("9a9488", ns.L["UNVERIFIED"] or "coords unverified")
   end
   self.body:SetText(body)
 
+  local objs = ns.Display.objectiveLines(step, world)
+  if #objs > 0 then
+    local bits = {}
+    for i = 1, #objs do
+      local o = objs[i]
+      if o.finished then
+        bits[#bits + 1] = colorize("888888", o.text)
+      else
+        bits[#bits + 1] = colorize("ffffff", o.text)
+      end
+    end
+    self.objectives:SetText(table.concat(bits, "\n"))
+  else
+    self.objectives:SetText("")
+  end
+
   if ns.Settings.get("showNext") and result.next then
-    local n = result.next
-    self.nextLine:SetText((ns.L["NEXT"] or "Next") .. ": " .. ns.Util.kindVerb(n.kind) .. " " .. ns.Util.stepTitle(n))
+    self.nextLine:SetText(ns.Display.nextHint(result.next))
   else
     self.nextLine:SetText("")
   end
 
-  local idx = result.index or 0
-  self.stepCount:SetText(idx .. "/" .. #guide.steps)
+  local frac = ns.Display.progressFraction(result.doneCount, result.totalCount)
+  self.bar:SetValue(frac)
+  tooltip(self.bar, ns.L["PROGRESS"] or "Route progress", string.format("%d / %d", result.doneCount or 0, result.totalCount or 0))
+
+  self:reflow()
 end

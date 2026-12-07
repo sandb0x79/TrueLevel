@@ -35,7 +35,10 @@
                     x,y are 0-100 map percents (TomTom /way style)
     requiresQuest   array of quest IDs that must be done or skipped first
     class, race, faction   filters; non-matching steps are skipped over
-    optional        true = label it optional in the UI
+    optional        true = label it optional in the UI. Optional steps are
+                    deferred (not current) once a later required guide quest
+                    is in the log or completed, even if this optional quest
+                    is still in the log. /tl prev can pin one back.
     level           for kind "ding"
     arrive          for travel kinds: auto-complete when the player is near
     arriveRadius    map-percent distance, default 2.5

@@ -31,7 +31,13 @@ function Progress.defaultsAccount()
       hideInCombat = false,
       autoResync = true,
       hidden = false,
-      point = { "CENTER", "CENTER", 0, 180 },
+      -- Left of the minimap / just beside the objective tracker.
+      point = { "TOPRIGHT", "TOPRIGHT", -280, -20 },
+      fontScale = 1,
+      backdropAlpha = 0.82,
+      arrowSize = 56,
+      showMinimap = true,
+      minimapAngle = -140,
     },
   }
 end
@@ -42,6 +48,8 @@ function Progress.defaultsChar()
     currentGuideId = nil,
     guideLocked = false,
     guides = {},
+    frameWidth = 300,
+    frameHeight = 118,
   }
 end
 
@@ -64,6 +72,11 @@ end
 function Progress.load()
   TrueLevelAccountDB = applySaved(Progress.defaultsAccount(), TrueLevelAccountDB)
   TrueLevelCharDB = applySaved(Progress.defaultsChar(), TrueLevelCharDB)
+  -- v0.2.0 floated at screen center; move that default next to the minimap.
+  local point = TrueLevelAccountDB.settings and TrueLevelAccountDB.settings.point
+  if type(point) == "table" and point[1] == "CENTER" and point[2] == "CENTER" and (point[3] or 0) == 0 and (point[4] or 0) == 180 then
+    TrueLevelAccountDB.settings.point = { "TOPRIGHT", "TOPRIGHT", -280, -20 }
+  end
   ns.accountDB = TrueLevelAccountDB
   ns.charDB = TrueLevelCharDB
 end
@@ -126,4 +139,33 @@ end
 
 function Progress.newEmpty()
   return emptyGuide()
+end
+
+function Progress.getFrameSize()
+  local db = ns.charDB or TrueLevelCharDB
+  local w = db and db.frameWidth or 300
+  local h = db and db.frameHeight or 118
+  return ns.Display.clampFrameSize(w, h)
+end
+
+function Progress.setFrameSize(w, h)
+  local db = ns.charDB or TrueLevelCharDB
+  if not db then
+    return
+  end
+  w, h = ns.Display.clampFrameSize(w, h)
+  db.frameWidth = w
+  db.frameHeight = h
+end
+
+function Progress.resetWindowLayout()
+  local acc = ns.accountDB or TrueLevelAccountDB
+  if acc and acc.settings then
+    acc.settings.point = { "TOPRIGHT", "TOPRIGHT", -280, -20 }
+  end
+  local db = ns.charDB or TrueLevelCharDB
+  if db then
+    db.frameWidth = 300
+    db.frameHeight = 118
+  end
 end
