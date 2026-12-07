@@ -100,6 +100,8 @@ H.describe("zone-aware planner: Theramore screenshot", function()
     -- Shady Rest / Jarl pickups he does not have yet
     H.isTrue(hasPickup(r, "The Black Shield") or hasPickup(r, 1253), "missing Black Shield pickup, got " .. table.concat(pickupTitles(r), ", "))
     H.isTrue(hasPickup(r, "Soothing Spices") or hasPickup(r, 1218), "missing Soothing Spices pickup, got " .. table.concat(pickupTitles(r), ", "))
+    local hint = ns.Display.pickupHint(r.pickups, 3)
+    H.isTrue(hint:find("Soothing Spices") or hint:find("Black Shield"), "required pickups should lead the list, got " .. hint)
     H.isFalse(hasPickup(r, 1204), "Mudrock is already in the log")
     H.isFalse(hasPickup(r, 682), "Stromgarde must not appear as a Dustwallow pickup")
   end)
@@ -111,10 +113,13 @@ H.describe("zone-aware planner: Theramore screenshot", function()
       [1204] = { complete = false, objectives = { { finished = false, numFulfilled = 0, numRequired = 8 } } },
       [1252] = { complete = false, objectives = {} },
       [1284] = { complete = false, objectives = {} },
+      [185] = { complete = false, objectives = { { finished = false } } },
+      [1396] = { complete = false, objectives = { { finished = false } } },
     }))
     H.isTrue(awayHasQuest(r, 682), "682 should be tagged away")
+    H.isTrue(awayHasQuest(r, 185), "STV leftovers stay away, not current")
     local hint = ns.Display.awayHint(r.away)
-    H.isTrue(hint:find("Stromgarde"), "away hint should name the badges, got " .. hint)
+    H.isTrue(hint:find("Stromgarde"), "away hint should name the badges first, got " .. hint)
     H.isTrue(hint:find("Arathi"), "away hint should name Arathi, got " .. hint)
   end)
 

@@ -331,6 +331,10 @@ function Planner.plan(guide, world, progress, reasons)
       end
     end
     table.sort(pickups, function(a, b)
+      local oa, ob = a.optional and true or false, b.optional and true or false
+      if oa ~= ob then
+        return not oa
+      end
       local da = (world.x and a.where and a.where.x) and (ns.Util.distance(world.x, world.y, a.where.x, a.where.y) or 50) or 50
       local db = (world.x and b.where and b.where.x) and (ns.Util.distance(world.x, world.y, b.where.x, b.where.y) or 50) or 50
       if da == db then
@@ -349,6 +353,25 @@ function Planner.plan(guide, world, progress, reasons)
       away[#away + 1] = step
     end
   end
+  local focusIdx = Planner.backboneIndex(backbone, focus) or 0
+  table.sort(away, function(a, b)
+    local ia = Planner.backboneIndex(backbone, stepMap(a)) or 0
+    local ib = Planner.backboneIndex(backbone, stepMap(b)) or 0
+    local la, lb = ia < focusIdx, ib < focusIdx
+    if la ~= lb then
+      return la
+    end
+    local oa, ob = a.optional and true or false, b.optional and true or false
+    if oa ~= ob then
+      return not oa
+    end
+    -- Among leftovers, the later zone on the backbone is the one the
+    -- linear engine would have yanked you back to (Stromgarde, not STV).
+    if la and ia ~= ib then
+      return ia > ib
+    end
+    return ia < ib
+  end)
 
   return {
     current = current,
