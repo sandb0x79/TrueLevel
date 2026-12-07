@@ -983,6 +983,79 @@ function Planner.formatLater(later)
   return lines
 end
 
+function Planner.formatAvail(report)
+  local lines = {}
+  if not report then
+    return { "No zone pickup report." }
+  end
+  local mapName = report.mapID and ns.QuestDB and ns.QuestDB.mapName and ns.QuestDB.mapName(report.mapID)
+  lines[#lines + 1] = "avail (" .. (mapName or tostring(report.mapID or "?")) .. "):"
+  local offered = report.offered or {}
+  if #offered == 0 then
+    lines[#lines + 1] = "  offered: (none)"
+  else
+    for i = 1, math.min(8, #offered) do
+      local r = offered[i]
+      local ql = r.qlevel and ("[" .. tostring(r.qlevel) .. "] ") or ""
+      lines[#lines + 1] = string.format(
+        "  offered: %s%s  %.0f yd",
+        ql,
+        r.title or ("#" .. tostring(r.quest)),
+        r.yards or 0
+      )
+    end
+  end
+  local excluded = report.excluded or {}
+  if #excluded == 0 then
+    lines[#lines + 1] = "  excluded: (none)"
+  else
+    for i = 1, math.min(16, #excluded) do
+      local r = excluded[i]
+      local ql = r.qlevel and ("[" .. tostring(r.qlevel) .. "] ") or ""
+      lines[#lines + 1] = string.format(
+        "  skipped: %s%s  %.0f yd  (%s)",
+        ql,
+        r.title or ("#" .. tostring(r.quest)),
+        r.yards or 0,
+        r.reason or "?"
+      )
+    end
+    if #excluded > 16 then
+      lines[#lines + 1] = "  … " .. tostring(#excluded - 16) .. " more"
+    end
+  end
+  return lines
+end
+
+function Planner.availReport(world, result)
+  if not ns.QuestDB or not ns.QuestDB.zoneAcceptReport then
+    return { offered = {}, excluded = {} }
+  end
+  local offered = {}
+  if result then
+    if result.current and result.current.kind == "accept" and result.current.quest then
+      offered[result.current.quest] = true
+    end
+    if result.pickups then
+      for i = 1, #result.pickups do
+        local q = result.pickups[i].quest
+        if q then
+          offered[q] = true
+        end
+      end
+    end
+    if result.whyList then
+      for i = 1, #result.whyList do
+        local e = result.whyList[i]
+        if e.kind == "accept" and e.quest and not e.later then
+          offered[e.quest] = true
+        end
+      end
+    end
+  end
+  return ns.QuestDB.zoneAcceptReport(world, { offered = offered })
+end
+
 function Planner.formatWhy(whyList)
   local lines = {}
   if not whyList or #whyList == 0 then
@@ -1471,20 +1544,6 @@ local function shallow(step)
   return copy
 end
 
-local function guideCoversMap(guide, mapID)
-  if not guide or not guide.steps or not mapID then
-    return false
-  end
-  for i = 1, #guide.steps do
-    local s = guide.steps[i]
-    local m = s.where and s.where.mapID
-    if m == mapID and questWorkKind(s.kind) then
-      return true
-    end
-  end
-  return false
-end
-
 local function isProductGuide(guide)
   if not guide or not guide.id then
     return false
@@ -1494,18 +1553,6 @@ local function isProductGuide(guide)
   end
   local id = guide.id
   return id:find("^alliance%-") or id:find("^horde%-") or id:find("^db%-")
-end
-
-local function guideHasQuest(guide, quest)
-  if not guide or not guide.steps or not quest then
-    return false
-  end
-  for i = 1, #guide.steps do
-    if guide.steps[i].quest == quest then
-      return true
-    end
-  end
-  return false
 end
 
 function Planner.mergeDB(cands, world, guide, progress)
@@ -1531,14 +1578,23 @@ function Planner.mergeDB(cands, world, guide, progress)
             -- Optional loot hints, even on maps the file already covers.
             allow = true
           else
+            -- Curated files used to block every extra NPC accept on maps they
+            -- already cover, so Dustwallow never offered Stinky / Hungry.
+            -- Same-zone gap-fill is allowed; other-zone NPC accepts stay out
+            -- (wrong-uiMap leaks used to teleport Barrens givers here).
+            local playerZone = Planner.zoneMapID(world and world.mapID) or (world and world.mapID)
             local m = step.where and step.where.mapID
-            local qrow = ns.QuestDB.row and ns.QuestDB.row(step.quest)
-            local qmap = qrow and qrow[6]
-            -- Dump coords can land on the wrong uiMap (Jarl on Barrens). Use
-            -- the quest's own zone and the curated file so those leaks stay out.
-            if (m and guideCoversMap(guide, m))
-              or (qmap and guideCoversMap(guide, qmap))
-              or guideHasQuest(guide, step.quest) then
+            if m and playerZone and m == playerZone then
+              allow = true
+            else
+              allow = false
+            end
+          end
+          -- Green leftovers (Highperch Venom 30 at 34) must not steal the
+          -- current step from in-range yellow pickups / hub work.
+          if allow then
+            local band = Planner.levelBand(step, world)
+            if band == "green" or band == "grey" then
               allow = false
             end
           end

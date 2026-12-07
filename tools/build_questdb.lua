@@ -1307,6 +1307,8 @@ TrueLevel = TrueLevel or {}
 dofile("tools/build_chains.lua")
 -- Compact kill/loot/object area clusters (1–3 circles per zone).
 dofile("tools/build_areas.lua")
+-- Outdoor uiMap bounds for runtime Barrens→Dustwallow-style remaps.
+os.execute("python3 tools/build_mapbounds.py --maps tools/vendor/conversion.json --out " .. OUT .. "/MapBounds.lua")
 -- Sparse objective-creature max levels (Questie Forever npcData when present).
 do
   local npc = "/tmp/foreverNpcDB.lua"

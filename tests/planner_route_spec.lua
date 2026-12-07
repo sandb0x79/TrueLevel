@@ -81,7 +81,8 @@ H.describe("Theramore hub-first vs Lost Point (0.6.2 screenshot)", function()
     H.neq(r.current.quest, 1204, "Mudrock is +4 red; nearby must not override level-fit")
     H.neq(r.current.where.npc, "Balos Jacken")
     H.isTrue(
-      r.current.quest == 1218 or r.current.quest == 1253 or r.current.quest == 1284 or r.current.quest == 1282,
+      r.current.quest == 1218 or r.current.quest == 1253 or r.current.quest == 1284
+        or r.current.quest == 1282 or r.current.quest == 1222 or r.current.quest == 1177,
       "expected a level-appropriate Dustwallow pickup, got " .. tostring(r.current.quest)
     )
     H.eq(r.current.kind, "accept")
@@ -92,9 +93,14 @@ H.describe("Theramore hub-first vs Lost Point (0.6.2 screenshot)", function()
     local g = ns.Registry.get("alliance-30-45")
     local p = progress()
     skipDustAccepts(g, p)
-    local r = resolve(g, theramoreInn({
+    local w = theramoreInn({
       [1286] = { complete = true, objectives = {} },
-    }), p)
+    })
+    w.completed = w.completed or {}
+    w.completed[1135] = true
+    w.completed[1177] = true
+    w.completed[1222] = true
+    local r = resolve(g, w, p)
     H.notNil(r.current)
     H.eq(r.current.quest, 1286)
     H.eq(r.current.kind, "turnin")

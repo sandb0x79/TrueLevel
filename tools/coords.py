@@ -82,14 +82,18 @@ def world_to_pct(
             continue
         pct_x = max(0.0, min(100.0, pct_x))
         pct_y = max(0.0, min(100.0, pct_y))
-        # Distance to the nearest map edge. Border camps at 97% on Hillsbrad
-        # are interior to Arathi; prefer the more interior assignment, then
-        # the smallest containing map (Elwynn over Eastern Kingdoms).
+        # Prefer the smallest containing map (Dustwallow over Barrens, whose
+        # texture covers the marsh), then the more interior assignment for
+        # similar-sized neighbors (Hillsbrad / Arathi border camps).
         edge = min(pct_x, pct_y, 100.0 - pct_x, 100.0 - pct_y)
         area = abs(dw) * abs(dh)
         better = False
         if best is None:
             better = True
+        elif area < (best_area or 1e18) * 0.85:
+            better = True
+        elif (best_area or 0) < area * 0.85:
+            better = False
         elif edge > (best_edge or 0) + 1.5:
             better = True
         elif abs(edge - (best_edge or 0)) <= 1.5 and area < (best_area or 1e18):

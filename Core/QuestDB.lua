@@ -223,6 +223,65 @@ function QuestDB.zoneQuests(mapID)
   return ns._QD.Z[mapID]
 end
 
+local startersByMap
+
+local function addStarterMap(id, ui)
+  if not id or not ui then
+    return
+  end
+  local bucket = startersByMap[ui]
+  if not bucket then
+    bucket = {}
+    startersByMap[ui] = bucket
+  end
+  if not bucket._seen then
+    bucket._seen = {}
+  end
+  if not bucket._seen[id] then
+    bucket._seen[id] = true
+    bucket[#bucket + 1] = id
+  end
+end
+
+local function indexStarters()
+  if startersByMap or not QuestDB.ready() then
+    return
+  end
+  startersByMap = {}
+  local Q, N, O = ns._QD.Q, ns._QD.N, ns._QD.O
+  local function walk(ids, lookup, id, prefer)
+    if type(ids) ~= "table" or not lookup then
+      return
+    end
+    for i = 1, #ids do
+      local row = lookup[ids[i]]
+      local packed = row and row[2]
+      if type(packed) == "table" then
+        for j = 1, #packed do
+          local pts = packed[j][2]
+          local x = type(pts) == "table" and pts[1] and pts[1][1]
+          local y = type(pts) == "table" and pts[1] and pts[1][2]
+          local ui = QuestDB.remapPoint(packed[j][1], x, y, prefer)
+          addStarterMap(id, ui)
+        end
+      end
+    end
+  end
+  for id, q in pairs(Q) do
+    local prefer = q[6]
+    walk(q[9], N, id, prefer)
+    walk(q[10], O, id, prefer)
+  end
+end
+
+function QuestDB.questsStartingOn(mapID)
+  indexStarters()
+  if not startersByMap or not mapID then
+    return nil
+  end
+  return startersByMap[mapID]
+end
+
 function QuestDB.backbone(faction)
   if not QuestDB.ready() or not ns._QD.backbone then
     return {}
@@ -230,20 +289,125 @@ function QuestDB.backbone(faction)
   return ns._QD.backbone[faction] or ns._QD.backbone.Alliance or {}
 end
 
-local function firstPoint(packed, world)
+local function boundsRow(ui)
+  return ns._QD and ns._QD.B and ui and ns._QD.B[ui] or nil
+end
+
+local function inPct(x, y, pad)
+  pad = pad or 0
+  return x and y and x >= -pad and x <= 100 + pad and y >= -pad and y <= 100 + pad
+end
+
+local function pctToWorld(ui, x, y)
+  local b = boundsRow(ui)
+  if not b or not x or not y then
+    return nil
+  end
+  local cont, left, right, top, bottom = b[1], b[2], b[3], b[4], b[5]
+  local sx, ox, sy, oy = b[6], b[7], b[8], b[9]
+  local rx, ry = x, y
+  if sx and sx ~= 0 then
+    rx = (x - (ox or 0)) / sx
+  end
+  if sy and sy ~= 0 then
+    ry = (y - (oy or 0)) / sy
+  end
+  local dw, dh = left - right, top - bottom
+  if math.abs(dw) < 1e-6 or math.abs(dh) < 1e-6 then
+    return nil
+  end
+  local worldY = left - (rx / 100) * dw
+  local worldX = top - (ry / 100) * dh
+  return worldX, worldY, cont
+end
+
+local function worldToPct(ui, worldX, worldY)
+  local b = boundsRow(ui)
+  if not b or not worldX or not worldY then
+    return nil
+  end
+  local left, right, top, bottom = b[2], b[3], b[4], b[5]
+  local sx, ox, sy, oy = b[6], b[7], b[8], b[9]
+  local dw, dh = left - right, top - bottom
+  if math.abs(dw) < 1e-6 or math.abs(dh) < 1e-6 then
+    return nil
+  end
+  local x = 100 * (left - worldY) / dw
+  local y = 100 * (top - worldX) / dh
+  if sx then
+    x = x * sx + (ox or 0)
+  end
+  if sy then
+    y = y * sy + (oy or 0)
+  end
+  if not inPct(x, y, 2) then
+    return nil
+  end
+  if x < 0 then x = 0 elseif x > 100 then x = 100 end
+  if y < 0 then y = 0 elseif y > 100 then y = 100 end
+  return math.floor(x * 10 + 0.5) / 10, math.floor(y * 10 + 0.5) / 10
+end
+
+-- Barrens' texture covers Dustwallow. If a spawn was assigned to a parent
+-- map, re-project onto the quest's zone (or the smallest containing map).
+function QuestDB.remapPoint(ui, x, y, preferMap)
+  if not ui or not x or not y then
+    return ui, x, y
+  end
+  local worldX, worldY, cont = pctToWorld(ui, x, y)
+  if not worldX then
+    return ui, x, y
+  end
+  if preferMap and preferMap ~= ui then
+    local px, py = worldToPct(preferMap, worldX, worldY)
+    if px then
+      return preferMap, px, py
+    end
+  end
+  local bestUi, bestX, bestY, bestArea
+  local B = ns._QD and ns._QD.B
+  if type(B) == "table" then
+    for mapId, b in pairs(B) do
+      if b[1] == cont then
+        local px, py = worldToPct(mapId, worldX, worldY)
+        if px then
+          local area = math.abs((b[2] - b[3]) * (b[4] - b[5]))
+          if not bestArea or area < bestArea then
+            bestUi, bestX, bestY, bestArea = mapId, px, py, area
+          end
+        end
+      end
+    end
+  end
+  if bestUi then
+    return bestUi, bestX, bestY
+  end
+  return ui, x, y
+end
+
+local function playerZoneOf(world)
+  local mapID = world and world.mapID
+  if ns.Planner and ns.Planner.zoneMapID then
+    mapID = ns.Planner.zoneMapID(mapID) or mapID
+  end
+  return mapID
+end
+
+local function firstPoint(packed, world, preferMap)
   if type(packed) ~= "table" then
     return nil
   end
+  local playerZone = playerZoneOf(world)
   local best, bestD, bestSame
   for i = 1, #packed do
-    local ui = packed[i][1]
+    local ui0 = packed[i][1]
     local pts = packed[i][2]
     if type(pts) == "table" then
       for j = 1, #pts do
-        local x, y = pts[j][1], pts[j][2]
-        local same = world and world.mapID and ui == world.mapID
+        local ui, x, y = QuestDB.remapPoint(ui0, pts[j][1], pts[j][2], preferMap)
+        local same = playerZone and ui == playerZone
         local d = 9999
-        if same and world.x and x then
+        if same and world and world.x and x then
           d = ns.Util.distance(world.x, world.y, x, y) or 9999
         end
         if same then
@@ -267,7 +431,7 @@ local function firstPoint(packed, world)
   return best
 end
 
-local function entityWhere(ids, lookup, world)
+local function entityWhere(ids, lookup, world, preferMap)
   if type(ids) ~= "table" or not lookup then
     return nil
   end
@@ -281,10 +445,10 @@ local function entityWhere(ids, lookup, world)
       end
     end
   end
-  return firstPoint(packedAll, world)
+  return firstPoint(packedAll, world, preferMap)
 end
 
-local function itemDropWhere(itemIds, world)
+local function itemDropWhere(itemIds, world, preferMap)
   if type(itemIds) ~= "table" or not ns._QD or not ns._QD.I then
     return nil
   end
@@ -305,7 +469,8 @@ local function itemDropWhere(itemIds, world)
       end
     end
   end
-  return entityWhere(npcIds, ns._QD.N, world) or entityWhere(objIds, ns._QD.O, world)
+  return entityWhere(npcIds, ns._QD.N, world, preferMap)
+    or entityWhere(objIds, ns._QD.O, world, preferMap)
 end
 
 function QuestDB.starterWhere(id, world)
@@ -313,9 +478,10 @@ function QuestDB.starterWhere(id, world)
   if not q or not ns._QD then
     return nil
   end
-  return entityWhere(q[9], ns._QD.N, world)
-    or entityWhere(q[10], ns._QD.O, world)
-    or itemDropWhere(q[11], world)
+  local prefer = q[6]
+  return entityWhere(q[9], ns._QD.N, world, prefer)
+    or entityWhere(q[10], ns._QD.O, world, prefer)
+    or itemDropWhere(q[11], world, prefer)
 end
 
 function QuestDB.enderWhere(id, world)
@@ -323,7 +489,8 @@ function QuestDB.enderWhere(id, world)
   if not q or not ns._QD then
     return nil
   end
-  return entityWhere(q[12], ns._QD.N, world) or entityWhere(q[13], ns._QD.O, world)
+  local prefer = q[6]
+  return entityWhere(q[12], ns._QD.N, world, prefer) or entityWhere(q[13], ns._QD.O, world, prefer)
 end
 
 local function nonemptyIds(t)
@@ -893,10 +1060,17 @@ function QuestDB.candidates(world)
     end
   end
 
-  local zone = QuestDB.zoneQuests(world.mapID)
+  local zoneMap = playerZoneOf(world) or world.mapID
+  local zone = QuestDB.zoneQuests(zoneMap)
   if zone then
     for i = 1, #zone do
       consider(zone[i])
+    end
+  end
+  local starters = QuestDB.questsStartingOn(zoneMap)
+  if starters then
+    for i = 1, #starters do
+      consider(starters[i])
     end
   end
   if world.onQuest then
@@ -905,6 +1079,240 @@ function QuestDB.candidates(world)
     end
   end
   return out
+end
+
+local function missingPrereqLabel(id, world)
+  local q = QuestDB.row(id)
+  if not q then
+    return "?"
+  end
+  local completed = world and world.completed or {}
+  local names = {}
+  local function add(list)
+    if type(list) ~= "table" then
+      return
+    end
+    for i = 1, #list do
+      local pid = list[i]
+      if pid and not completed[pid] then
+        names[#names + 1] = (QuestDB.name(pid) or ("#" .. tostring(pid)))
+      end
+    end
+  end
+  add(q[14])
+  add(q[15])
+  if #names == 0 then
+    return "prereq"
+  end
+  return "prereq (" .. table.concat(names, ", ") .. ")"
+end
+
+-- Why this quest is not a pickup, or nil if it looks takeable here.
+function QuestDB.explainAccept(id, world)
+  if not id then
+    return "not in DB"
+  end
+  world = world or {}
+  local q = QuestDB.row(id)
+  if not q then
+    return "not in DB"
+  end
+  if world.completed and world.completed[id] then
+    return "completed"
+  end
+  if world.onQuest and world.onQuest[id] then
+    return "in-log"
+  end
+  local fac = QuestDB.factionOf(q[4])
+  if fac and world.faction and fac ~= world.faction then
+    return "faction (" .. fac .. ")"
+  end
+  if not QuestDB.raceOk(q[4], world.race) then
+    return "race"
+  end
+  if not QuestDB.classOk(q[5], world.class) then
+    return "class"
+  end
+  local minL = q[3] or 0
+  local player = world.level or 1
+  if minL > 0 and player < minL then
+    return "minLevel " .. tostring(minL)
+  end
+  local qL = q[2] or 0
+  if QuestDB.isDungeon(id) then
+    return "dungeon"
+  end
+  if QuestDB.isRepeatable(id) then
+    return "repeatable"
+  end
+  if QuestDB.exclusiveBlocked(id, world) then
+    return "exclusive"
+  end
+  if QuestDB.breadcrumbGone(id, world) then
+    local nxt = q[8]
+    local nname = nxt and QuestDB.name(nxt)
+    if nname then
+      return "breadcrumb (already have " .. nname .. ")"
+    end
+    return "breadcrumb"
+  end
+  if not QuestDB.prereqsMet(id, world) then
+    return missingPrereqLabel(id, world)
+  end
+  local cap = 5
+  if ns.Planner and ns.Planner.overLevelLimit then
+    cap = ns.Planner.overLevelLimit()
+  end
+  if qL > 0 and qL - player > cap then
+    return "over-level (quest level " .. tostring(qL) .. ")"
+  end
+  if qL > 0 and qL > player + 5 then
+    return "over-level (quest level " .. tostring(qL) .. ")"
+  end
+  if ns.Planner and ns.Planner.levelBand then
+    local band = ns.Planner.levelBand({ kind = "accept", quest = id, qlevel = qL }, world)
+    if band == "grey" then
+      return "grey (quest level " .. tostring(qL) .. ")"
+    end
+    if band == "green" then
+      return "green (quest level " .. tostring(qL) .. ")"
+    end
+  end
+  local mark = ns.Availability and ns.Availability.getMark and ns.Availability.getMark(id)
+  if mark then
+    return mark.reason or "unavailable"
+  end
+  local where = QuestDB.starterWhere(id, world)
+  if not where or not where.x then
+    return "no starter location"
+  end
+  local playerZone = playerZoneOf(world)
+  if playerZone and where.mapID and where.mapID ~= playerZone then
+    return "wrong zone (" .. (where.map or QuestDB.mapName(where.mapID) or tostring(where.mapID)) .. ")"
+  end
+  return nil, where
+end
+
+function QuestDB.zoneAcceptReport(world, opts)
+  opts = opts or {}
+  local offered, excluded = {}, {}
+  if not world then
+    return { offered = offered, excluded = excluded }
+  end
+  local seen = {}
+  local playerZone = playerZoneOf(world) or world.mapID
+  local function consider(id)
+    if not id or seen[id] then
+      return
+    end
+    seen[id] = true
+    local q = QuestDB.row(id)
+    if not q then
+      return
+    end
+    local reason, where = QuestDB.explainAccept(id, world)
+    if reason == "completed" or reason == "in-log" then
+      return
+    end
+    where = where or QuestDB.starterWhere(id, world)
+    if where and playerZone and where.mapID and where.mapID ~= playerZone then
+      if reason == nil then
+        reason = "wrong zone (" .. (where.map or tostring(where.mapID)) .. ")"
+      end
+    end
+    if not where or not where.x then
+      if not reason then
+        reason = "no starter location"
+      end
+      -- Still list same-zone-index quests with no coords.
+      if not QuestDB.zoneQuests(playerZone) then
+        return
+      end
+      local onZone = false
+      local z = QuestDB.zoneQuests(playerZone)
+      if z then
+        for i = 1, #z do
+          if z[i] == id then
+            onZone = true
+            break
+          end
+        end
+      end
+      if not onZone then
+        return
+      end
+    end
+    local yards = 4000
+    if where and where.x and world.x and ns.Util then
+      if where.mapID == playerZone or where.mapID == world.mapID then
+        yards = (ns.Util.distance(world.x, world.y, where.x, where.y) or 100) * 40
+      end
+    end
+    if opts.offered and opts.offered[id] then
+      reason = nil
+    end
+    local row = {
+      quest = id,
+      title = q[1],
+      reason = reason,
+      yards = yards,
+      qlevel = q[2],
+      minLevel = q[3],
+      where = where,
+    }
+    if reason then
+      excluded[#excluded + 1] = row
+    else
+      offered[#offered + 1] = row
+    end
+  end
+  local zone = QuestDB.zoneQuests(playerZone)
+  if zone then
+    for i = 1, #zone do
+      consider(zone[i])
+    end
+  end
+  local starters = QuestDB.questsStartingOn(playerZone)
+  if starters then
+    for i = 1, #starters do
+      consider(starters[i])
+    end
+  end
+  local function byYards(a, b)
+    local af = (a.reason and a.reason:find("^faction", 1) and 1) or 0
+    local bf = (b.reason and b.reason:find("^faction", 1) and 1) or 0
+    if af ~= bf then
+      return af < bf
+    end
+    if (a.yards or 4000) ~= (b.yards or 4000) then
+      return (a.yards or 4000) < (b.yards or 4000)
+    end
+    return (a.quest or 0) < (b.quest or 0)
+  end
+  table.sort(offered, byYards)
+  table.sort(excluded, byYards)
+  local player = world.level or 1
+  local filtered, seenTitle = {}, {}
+  for i = 1, #excluded do
+    local row = excluded[i]
+    local reason = row.reason or ""
+    local skip = reason:find("^faction", 1) or reason:find("^class", 1) or reason == "repeatable"
+    if not skip and reason:find("^minLevel", 1) then
+      local n = tonumber(reason:match("%d+"))
+      if n and n > player + 6 then
+        skip = true
+      end
+    end
+    if not skip and row.qlevel and row.qlevel >= 50 and row.qlevel > player + 8 then
+      skip = true
+    end
+    local key = (row.title or "") .. "\0" .. reason
+    if not skip and not seenTitle[key] then
+      seenTitle[key] = true
+      filtered[#filtered + 1] = row
+    end
+  end
+  return { offered = offered, excluded = filtered, mapID = playerZone }
 end
 
 local function listHas(arr, id)

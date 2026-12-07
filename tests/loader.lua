@@ -22,6 +22,7 @@ TrueLevel = {
 local files = {
   "Locales/enUS.lua",
   "DB/Meta.lua",
+  "DB/MapBounds.lua",
   "DB/Quest.lua",
   "DB/Spawns.lua",
   "DB/Vendors.lua",

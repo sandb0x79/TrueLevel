@@ -25,6 +25,7 @@ local function printHelp()
   ns.print("  /tl debug        toggle debug prints")
   ns.print("  /tl arrowdebug   print arrow facing/bearing/world positions")
   ns.print("  /tl why          print the top 5 planner candidates (distance, score, flags)")
+  ns.print("  /tl avail        nearby pickups offered vs excluded, with reasons")
   ns.print("  /tl recorder     recorder status (on/off to toggle)")
   ns.print("  /tl export       copyable recorder string (nothing is sent anywhere)")
 end
@@ -150,6 +151,29 @@ SlashCmdList["TRUELEVEL"] = function(msg)
     local laterLines = ns.Planner and ns.Planner.formatLater and ns.Planner.formatLater(later) or {}
     for i = 1, #laterLines do
       ns.print(laterLines[i])
+    end
+    if ns.Planner and ns.Planner.availReport and ns.lastWorld then
+      local report = ns.Planner.availReport(ns.lastWorld, result)
+      local n = report and report.excluded and #report.excluded or 0
+      if n > 0 then
+        ns.print(n .. " nearby pickups excluded. /tl avail for reasons.")
+      end
+    end
+  elseif cmd == "avail" or cmd == "available" then
+    local result = ns.App and ns.App:resolve("avail")
+    local world = ns.lastWorld
+    if not world then
+      ns.print("No player snapshot yet.")
+      return
+    end
+    if not ns.Planner or not ns.Planner.availReport then
+      ns.print("Planner is not loaded.")
+      return
+    end
+    local report = ns.Planner.availReport(world, result)
+    local lines = ns.Planner.formatAvail(report)
+    for i = 1, #lines do
+      ns.print(lines[i])
     end
   elseif cmd == "arrowdebug" then
     local lines

@@ -144,8 +144,11 @@ H.describe("zone-aware planner: Theramore screenshot", function()
     H.eq(r.current.kind, "accept")
     H.neq(id, "a30-goto-rebel")
     H.neq(r.current.quest, 682)
-    H.isTrue(r.current.quest == 1218 or r.current.quest == 1253 or r.current.quest == 1284 or r.current.quest == 1282,
-      "expected a level-appropriate Dustwallow pickup, got " .. tostring(id))
+    H.isTrue(
+      r.current.quest == 1218 or r.current.quest == 1253 or r.current.quest == 1284
+        or r.current.quest == 1282 or r.current.quest == 1222 or r.current.quest == 1177,
+      "expected a level-appropriate Dustwallow pickup, got " .. tostring(id)
+    )
     H.neq(r.current.quest, 1204, "Mudrock is +4 red and must not be current")
   end)
 
@@ -180,10 +183,16 @@ H.describe("zone-aware planner: Theramore screenshot", function()
         end
       end
     end
-    -- Live log unsinks 682 even if we skipped its accept.
-    local id, r = current(guide, theramoreRogue({
+    -- Live log unsinks 682 even if we skipped its accept. Same-zone DB
+    -- gap-fill (Stinky, Hungry) would still count as Dustwallow work.
+    local w = theramoreRogue({
       [682] = { complete = false, objectives = { { finished = false, numFulfilled = 0, numRequired = 7 } } },
-    }), p)
+    })
+    w.completed = w.completed or {}
+    w.completed[1135] = true
+    w.completed[1177] = true
+    w.completed[1222] = true
+    local id, r = current(guide, w, p)
     H.notNil(r.current)
     -- 682 is quest 37: over the default +2 slider at 34, so it is Later,
     -- never the main step. Zone advice names the next on-level hub.
