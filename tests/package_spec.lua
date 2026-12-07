@@ -1,6 +1,24 @@
 local H = arg.harness
 local root = TrueLevelRoot or "."
 
+H.describe("toc metadata", function()
+  H.it("Version line is ## Version: x.y.z with no stray quotes", function()
+    local f = assert(io.open(root .. "/TrueLevel.toc", "r"))
+    local found
+    for line in f:lines() do
+      line = line:gsub("\r$", "")
+      if line:match("^## Version:") then
+        found = line
+        break
+      end
+    end
+    f:close()
+    H.notNil(found, "missing ## Version: in TrueLevel.toc")
+    H.isTrue(found:match("^## Version: %d+%.%d+%.%d+$") ~= nil,
+      "TOC Version must match ## Version: x.y.z, got " .. tostring(found))
+  end)
+end)
+
 H.describe("addon zip layout", function()
   H.it("nests files under TrueLevel/ and omits tests/ and tools/", function()
     local zip = os.tmpname() .. "-TrueLevel.zip"
