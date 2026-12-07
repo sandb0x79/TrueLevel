@@ -48,13 +48,47 @@ local function mapClickArea(parent, fs, getStep)
   local b = CreateFrame("Button", nil, parent)
   b:SetAllPoints(fs)
   if b.RegisterForClicks then
-    b:RegisterForClicks("LeftButtonUp")
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   end
-  b:SetScript("OnClick", function()
-    UI:onStepClick(getStep())
+  -- The overlay sits on top of the window, so it must pass drag and
+  -- right-click through: drag moves the window, right-click opens the menu.
+  if b.RegisterForDrag then
+    b:RegisterForDrag("LeftButton")
+  end
+  b:SetScript("OnClick", function(_, button)
+    UI:overlayClick(button, getStep)
+  end)
+  b:SetScript("OnDragStart", function()
+    UI:overlayDragStart(parent)
+  end)
+  b:SetScript("OnDragStop", function()
+    UI:overlayDragStop(parent)
   end)
   tooltip(b, ns.L["SHOW_ON_MAP"] or "Click: show on map", "Shift-click: link the quest in chat")
   return b
+end
+
+-- Left-click shows the step on the map; right-click is the window menu.
+function UI:overlayClick(button, getStep)
+  if button == "RightButton" then
+    UI:toggleMenu()
+    return "menu"
+  end
+  UI:onStepClick(getStep())
+  return "map"
+end
+
+function UI:overlayDragStart(f)
+  if ns.Settings.get("locked") then
+    return false
+  end
+  f:StartMoving()
+  return true
+end
+
+function UI:overlayDragStop(f)
+  f:StopMovingOrSizing()
+  UI:saveTopLeft(f)
 end
 
 function UI:onStepClick(step)
@@ -606,10 +640,22 @@ function UI:toggle()
 end
 
 function UI:setScale(scale)
-  if self.frame then
-    self.frame:SetScale(scale)
-    self:syncHearth()
+  local f = self.frame
+  if not f then
+    return
   end
+  -- The window is anchored TOPLEFT with absolute offsets in its own scale,
+  -- so SetScale alone moves it. Keep the on-screen top-left fixed.
+  local old = (f.GetScale and f:GetScale()) or 1
+  local left, top = f:GetLeft(), f:GetTop()
+  f:SetScale(scale)
+  if left and top and scale > 0 then
+    local x, y = left * old / scale, top * old / scale
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+    ns.Settings.set("point", { "TOPLEFT", "BOTTOMLEFT", x, y })
+  end
+  self:syncHearth()
 end
 
 function UI:onCombat(inCombat)

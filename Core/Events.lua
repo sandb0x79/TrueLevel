@@ -319,7 +319,10 @@ handlers.PLAYER_TARGET_CHANGED = function()
     ns.Recorder.onUnit("target")
   end
   if ns.QuestDB and ns.QuestDB.learnUnitLevel then
-    ns.QuestDB.learnUnitLevel("target")
+    if ns.QuestDB.learnUnitLevel("target") then
+      -- A learned level can change Later; one coalesced resolve covers it.
+      queueResolve("moblevel")
+    end
   end
   if not Events.unitChanged("target") then
     return
@@ -338,7 +341,9 @@ handlers.UPDATE_MOUSEOVER_UNIT = function()
     ns.Recorder.onUnit("mouseover")
   end
   if ns.QuestDB and ns.QuestDB.learnUnitLevel then
-    ns.QuestDB.learnUnitLevel("mouseover")
+    if ns.QuestDB.learnUnitLevel("mouseover") then
+      queueResolve("moblevel")
+    end
   end
   if not Events.unitChanged("mouseover") then
     return

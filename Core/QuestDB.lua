@@ -966,11 +966,13 @@ end
 -- objective creatures placed in zoneMap or the quest's area cluster,
 -- falling back to every source when none are placed there. Returns
 -- level, npcId (nil when no creature has a known level).
-function QuestDB.easiestMobLevel(id, zoneMap)
+-- maxLevel (optional) ignores creatures above it (spawn-table outliers).
+function QuestDB.easiestMobLevel(id, zoneMap, maxLevel)
   if not id or not QuestDB.ready() then
     return nil
   end
-  local key = tostring(id) .. ":" .. tostring(zoneMap) .. ":" .. tostring(learnedTable(false))
+  -- mobCache is cleared by learnMobLevel, so learned data is not in the key.
+  local key = tostring(id) .. ":" .. tostring(zoneMap) .. ":" .. tostring(maxLevel)
   local hit = mobCache[key]
   if hit then
     return hit.level, hit.npc
@@ -981,7 +983,7 @@ function QuestDB.easiestMobLevel(id, zoneMap)
   for i = 1, #list do
     local npcId = list[i]
     local lv = QuestDB.mobLevel(npcId)
-    if lv then
+    if lv and (not maxLevel or lv <= maxLevel) then
       if not bestAll or lv < bestAll then
         bestAll, npcAll = lv, npcId
       end

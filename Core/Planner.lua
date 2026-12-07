@@ -214,6 +214,9 @@ end
 -- learned in game when seen) must fit. Returns mobLevel, npcId, blocked.
 -- The easiest mob, not the toughest: one high outlier source (a 40
 -- Darkmist Widow) still cannot hide a quest whose easiest mob fits.
+Planner.MOB_OUTLIER = 5 -- mob levels above quest level that are ignored
+Planner.MOB_READY_CAP = 3 -- mob-driven Later never passes quest level + this
+
 function Planner.mobFit(step, world)
   if not step or not step.quest or not Planner.isKillObjective(step) then
     return nil, nil, false
@@ -226,11 +229,19 @@ function Planner.mobFit(step, world)
     local q = ns.QuestDB.row and ns.QuestDB.row(step.quest)
     zone = q and q[6] or nil
   end
-  local lv, npc = ns.QuestDB.easiestMobLevel(step.quest, zone)
+  -- No player level, no opinion (never treat a missing level as level 1).
+  if not world or not world.level then
+    return nil, nil, false
+  end
+  -- A mob far above the quest level is a spawn-table outlier, not the
+  -- quest's mob: ignore anything more than MOB_OUTLIER above the quest.
+  local ql = Planner.questLevel(step)
+  local maxLevel = ql > 0 and (ql + Planner.MOB_OUTLIER) or nil
+  local lv, npc = ns.QuestDB.easiestMobLevel(step.quest, zone, maxLevel)
   if not lv then
     return nil, nil, false
   end
-  local player = (world and world.level) or 1
+  local player = world.level
   return lv, npc, (lv - player) > Planner.overMobLevelLimit()
 end
 
@@ -347,8 +358,14 @@ function Planner.readyAtLevel(step, world)
   local at = ql - cap
   -- Kill/loot: also wait until the easiest objective mob fits.
   local mob = Planner.mobFit(step, world)
-  if mob and mob - Planner.overMobLevelLimit() > at then
-    at = mob - Planner.overMobLevelLimit()
+  if mob then
+    local want = mob - Planner.overMobLevelLimit()
+    if ql > 0 and want > ql + Planner.MOB_READY_CAP then
+      want = ql + Planner.MOB_READY_CAP
+    end
+    if want > at then
+      at = want
+    end
   end
   if at < 1 then
     at = 1

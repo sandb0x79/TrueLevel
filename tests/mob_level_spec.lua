@@ -151,7 +151,7 @@ H.describe("0.10.1 Max mob level above you", function()
   H.it("an out-of-zone low source does not count when an in-zone source is placed", function()
     withSettings(function()
       local rows = {
-        Q = { [990002] = { "Zone Test", 30, 25, 255, 0, DUST, 0, 0, nil, nil, nil, nil, nil, nil, nil, nil, { 990301, 990302 }, nil, nil, 0 } },
+        Q = { [990002] = { "Zone Test", 35, 25, 255, 0, DUST, 0, 0, nil, nil, nil, nil, nil, nil, nil, nil, { 990301, 990302 }, nil, nil, 0 } },
         N = {
           [990301] = { "Far Croc", { { BARRENS, { { 10.0, 10.0 } } } } },
           [990302] = { "Near Croc", { { DUST, { { 40.0, 40.0 } } } } },
@@ -381,6 +381,150 @@ H.describe("0.10.1 resize grip keeps the window still", function()
       if not ok then
         error(err, 0)
       end
+    end)
+  end)
+end)
+
+H.describe("0.10.1 review fixes: bounded mob Later, learned override, scale, overlay", function()
+  local function outlierRows(mobLv)
+    return {
+      Q = { [990003] = { "Bound Test", 30, 25, 255, 0, DUST, 0, 0, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, { 990401 }, 0 } },
+      I = { [990401] = { { 990501 }, nil } },
+      N = { [990501] = { "Lone Mob", { { DUST, { { 50.0, 50.0 } } } } } },
+      Lv = { [990501] = mobLv },
+      A = { [990003] = NIL },
+    }
+  end
+  local function boundStep() return { kind = "complete", quest = 990003, title = "Bound Test" } end
+
+  H.it("a mob more than 5 above the quest level is ignored", function()
+    withSettings(function()
+      withRows(outlierRows(36), function()
+        H.isNil((ns.Planner.mobFit(boundStep(), { level = 20 })))
+      end)
+      -- Negative control: 35 is exactly quest + 5, so it counts.
+      withRows(outlierRows(35), function()
+        H.eq((ns.Planner.mobFit(boundStep(), { level = 20 })), 35)
+      end)
+    end)
+  end)
+
+  H.it("the mob-driven ready level is capped at quest level + 3", function()
+    withSettings(function()
+      ns.Settings.set("overMobLevel", 0)
+      withRows(outlierRows(35), function()
+        H.eq(ns.Planner.readyAtLevel(boundStep(), { level = 20 }), 33)
+      end)
+      -- Negative control: a lower mob is not capped.
+      withRows(outlierRows(31), function()
+        H.eq(ns.Planner.readyAtLevel(boundStep(), { level = 20 }), 31)
+      end)
+    end)
+  end)
+
+  H.it("mobFit gives no opinion without a player level", function()
+    withSettings(function()
+      withRows(outlierRows(33), function()
+        H.isNil((ns.Planner.mobFit(boundStep(), {})))
+        H.isNil((ns.Planner.mobFit(boundStep(), nil)))
+        -- Negative control: with a level it does have one.
+        H.eq((ns.Planner.mobFit(boundStep(), { level = 20 })), 33)
+      end)
+    end)
+  end)
+
+  H.it("a learned level above the DB wins, and a change queues a resolve", function()
+    withSettings(function()
+      withRows({ Lv = { [4359] = 36 } }, function()
+        H.eq(ns.QuestDB.mobLevel(4359), 36)
+        H.isTrue(ns.QuestDB.learnMobLevel(4359, 37))
+        H.eq(ns.QuestDB.mobLevel(4359), 37)
+      end)
+      -- Negative control: the same id with no learning reads the DB.
+      withRows({ Lv = { [4359] = 36 } }, function()
+        ns.accountDB.mobLevels = {}
+        ns.QuestDB.clearMobLevelCache()
+        H.eq(ns.QuestDB.mobLevel(4359), 36)
+      end)
+    end)
+    local src = io.open((_G.TrueLevelRoot or ".") .. "/Core/Events.lua", "rb"):read("*a")
+    local _, n = src:gsub('if ns%.QuestDB%.learnUnitLevel%("%a+"%) then[^\n]*\n[^\n]*\n%s+queueResolve%("moblevel"%)', "")
+    local _, m = src:gsub('if ns%.QuestDB%.learnUnitLevel%("%a+"%) then[^\n]*\n%s+queueResolve%("moblevel"%)', "")
+    H.eq(n + m, 2, "target and mouseover handlers both queue a resolve")
+  end)
+
+  local function loadUI()
+    local root = _G.TrueLevelRoot or "."
+    assert(loadfile(root .. "/UI/Frame.lua"))()
+    local UI = ns.UI
+    UI.syncHearth = function() end
+    return UI
+  end
+
+  H.it("SetScale keeps the on-screen top-left and saves the point", function()
+    withSettings(function()
+      local savedUI = ns.UI
+      local UI = loadUI()
+      local ok, err = pcall(function()
+        local f = { left = 400, top = 800, scale = 1, points = {} }
+        function f:GetLeft() return self.left end
+        function f:GetTop() return self.top end
+        function f:GetScale() return self.scale end
+        function f:SetScale(s) self.scale = s end
+        function f:ClearAllPoints() self.points = {} end
+        function f:SetPoint(a, rel, b, x, y) self.points[#self.points + 1] = { a, rel, b, x, y } end
+        UI.frame = f
+        UI:setScale(2)
+        H.eq(f.scale, 2)
+        H.eq(f.points[1][4], 200)
+        H.eq(f.points[1][5], 400)
+        local p = ns.Settings.get("point")
+        H.eq(p[3], 200)
+        H.eq(p[4], 400)
+        -- Negative control: a frame without a position is only rescaled.
+        local g = { scale = 1, GetLeft = function() end, GetTop = function() end,
+          GetScale = function() return 1 end, SetScale = function(self, s) self.scale = s end }
+        UI.frame = g
+        UI:setScale(1.5)
+        H.eq(g.scale, 1.5)
+      end)
+      UI.frame = nil
+      ns.UI = savedUI
+      if not ok then error(err, 0) end
+    end)
+  end)
+
+  H.it("overlay buttons forward drag and right-click", function()
+    withSettings(function()
+      local savedUI = ns.UI
+      local UI = loadUI()
+      local ok, err = pcall(function()
+        local menu, stepped = 0, 0
+        UI.toggleMenu = function() menu = menu + 1 end
+        UI.onStepClick = function() stepped = stepped + 1 end
+        H.eq(UI:overlayClick("RightButton", function() end), "menu")
+        H.eq(menu, 1)
+        H.eq(stepped, 0)
+        -- Negative control: left-click still goes to the map.
+        H.eq(UI:overlayClick("LeftButton", function() return {} end), "map")
+        H.eq(stepped, 1)
+        local f = { left = 5, top = 9, ClearAllPoints = function() end, SetPoint = function() end }
+        function f:GetLeft() return self.left end
+        function f:GetTop() return self.top end
+        function f:StartMoving() self.moving = true end
+        function f:StopMovingOrSizing() self.moving = false end
+        H.isTrue(UI:overlayDragStart(f))
+        H.isTrue(f.moving)
+        UI:overlayDragStop(f)
+        H.isFalse(f.moving)
+        H.eq(ns.Settings.get("point")[3], 5)
+        ns.Settings.set("locked", true)
+        local g = { StartMoving = function(self) self.moving = true end }
+        H.isFalse(UI:overlayDragStart(g))
+        H.isNil(g.moving)
+      end)
+      ns.UI = savedUI
+      if not ok then error(err, 0) end
     end)
   end)
 end)
