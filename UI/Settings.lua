@@ -52,6 +52,8 @@ local function apply(key, value)
     ns.UI:syncTimer()
   elseif key == "locked" and ns.UI then
     ns.UI:applyLock()
+  elseif key == "showTargetButton" and ns.TargetButton then
+    ns.TargetButton:sync()
   end
 end
 
@@ -99,6 +101,8 @@ function Settings.set(key, value)
     value = ns.Vendor.clampAmmoThreshold(value)
   elseif key == "foodThreshold" then
     value = ns.Vendor.clampFoodThreshold(value)
+  elseif key == "markIcon" then
+    value = ns.Targeting.clampIcon(value)
   end
   db.settings[key] = value
   apply(key, value)
@@ -201,6 +205,7 @@ end
 
 local EFFICIENCY_MODES = { "balanced", "maxxp", "complete" }
 local ACCEPT_MODES = { "route", "all", "off" }
+local MARK_ICONS = { 8, 7, 6, 5, 4, 3, 2, 1 }
 
 local function cycle(parent, label, key, y, values, nameFn)
   local name = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -252,7 +257,7 @@ function SettingsUI:create()
   scroll:SetPoint("TOPLEFT", 4, -6)
   scroll:SetPoint("BOTTOMRIGHT", -28, 6)
   local panel = CreateFrame("Frame", nil, scroll)
-  panel:SetSize(520, 1700)
+  panel:SetSize(520, 1800)
   scroll:SetScrollChild(panel)
   scroll:EnableMouseWheel(true)
   scroll:SetScript("OnSizeChanged", function(_, w)
@@ -302,6 +307,11 @@ function SettingsUI:create()
   -- 0.14.0 class quests (Planner.includeClassQuests)
   widgets[#widgets + 1] = checkbox(panel, "Include class quests (far ones show as a line)", "includeClassQuests", -1246)
 
+  -- 0.15.0 target button and quest-mob marking (Core/Targeting.lua)
+  widgets[#widgets + 1] = checkbox(panel, "Show Target button (keybind: Target quest mob)", "showTargetButton", -1272)
+  widgets[#widgets + 1] = checkbox(panel, "Mark quest mobs (solo, or group leader / assist)", "markTargets", -1298)
+  widgets[#widgets + 1] = cycle(panel, "Mark icon", "markIcon", -1330, MARK_ICONS, ns.Targeting.iconName)
+
   widgets[#widgets + 1] = cycle(panel, "Efficiency", "efficiencyMode", -440, EFFICIENCY_MODES, ns.Display.efficiencyModeLabel)
   widgets[#widgets + 1] = slider(panel, "Max quest level above you", "overLevel", -468, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)
   widgets[#widgets + 1] = slider(panel, "Max mob level above you", "overMobLevel", -518, 0, 10, 1, "%.0f", ns.Display.clampOverMobLevel)
@@ -332,7 +342,7 @@ function SettingsUI:create()
 
   -- Other addons: built on first show, because addons that load after
   -- TrueLevel are not known when this panel is created.
-  local otherY = -1280
+  local otherY = -1370
   local function buildOther()
     if panel._otherBuilt or not ns.Coexist then
       return

@@ -70,6 +70,10 @@ function Progress.defaultsAccount()
       foodThreshold = 10,
       -- 0.14.0 class quests (Planner.includeClassQuests)
       includeClassQuests = true,
+      -- 0.15.0 target button and quest-mob marking (Core/Targeting.lua)
+      showTargetButton = true,
+      markTargets = true,
+      markIcon = 8,
     },
     -- 0.10.1: lowest UnitLevel seen per objective npc id (bounded).
     mobLevels = {},

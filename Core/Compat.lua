@@ -292,6 +292,100 @@ function Compat.unitIsTapDenied(unit)
   return unitFlag(UnitIsTapDenied, unit)
 end
 
+-- 0.15.0 quest-mob marking and the TLTarget macro. Unverified on Forever;
+-- every one is listed in /tl apicheck and pcall-guarded.
+function Compat.unitIsDead(unit)
+  return unitFlag(UnitIsDead, unit)
+end
+
+-- 0 for no raid icon, 1..8 for an icon, nil when unknown (no API, an
+-- error or a secret value). Callers mark only on a plain 0.
+function Compat.raidTargetIndex(unit)
+  if not unit or type(GetRaidTargetIndex) ~= "function" then
+    return nil
+  end
+  local ok, v = pcall(GetRaidTargetIndex, unit)
+  if not ok or Compat.isSecret(v) then
+    return nil
+  end
+  if v == nil then
+    return 0
+  end
+  return type(v) == "number" and v or nil
+end
+
+-- "solo", "lead", "assist" or "member"; nil when unknown.
+function Compat.groupRole()
+  local inGroup = unitFlag(IsInGroup)
+  if inGroup == nil then
+    return nil
+  end
+  if not inGroup then
+    return "solo"
+  end
+  if unitFlag(UnitIsGroupLeader, "player") then
+    return "lead"
+  end
+  if unitFlag(UnitIsGroupAssistant, "player") then
+    return "assist"
+  end
+  return "member"
+end
+
+-- SetRaidTarget is believed unprotected; pcall keeps a blocked call (in
+-- combat or otherwise) from raising. True when the call returned.
+function Compat.setRaidTarget(unit, icon)
+  if not unit or type(SetRaidTarget) ~= "function" then
+    return false
+  end
+  local ok = pcall(SetRaidTarget, unit, icon)
+  return ok and true or false
+end
+
+Compat.MACRO_ICON = "INV_Misc_QuestionMark"
+
+-- Macro index by name, nil when absent, unknown or secret.
+function Compat.macroIndexByName(name)
+  if type(GetMacroIndexByName) ~= "function" then
+    return nil
+  end
+  local ok, v = pcall(GetMacroIndexByName, name)
+  if not ok or Compat.isSecret(v) or type(v) ~= "number" or v <= 0 then
+    return nil
+  end
+  return v
+end
+
+-- Used and maximum per-character macro slots, or nil, nil.
+function Compat.characterMacroSlots()
+  if type(GetNumMacros) ~= "function" then
+    return nil, nil
+  end
+  local ok, _, numChar = pcall(GetNumMacros)
+  if not ok or type(numChar) ~= "number" then
+    return nil, nil
+  end
+  local maxChar = tonumber(MAX_CHARACTER_MACROS) or 18
+  return numChar, maxChar
+end
+
+-- Both refuse in combat lockdown; never call from a secure path.
+function Compat.createMacro(name, body, perCharacter)
+  if Compat.inCombatLockdown() or type(CreateMacro) ~= "function" then
+    return false
+  end
+  local ok, id = pcall(CreateMacro, name, Compat.MACRO_ICON, body, perCharacter and true or false)
+  return ok and id ~= nil and id ~= 0
+end
+
+function Compat.editMacro(index, name, body)
+  if Compat.inCombatLockdown() or type(EditMacro) ~= "function" or not index then
+    return false
+  end
+  local ok = pcall(EditMacro, index, name, Compat.MACRO_ICON, body)
+  return ok and true or false
+end
+
 Compat.MAX_NAMEPLATES = 40
 
 -- Unit tokens of the visible nameplates. C_NamePlate.GetNamePlates first
@@ -1455,6 +1549,18 @@ Compat.API_CHECK = {
   { "RepairAllItems", function() return RepairAllItems end },
   { "GetMerchantNumItems", function() return GetMerchantNumItems end },
   { "GetMerchantItemID", function() return GetMerchantItemID end },
+  -- 0.15.0 target button, quest-mob marking and the TLTarget macro
+  { "SetRaidTarget", function() return SetRaidTarget end },
+  { "GetRaidTargetIndex", function() return GetRaidTargetIndex end },
+  { "IsInGroup", function() return IsInGroup end },
+  { "UnitIsGroupLeader", function() return UnitIsGroupLeader end },
+  { "UnitIsGroupAssistant", function() return UnitIsGroupAssistant end },
+  { "UnitIsDead", function() return UnitIsDead end },
+  { "CreateMacro", function() return CreateMacro end },
+  { "EditMacro", function() return EditMacro end },
+  { "GetMacroIndexByName", function() return GetMacroIndexByName end },
+  { "GetNumMacros", function() return GetNumMacros end },
+  { "MAX_CHARACTER_MACROS", function() return MAX_CHARACTER_MACROS end },
 }
 
 function Compat.apiReport()

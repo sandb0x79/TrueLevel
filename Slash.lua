@@ -33,6 +33,7 @@ local function printHelp()
   ns.print("  /tl addons       other loaded addons that overlap TrueLevel (off <feature>, on <feature>, mute)")
   ns.print("  /tl why          print the top 5 planner candidates (distance, score, flags)")
   ns.print("  /tl crowd        crowd signals for the current kill / loot area")
+  ns.print("  /tl target       quest mobs for this step; /tl target macro writes the TLTarget macro")
   ns.print("  /tl avail        nearby pickups offered vs excluded, with reasons")
   ns.print("  /tl recorder     recorder status (on/off to toggle)")
   ns.print("  /tl export       copyable recorder string (nothing is sent anywhere)")
@@ -253,6 +254,23 @@ SlashCmdList["TRUELEVEL"] = function(msg)
     -- 0.13.0 vendor stops: live state, read through Compat.
     local world = ns.lastWorld
     local lines = ns.Vendor.report(ns.Vendor.readState(true), (world and world.class) or ns.Compat.playerClass())
+    for i = 1, #lines do
+      ns.print(lines[i])
+    end
+  elseif cmd == "target" or cmd == "targets" then
+    -- 0.15.0 target list; "macro" creates or updates the TLTarget macro.
+    local result = ns.App and ns.App:resolve("target") or ns.lastResult
+    local list = result and result.targets or {}
+    local verb = string.lower(ns.Util.trim(rest or ""))
+    if verb == "macro" then
+      local _, msg = ns.Targeting.writeMacro(list)
+      ns.print(msg)
+      return
+    elseif verb ~= "" then
+      ns.print("Usage: /tl target [macro]")
+      return
+    end
+    local lines = ns.Targeting.report(list)
     for i = 1, #lines do
       ns.print(lines[i])
     end

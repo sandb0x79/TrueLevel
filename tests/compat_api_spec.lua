@@ -261,6 +261,9 @@ local GUARDED = {
   "GetContainerNumSlots", "GetContainerItemInfo", "UseContainerItem", "GetItemInfoInstant",
   "GetInventoryItemDurability", "GetInventoryItemID", "GetInventoryItemCount", "GetMoney",
   "CanMerchantRepair", "GetRepairAllCost", "RepairAllItems", "GetMerchantNumItems", "GetMerchantItemID",
+  -- 0.15.0 target button and quest-mob marking
+  "SetRaidTarget", "GetRaidTargetIndex", "IsInGroup", "UnitIsGroupLeader", "UnitIsGroupAssistant",
+  "UnitIsDead", "CreateMacro", "EditMacro", "GetMacroIndexByName", "GetNumMacros",
 }
 
 local function stripComments(src)

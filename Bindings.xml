@@ -1,0 +1,4 @@
+<Bindings>
+  <!-- 0.15.0: clicks the secure Target button (UI/TargetButton.lua). Labels are set there. -->
+  <Binding name="CLICK TrueLevelTargetButton:LeftButton" header="TRUELEVEL" category="ADDONS"/>
+</Bindings>

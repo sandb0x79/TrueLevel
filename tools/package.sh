@@ -10,7 +10,7 @@ mkdir -p "$STAGE/TrueLevel"
 
 copy_addon() {
   local dest="$STAGE/TrueLevel"
-  cp "$ROOT/TrueLevel.toc" "$ROOT/TrueLevel.lua" "$ROOT/Slash.lua" \
+  cp "$ROOT/TrueLevel.toc" "$ROOT/TrueLevel.lua" "$ROOT/Slash.lua" "$ROOT/Bindings.xml" \
      "$ROOT/LICENSE" "$ROOT/README.md" "$dest/"
   for d in Core DB Guides UI Locales Textures; do
     if [ -d "$ROOT/$d" ]; then

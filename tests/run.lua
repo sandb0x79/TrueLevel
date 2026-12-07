@@ -53,6 +53,7 @@ dofile(root .. "/tests/timer_spec.lua")
 dofile(root .. "/tests/vendor_spec.lua")
 dofile(root .. "/tests/greeting_spec.lua")
 dofile(root .. "/tests/class_spec.lua")
+dofile(root .. "/tests/targeting_spec.lua")
 dofile(root .. "/tests/package_spec.lua")
 
 harness.summary()

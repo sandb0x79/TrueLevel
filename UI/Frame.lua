@@ -292,8 +292,17 @@ function UI:create()
   objectives:SetWordWrap(true)
   self.objectives = objectives
 
+  -- 0.15.0 "Targets: Crystal Spine Basilisk" (result.targets).
+  local targetLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  targetLine:SetPoint("TOPLEFT", objectives, "BOTTOMLEFT", 0, -3)
+  targetLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+  targetLine:SetJustifyH("LEFT")
+  targetLine:SetWordWrap(false)
+  targetLine:SetTextColor(0.90, 0.45, 0.40)
+  self.targetLine = targetLine
+
   local nextLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  nextLine:SetPoint("TOPLEFT", objectives, "BOTTOMLEFT", 0, -6)
+  nextLine:SetPoint("TOPLEFT", targetLine, "BOTTOMLEFT", 0, -3)
   nextLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
   nextLine:SetJustifyH("LEFT")
   nextLine:SetWordWrap(false)
@@ -455,6 +464,7 @@ function UI:create()
     { fs = where, base = 13 },
     { fs = body, base = 13 },
     { fs = objectives, base = 13 },
+    { fs = targetLine, base = 11 },
     { fs = nextLine, base = 11 },
     { fs = pickupLine, base = 11 },
     { fs = laterLine, base = 11 },
@@ -522,6 +532,9 @@ function UI:reflow()
   end
   if self.objectives then
     self.objectives:SetWidth(wrap)
+  end
+  if self.targetLine then
+    self.targetLine:SetWidth(wrap)
   end
   if self.pickupLine then
     self.pickupLine:SetWidth(wrap)
@@ -751,6 +764,10 @@ function UI:syncHearth()
   if ns.HearthButton and ns.HearthButton.sync then
     ns.HearthButton:sync()
   end
+  -- 0.15.0: the Target button is a secure frame placed the same way.
+  if ns.TargetButton and ns.TargetButton.sync then
+    ns.TargetButton:sync()
+  end
 end
 
 function UI:toggle()
@@ -823,7 +840,8 @@ function UI:fitHeight()
   h = h + stringHeight(self.where) + 6
   h = h + stringHeight(self.travelLine) + 3
   h = h + stringHeight(self.body) + 4
-  h = h + stringHeight(self.objectives) + 6
+  h = h + stringHeight(self.objectives) + 3
+  h = h + stringHeight(self.targetLine) + 3
   h = h + stringHeight(self.nextLine) + 4
   h = h + stringHeight(self.pickupLine) + 2
   h = h + stringHeight(self.laterLine) + 2
@@ -871,6 +889,9 @@ function UI:showEmpty(msg)
   self.where:SetText("")
   self.body:SetText(msg or ns.L["NO_GUIDE"] or "No guide loaded.")
   self.objectives:SetText("")
+  if self.targetLine then
+    self.targetLine:SetText("")
+  end
   self.nextLine:SetText("")
   if self.pickupLine then
     self.pickupLine:SetText("")
@@ -901,6 +922,9 @@ function UI:render(guide, result, world)
     self.where:SetText("")
     self.body:SetText(ns.L["GUIDE_DONE"] or "This guide is complete.")
     self.objectives:SetText("")
+    if self.targetLine then
+      self.targetLine:SetText("")
+    end
     self.nextLine:SetText("")
     if self.pickupLine then
       self.pickupLine:SetText("")
@@ -957,6 +981,10 @@ function UI:render(guide, result, world)
     self.objectives:SetText(table.concat(bits, "\n"))
   else
     self.objectives:SetText("")
+  end
+
+  if self.targetLine then
+    self.targetLine:SetText(ns.Targeting and ns.Targeting.line(result.targets) or "")
   end
 
   self.nextStep = result.next

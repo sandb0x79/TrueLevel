@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.14.1"
+ns.version = "0.15.0"
 ns.debug = false
 
 local function printMsg(msg)
@@ -100,6 +100,9 @@ function App:resolve(reason)
     if ns.Compat and ns.Compat.clearWaypoint then
       ns.Compat.clearWaypoint()
     end
+    if ns.TargetButton then
+      ns.TargetButton:update({})
+    end
     return nil
   end
   local progress = ns.Progress.forGuide(guide.id)
@@ -127,6 +130,11 @@ function App:resolve(reason)
   end
   ns.Progress.saveGuide(guide.id, progress)
   result.guideId = guide.id
+  -- 0.15.0: one target list per resolve; the window line, the Target
+  -- button and quest-mob marking all read result.targets.
+  if ns.Targeting then
+    result.targets = ns.Targeting.list(result, world)
+  end
   ns.lastResult = result
   if ns.Travel and ns.Travel.noteFlight and not world.onTaxi then
     ns.Travel.noteFlight(result)
@@ -143,6 +151,9 @@ function App:resolve(reason)
   end
   if ns.HearthButton then
     ns.HearthButton:update(result)
+  end
+  if ns.TargetButton then
+    ns.TargetButton:update(result.targets)
   end
   if ns.MapOverlay then
     ns.MapOverlay:show(result.current, world)
