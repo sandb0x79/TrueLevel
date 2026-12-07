@@ -441,35 +441,77 @@ local function packGossip(list)
   return out
 end
 
-function Compat.availableQuests()
-  if has(C_GossipInfo, "GetAvailableQuests") then
-    return packGossip(C_GossipInfo.GetAvailableQuests())
+-- QUEST_GREETING lists (the QuestFrame panel, not the GossipFrame). On
+-- Forever C_GossipInfo exists but answers empty here, so the greeting
+-- globals are the source. GetAvailableQuestInfo returns several values
+-- (isTrivial, frequency, isRepeatable, isLegendary, questID): the questID
+-- is the 5th, and a secret or non-number value is dropped.
+local function greetingAvailable()
+  local out = {}
+  if not GetNumAvailableQuests then
+    return out
+  end
+  local n = GetNumAvailableQuests() or 0
+  if Compat.isSecret(n) or type(n) ~= "number" then
+    return out
+  end
+  for i = 1, n do
+    local title, questID
+    if GetAvailableTitle then
+      title = Compat.safeString(GetAvailableTitle(i))
+    end
+    if GetAvailableQuestInfo then
+      local _, _, _, _, id = GetAvailableQuestInfo(i)
+      if type(id) == "number" and not Compat.isSecret(id) and id > 0 then
+        questID = id
+      end
+    end
+    out[#out + 1] = { title = title, questID = questID, index = i }
+  end
+  return out
+end
+
+local function greetingActive()
+  local out = {}
+  if not GetNumActiveQuests then
+    return out
+  end
+  local n = GetNumActiveQuests() or 0
+  if Compat.isSecret(n) or type(n) ~= "number" then
+    return out
+  end
+  for i = 1, n do
+    local title, questID
+    if GetActiveTitle then
+      title = Compat.safeString(GetActiveTitle(i))
+    end
+    if GetActiveQuestID then
+      local id = GetActiveQuestID(i)
+      if type(id) == "number" and not Compat.isSecret(id) and id > 0 then
+        questID = id
+      end
+    end
+    out[#out + 1] = { title = title, questID = questID, index = i }
+  end
+  return out
+end
+
+-- kind "greeting": QUEST_GREETING globals. kind "gossip": C_GossipInfo, then
+-- the old gossip globals. No kind: gossip first, and the greeting lists when
+-- the gossip list is empty.
+function Compat.availableQuests(kind)
+  if kind == "greeting" then
+    return greetingAvailable()
   end
   local out = {}
-  if GetNumAvailableQuests then
-    local n = GetNumAvailableQuests() or 0
-    for i = 1, n do
-      local title, questID
-      if GetAvailableTitle then
-        title = GetAvailableTitle(i)
-      end
-      if GetAvailableQuestInfo then
-        local info = GetAvailableQuestInfo(i)
-        if type(info) == "table" then
-          questID = info.questID or info.QuestID
-          title = title or info.title
-        elseif type(info) == "number" then
-          questID = info
-        end
-      end
-      out[#out + 1] = { title = title, questID = questID, index = i }
-    end
-    if #out > 0 then
-      return out
-    end
+  if has(C_GossipInfo, "GetAvailableQuests") then
+    out = packGossip(C_GossipInfo.GetAvailableQuests())
   end
-  if GetGossipAvailableQuests then
-    return Compat.packGossipValues(GetGossipAvailableQuests())
+  if #out == 0 and GetGossipAvailableQuests then
+    out = Compat.packGossipValues(GetGossipAvailableQuests())
+  end
+  if #out == 0 and kind ~= "gossip" then
+    out = greetingAvailable()
   end
   return out
 end
@@ -502,26 +544,27 @@ function Compat.packGossipValues(...)
   return out
 end
 
-function Compat.activeQuests()
-  if has(C_GossipInfo, "GetActiveQuests") then
-    return packGossip(C_GossipInfo.GetActiveQuests())
+function Compat.activeQuests(kind)
+  if kind == "greeting" then
+    return greetingActive()
   end
   local out = {}
-  if GetNumActiveQuests then
-    local n = GetNumActiveQuests() or 0
-    for i = 1, n do
-      local title
-      if GetActiveTitle then
-        title = GetActiveTitle(i)
-      end
-      out[#out + 1] = { title = title, index = i }
-    end
+  if has(C_GossipInfo, "GetActiveQuests") then
+    out = packGossip(C_GossipInfo.GetActiveQuests())
+  end
+  if #out == 0 and kind ~= "gossip" then
+    out = greetingActive()
   end
   return out
 end
 
-function Compat.selectAvailableQuest(questID, index)
-  if has(C_GossipInfo, "SelectAvailableQuest") then
+-- kind "greeting" selects by list index through the QuestFrame globals.
+function Compat.selectAvailableQuest(questID, index, kind)
+  if kind == "greeting" and SelectAvailableQuest and index then
+    SelectAvailableQuest(index)
+    return true
+  end
+  if has(C_GossipInfo, "SelectAvailableQuest") and (questID or index) then
     C_GossipInfo.SelectAvailableQuest(questID or index)
     return true
   end
@@ -536,8 +579,12 @@ function Compat.selectAvailableQuest(questID, index)
   return false
 end
 
-function Compat.selectActiveQuest(questID, index)
-  if has(C_GossipInfo, "SelectActiveQuest") then
+function Compat.selectActiveQuest(questID, index, kind)
+  if kind == "greeting" and SelectActiveQuest and index then
+    SelectActiveQuest(index)
+    return true
+  end
+  if has(C_GossipInfo, "SelectActiveQuest") and (questID or index) then
     C_GossipInfo.SelectActiveQuest(questID or index)
     return true
   end
@@ -1122,6 +1169,16 @@ Compat.API_CHECK = {
   { "UnitInParty", function() return UnitInParty end },
   { "UnitInRaid", function() return UnitInRaid end },
   { "UnitIsTapDenied", function() return UnitIsTapDenied end },
+  -- 0.12.1 QUEST_GREETING lists and selects
+  { "GetNumAvailableQuests", function() return GetNumAvailableQuests end },
+  { "GetAvailableTitle", function() return GetAvailableTitle end },
+  { "GetAvailableQuestInfo", function() return GetAvailableQuestInfo end },
+  { "GetNumActiveQuests", function() return GetNumActiveQuests end },
+  { "GetActiveTitle", function() return GetActiveTitle end },
+  { "GetActiveQuestID", function() return GetActiveQuestID end },
+  { "SelectAvailableQuest", function() return SelectAvailableQuest end },
+  { "SelectActiveQuest", function() return SelectActiveQuest end },
+  { "GetQuestID", function() return GetQuestID end },
   -- 0.12.0 leveling timer
   { "UnitXP", function() return UnitXP end },
   { "UnitXPMax", function() return UnitXPMax end },

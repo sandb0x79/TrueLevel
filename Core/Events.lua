@@ -239,7 +239,10 @@ local function onDialogue(reason)
   local C = ns.Compat
   local world = ns.lastWorld or {}
   local npcId, npcName = dialogueNpc()
-  local available = C and C.availableQuests and C.availableQuests() or {}
+  -- gossip and greeting are different frames with different APIs; detail
+  -- has no list of its own, so it asks with no kind.
+  local kind = (reason == "gossip" or reason == "greeting") and reason or nil
+  local available = C and C.availableQuests and C.availableQuests(kind) or {}
   local dialogQuestID = C and C.dialogQuestID and C.dialogQuestID()
   -- Only gossip / greeting list every offer. QUEST_DETAIL shows one quest,
   -- so it may confirm that quest but must never mark the others missing.
@@ -251,7 +254,7 @@ local function onDialogue(reason)
     if reason == "detail" and ns.Automate.onDetail then
       ns.Automate.onDetail()
     elseif (reason == "gossip" or reason == "greeting") and ns.Automate.onGossip then
-      ns.Automate.onGossip()
+      ns.Automate.onGossip(reason)
     end
   end
   return resolveNow(reason)
