@@ -619,6 +619,9 @@ end
 -- Seconds until the Hearthstone is usable: 0 ready, nil unknown. The item
 -- cooldown (6948) is read first, then the spell (8690). Secrets read nil.
 function Compat.hearthCooldownLeft()
+  if Compat.hasItem(6948) == false then
+    return math.huge -- no Hearthstone in the bags: never ready, no leg, no button
+  end
   local start, duration = Compat.itemCooldown(6948)
   if start == nil then
     start, duration = Compat.spellCooldown(8690)
@@ -693,7 +696,28 @@ end
 -- start, duration of an item cooldown (Hearthstone 6948). Mainline
 -- C_Container first, then C_Item, then the classic global. A secret or
 -- missing value returns nil.
+-- Is itemID in the bags? true / false, or nil when no count API answers.
+function Compat.hasItem(itemID)
+  local n
+  if C_Item and C_Item.GetItemCount then
+    n = C_Item.GetItemCount(itemID)
+  elseif type(GetItemCount) == "function" then
+    n = GetItemCount(itemID, false)
+  end
+  if Compat.isSecret(n) then
+    return nil
+  end
+  n = tonumber(n)
+  if n == nil then
+    return nil
+  end
+  return n > 0
+end
+
 function Compat.itemCooldown(itemID)
+  if Compat.hasItem(itemID) == false then
+    return nil
+  end
   local start, duration
   if C_Container and C_Container.GetItemCooldown then
     start, duration = C_Container.GetItemCooldown(itemID)

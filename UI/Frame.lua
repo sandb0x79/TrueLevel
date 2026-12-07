@@ -101,6 +101,7 @@ function UI:create()
     self:StopMovingOrSizing()
     local a, _, b, x, y = self:GetPoint()
     ns.Settings.set("point", { a, b, x, y })
+    UI:syncHearth()
   end)
   f:SetScript("OnMouseUp", function(self, button)
     if button == "RightButton" then
@@ -140,6 +141,7 @@ function UI:create()
     f:StopMovingOrSizing()
     local a, _, b, x, y = f:GetPoint()
     ns.Settings.set("point", { a, b, x, y })
+    UI:syncHearth()
   end)
   whyHit:SetScript("OnMouseUp", function(_, button)
     if button == "RightButton" then
@@ -153,6 +155,7 @@ function UI:create()
   close:SetScale(0.72)
   close:SetScript("OnClick", function()
     f:Hide()
+    UI:syncHearth()
     ns.Settings.set("hidden", true)
     ns.print("Hidden. Type /tl to show.")
   end)
@@ -345,6 +348,7 @@ function UI:create()
   else
     f:Show()
   end
+  self:syncHearth()
 end
 
 function UI:applyBackdrop()
@@ -491,6 +495,7 @@ function UI:createMenu()
   end)
   row(ns.L["HIDE"] or "Hide window", -150, function()
     self.frame:Hide()
+    self:syncHearth()
     ns.Settings.set("hidden", true)
     ns.print("Hidden. Type /tl to show.")
   end)
@@ -524,15 +529,25 @@ function UI:toggleMenu()
   self.menuCatcher:Show()
 end
 
+-- The hearth button is a secure frame NOT parented to the window, so every
+-- window hide/show/move/scale path calls this (queued in combat).
+function UI:syncHearth()
+  if ns.HearthButton and ns.HearthButton.sync then
+    ns.HearthButton:sync()
+  end
+end
+
 function UI:toggle()
   if not self.frame then
     return
   end
   if self.frame:IsShown() then
     self.frame:Hide()
+    self:syncHearth()
     ns.Settings.set("hidden", true)
   else
     self.frame:Show()
+    self:syncHearth()
     ns.Settings.set("hidden", false)
     ns.App:resolve("show")
   end
@@ -541,6 +556,7 @@ end
 function UI:setScale(scale)
   if self.frame then
     self.frame:SetScale(scale)
+    self:syncHearth()
   end
 end
 
@@ -555,6 +571,7 @@ function UI:onCombat(inCombat)
       self.frame:Show()
     end
   end
+  self:syncHearth()
 end
 
 local function stringHeight(fs)

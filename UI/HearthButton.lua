@@ -117,6 +117,12 @@ function HB:apply(show)
   return true
 end
 
+-- Window hide/show/move/scale hook: re-run the last wish (placement and
+-- visibility follow the window). In combat it only records and flushes later.
+function HB:sync()
+  return self:apply(self.want)
+end
+
 function HB:update(result)
   self:updateCooldown()
   return self:apply(HB.wanted(result))

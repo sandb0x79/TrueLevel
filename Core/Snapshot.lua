@@ -84,7 +84,7 @@ function Snapshot.captureIdentity()
   if world.hearthWait ~= nil then
     world.hearthReady = world.hearthWait == 0
   elseif C.hearthReady then
-    world.hearthReady = C.hearthReady() and true or false
+    world.hearthReady = C.hearthReady()
   end
   if C.bindZone then
     world.bindZone = C.bindZone()

@@ -92,10 +92,39 @@ function FM:mark(result)
 end
 
 -- TAXIMAP_OPENED: the map builds its pins after the event; mark next frame.
+FM.RETRIES = 5
+FM.RETRY_DELAY = 0.1
+
 function FM:onOpened()
-  ns.Compat.after(0.05, function()
-    FM:mark(ns.lastResult)
+  local tries = 0
+  local function try()
+    tries = tries + 1
+    if FM:mark(ns.lastResult) or tries >= FM.RETRIES then
+      FM:hookMap()
+      return
+    end
+    ns.Compat.after(FM.RETRY_DELAY, try)
+  end
+  ns.Compat.after(0.05, try)
+end
+
+-- Re-mark when the flight map changes continent or zoom (pins are rebuilt).
+function FM:hookMap()
+  local fmap = _G.FlightMapFrame
+  if not fmap or self.hooked == fmap or not fmap.HookScript then
+    return
+  end
+  self.hooked = fmap
+  fmap:HookScript("OnShow", function()
+    FM:onOpened()
   end)
+  if fmap.SetMapID and _G.hooksecurefunc then
+    _G.hooksecurefunc(fmap, "SetMapID", function()
+      ns.Compat.after(0.05, function()
+        FM:mark(ns.lastResult)
+      end)
+    end)
+  end
 end
 
 function FM:hide()

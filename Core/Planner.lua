@@ -1648,6 +1648,9 @@ local function zoneHasQuestWork(cands, world, requireFit)
   end
   for i = 1, #cands do
     local step = cands[i].step
+    if requireFit and zoneHasStayWork(cands, world) then
+      return true
+    end
     if questWorkKind(step.kind) then
       if not requireFit then
         return true
@@ -1658,6 +1661,23 @@ local function zoneHasQuestWork(cands, world, requireFit)
     end
   end
   return false
+end
+
+-- A low-priority reminder (Train, Set-hearth) may replace `current` only
+-- when the pick it would hide is in the player's own zone (or there is no
+-- pick); a pick in another zone keeps its fly/hearth leg and the reminder
+-- rides along as a window line.
+local function reminderMayReplace(world, current)
+  if not current then
+    return true
+  end
+  local dest = current.where and current.where.mapID
+  if not dest then
+    return true
+  end
+  local here = Planner.zoneMapID(world.mapID) or world.mapID
+  local there = Planner.zoneMapID(dest) or dest
+  return here == nil or there == here
 end
 
 local function zoneHasAny(cands)
@@ -2478,7 +2498,7 @@ function Planner.plan(guide, world, progress, reasons)
   local train = ns.Trainer and ns.Trainer.planStep and ns.Trainer.planStep(world, progress, current) or nil
   if train and train.step and train.inZone then
     local here = Planner.zoneMapID(world.mapID) or world.mapID
-    if not zoneHasQuestWork(byMap[here], world, true) then
+    if not zoneHasQuestWork(byMap[here], world, true) and reminderMayReplace(world, current) then
       current = train.step
       currentIndex = 950000
       whyPick = "Train: " .. (train.reminder.text or "")
@@ -2492,7 +2512,7 @@ function Planner.plan(guide, world, progress, reasons)
     and ns.Travel.bindSuggestion(world, progress, byMap[focus], focus) or nil
   if bindHint and not (train and train.isCurrent) then
     local here = Planner.zoneMapID(world.mapID) or world.mapID
-    if not zoneHasQuestWork(byMap[here], world, true) then
+    if not zoneHasQuestWork(byMap[here], world, true) and reminderMayReplace(world, current) then
       current = bindHint.step
       currentIndex = 960000
       whyPick = bindHint.step.text

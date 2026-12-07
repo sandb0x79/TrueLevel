@@ -226,6 +226,7 @@ H.describe("0.9.0 hearth leg: Lost Point -> Theramore (same zone)", function()
       C_Spell = { GetSpellCooldown = function() return nil end },
       GetSpellCooldown = NIL,
       C_Container = { GetItemCooldown = function(id) if id == 6948 then return 0, 0, 1 end end },
+      C_Item = NIL, GetItemCount = function() return 1 end,
     }, function()
       H.eq(ns.Compat.hearthCooldownLeft(), 0)
       H.isTrue(ns.Snapshot.captureIdentity().hearthReady)
@@ -236,6 +237,7 @@ H.describe("0.9.0 hearth leg: Lost Point -> Theramore (same zone)", function()
     with({
       C_Spell = { GetSpellCooldown = function() return nil end },
       GetSpellCooldown = NIL, C_Container = NIL, C_Item = NIL, GetItemCooldown = NIL,
+      GetItemCount = function() return 1 end,
     }, function()
       H.isNil(ns.Compat.hearthCooldownLeft())
       H.isFalse(ns.Snapshot.captureIdentity().hearthReady)
@@ -254,6 +256,7 @@ H.describe("0.9.0 hearth button is secure and waits for combat to end", function
       UIParent = fakeFrame("Frame", "UIParent"),
       InCombatLockdown = function() return inCombat end,
       C_Container = { GetItemCooldown = function() return 100, 3600, 1 end },
+      C_Item = NIL, GetItemCount = function() return 1 end,
     }, function()
       created = {}
       loadInto("UI/HearthButton.lua")
@@ -435,7 +438,11 @@ end
 H.describe("0.9.0 trainer: Train at <city> planner step", function()
   H.it("in the trainer's city with no on-level quest work: Train is the step", function()
     freshDBs()
-    local r = ns.Engine.resolve(guide({}), ironforgeWorld(), ns.Progress.newEmpty())
+    local stroll = {
+      id = "t-if-g", kind = "goto", title = "Stroll", qlevel = 12,
+      where = { mapID = IRONFORGE, map = "Ironforge", x = 40, y = 40, npc = "Nobody" },
+    }
+    local r = ns.Engine.resolve(guide({ stroll }), ironforgeWorld(), ns.Progress.newEmpty())
     H.notNil(r.current, "why=" .. tostring(r.whyPick))
     H.eq(r.current.id, "tl-train-12")
     H.eq(r.current.title, "Train at Ironforge")
@@ -643,5 +650,215 @@ H.describe("0.9.0 minimap button sits on the rim (LibDBIcon geometry)", function
       H.notNil(fn, key)
       H.isTrue(lua:find("function " .. fn .. "(", 1, true) ~= nil, fn .. " not defined")
     end
+  end)
+end)
+
+H.describe("0.9.0 reminders never hide another zone's pick and its travel leg", function()
+  local function farStep()
+    return {
+      id = "t-far", kind = "goto", title = "Lakeshire", qlevel = 12,
+      where = { mapID = REDRIDGE, map = "Redridge Mountains", x = 30, y = 60, npc = "Lakeshire" },
+    }
+  end
+  local function inIronforge(extra)
+    local w = ironforgeWorld(extra)
+    w.knownTaxi = { ["ironforge"] = true, ["lakeshire"] = true }
+    return w
+  end
+
+  H.it("Train does not replace a pick in another zone: pick, leg and line all stay", function()
+    freshDBs()
+    withRedridgeFar(function()
+      local r = ns.Engine.resolve(guide({ farStep() }), inIronforge(), ns.Progress.newEmpty())
+      H.eq(r.current.id, "t-far")
+      H.notNil(r.travel, "the real pick lost its travel leg")
+      H.isTrue(not r.train.isCurrent)
+      H.isTrue((ns.Display.trainLine(r) or ""):find("Train at Ironforge", 1, true) ~= nil)
+    end)
+  end)
+
+  H.it("negative control: the same Train replaces a goto in its own zone", function()
+    freshDBs()
+    local stay = {
+      id = "t-if-g2", kind = "goto", title = "Stroll", qlevel = 12,
+      where = { mapID = IRONFORGE, map = "Ironforge", x = 40, y = 40, npc = "Nobody" },
+    }
+    local r = ns.Engine.resolve(guide({ stay }), inIronforge(), ns.Progress.newEmpty())
+    H.eq(r.current.id, "tl-train-12")
+    H.isTrue(r.train.isCurrent)
+  end)
+
+  H.it("Set-hearth does not replace a pick in another zone", function()
+    freshDBs()
+    local w = westfallWorld({ bindZone = "Goldshire", hearthReady = true, hearthWait = 0 })
+    local r = ns.Engine.resolve(guide({ redridgeStep() }), w, ns.Progress.newEmpty())
+    H.eq(r.current.id, "t-rr")
+    if r.bindHint then
+      H.isTrue(not r.bindHint.isCurrent)
+    end
+  end)
+
+  H.it("a buy in this zone counts as quest work for the reminder rule", function()
+    local buy = { id = "t-buy", kind = "buy", title = "Buy", qlevel = 99,
+      where = { mapID = IRONFORGE, x = 1, y = 1 } }
+    local w = ironforgeWorld()
+    local r = ns.Engine.resolve(guide({ buy }), w, ns.Progress.newEmpty())
+    H.isTrue(not r.train or not r.train.isCurrent, "Train outranked a buy")
+  end)
+end)
+
+-- Hearth button follows the window ---------------------------------------
+
+H.describe("0.9.0 hearth button follows the window", function()
+  local hearthResult = { current = sternStep(), travel = { kind = "hearth", text = "Hearth" } }
+
+  local function env(inCombat)
+    return {
+      CreateFrame = fakeFrame,
+      UIParent = fakeFrame("Frame", "UIParent"),
+      InCombatLockdown = function() return inCombat.v end,
+      C_Item = NIL, GetItemCount = function() return 1 end,
+    }
+  end
+
+  H.it("toggle, close box and hide-in-combat hide and re-show the button; drag re-places it", function()
+    local inCombat = { v = false }
+    with(env(inCombat), function()
+      loadInto("UI/HearthButton.lua")
+      local win = fakeFrame("Frame", "TLWindow")
+      local placed = 0
+      win.GetRight = function() return 500 end
+      win.GetTop = function() return 400 end
+      freshDBs()
+      local savedUI, savedApp = ns.UI, ns.App
+      ns.App = { resolve = function() end }
+      loadInto("UI/Frame.lua")
+      local UI = ns.UI
+      UI.frame = win
+      ns.HearthButton:update(hearthResult)
+      local b = ns.HearthButton.button
+      H.isTrue(b.shown)
+      b.SetPoint = function() placed = placed + 1 end
+      UI:toggle() -- hides the window
+      H.isFalse(b.shown, "button stayed after toggle hid the window")
+      UI:toggle() -- shows it again
+      H.isTrue(b.shown, "button not restored by toggle")
+      UI:syncHearth()
+      H.isTrue(placed > 0, "button never re-placed")
+      ns.Settings.set("hideInCombat", true)
+      inCombat.v = true
+      UI:onCombat(true)
+      H.isTrue(b.shown, "in combat the button change is only queued")
+      inCombat.v = false
+      win:Hide()
+      ns.HearthButton:flush()
+      H.isFalse(b.shown, "flush after combat did not hide the button")
+      ns.UI, ns.App = savedUI, savedApp
+    end)
+  end)
+
+  H.it("negative control: without syncHearth the button would stay (hook is what hides it)", function()
+    local inCombat = { v = false }
+    with(env(inCombat), function()
+      loadInto("UI/HearthButton.lua")
+      local win = fakeFrame("Frame", "TLWindow2")
+      local savedUI = ns.UI
+      ns.UI = { frame = win }
+      ns.HearthButton:update(hearthResult)
+      win:Hide()
+      H.isTrue(ns.HearthButton.button.shown, "bare window hide must not move the button by itself")
+      ns.HearthButton:sync()
+      H.isFalse(ns.HearthButton.button.shown)
+      ns.UI = savedUI
+    end)
+  end)
+end)
+
+-- Hearthstone in the bags ----------------------------------------------------
+
+H.describe("0.9.0 no Hearthstone in the bags is never ready", function()
+  H.it("itemCooldown, hearthCooldownLeft and the snapshot treat a missing stone as not ready", function()
+    with({
+      C_Item = NIL,
+      GetItemCount = function() return 0 end,
+      C_Container = { GetItemCooldown = function() return 0, 0, 1 end },
+    }, function()
+      H.isNil(ns.Compat.itemCooldown(6948))
+      H.isTrue(ns.Compat.hearthCooldownLeft() > 3600)
+      H.isFalse(ns.Snapshot.captureIdentity().hearthReady)
+    end)
+  end)
+
+  H.it("negative control: with the stone in the bags the same read is ready", function()
+    with({
+      C_Item = NIL,
+      GetItemCount = function() return 1 end,
+      C_Container = { GetItemCooldown = function() return 0, 0, 1 end },
+    }, function()
+      H.eq(ns.Compat.hearthCooldownLeft(), 0)
+      H.isTrue(ns.Snapshot.captureIdentity().hearthReady)
+    end)
+  end)
+
+  H.it("Snapshot keeps an unknown hearth read as nil, not false", function()
+    with({
+      C_Item = NIL, GetItemCount = NIL,
+      C_Spell = { GetSpellCooldown = function() return nil end },
+      GetSpellCooldown = NIL, C_Container = NIL, GetItemCooldown = NIL,
+    }, function()
+      H.isNil(ns.Snapshot.captureIdentity().hearthReady)
+    end)
+  end)
+end)
+
+-- Flight marker retries ------------------------------------------------------
+
+H.describe("0.9.0 flight marker retries until the pins exist", function()
+  local function pinsFrame(ready)
+    local pin = { taxiNodeData = { name = "Lakeshire, Redridge", nodeID = 5 } }
+    local fmap = fakeFrame("Frame", "FlightMapFrame")
+    fmap.EnumeratePinsByTemplate = function()
+      local list = ready.v and { pin } or {}
+      local i = 0
+      return function() i = i + 1; return list[i] end
+    end
+    return fmap
+  end
+
+  H.it("onOpened keeps trying (5 times, 0.1 s apart) and marks once the pins appear", function()
+    loadInto("UI/FlightMarker.lua")
+    local ready = { v = false }
+    local delays = {}
+    local queue = {}
+    local savedAfter = ns.Compat.after
+    ns.Compat.after = function(d, fn) delays[#delays + 1] = d; queue[#queue + 1] = fn end
+    local res = { travel = { kind = "taxi", node = "Lakeshire" } }
+    with({ FlightMapFrame = pinsFrame(ready), TaxiFrame = NIL, CreateFrame = fakeFrame, UIParent = fakeFrame("Frame", "UIParent") }, function()
+      ns.lastResult = res
+      ns.FlightMarker:onOpened()
+      queue[1](); queue[2](); queue[3]()
+      H.isNil(ns.FlightMarker.target, "marked before the pins existed")
+      ready.v = true
+      queue[4]()
+      H.notNil(ns.FlightMarker.target, "retry never marked")
+      H.eq(delays[2], 0.1)
+    end)
+    ns.Compat.after = savedAfter
+  end)
+
+  H.it("negative control: gives up after 5 tries when there are never any pins", function()
+    loadInto("UI/FlightMarker.lua")
+    local ready = { v = false }
+    local n, queue = 0, {}
+    local savedAfter = ns.Compat.after
+    ns.Compat.after = function(_, fn) n = n + 1; queue[#queue + 1] = fn end
+    with({ FlightMapFrame = pinsFrame(ready), TaxiFrame = NIL }, function()
+      ns.lastResult = { travel = { kind = "taxi", node = "Lakeshire" } }
+      ns.FlightMarker:onOpened()
+      local i = 1
+      while queue[i] do queue[i](); i = i + 1; if i > 20 then break end end
+      H.eq(n, 5, "scheduled calls: first + 4 retries")
+    end)
+    ns.Compat.after = savedAfter
   end)
 end)
