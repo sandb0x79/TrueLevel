@@ -59,6 +59,11 @@ end
 GetZoneText = function()
   return _G.MockPlayer and _G.MockPlayer.zone or "Elwynn Forest"
 end
+GetItemCount = function(itemId)
+  local p = _G.MockPlayer or {}
+  local bags = p.itemCount or {}
+  return bags[itemId] or 0
+end
 UnitAffectingCombat = function()
   return _G.MockPlayer and _G.MockPlayer.combat or false
 end

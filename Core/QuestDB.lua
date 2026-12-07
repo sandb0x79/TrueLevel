@@ -409,6 +409,211 @@ function QuestDB.enderNpcName(id)
   return nil
 end
 
+-- Vendor-only quest items (npc_vendor, no creature/object loot).
+-- Faction ids from cMaNGOS creature_template.Faction.
+local ALLIANCE_VENDOR_FACTION = {
+  [12] = true, [23] = true, [53] = true, [54] = true, [55] = true, [56] = true,
+  [57] = true, [64] = true, [79] = true, [80] = true, [122] = true, [123] = true,
+  [124] = true, [157] = true, [875] = true, [894] = true, [1217] = true,
+}
+local HORDE_VENDOR_FACTION = {
+  [29] = true, [68] = true, [71] = true, [83] = true, [85] = true, [98] = true,
+  [104] = true, [105] = true, [106] = true, [118] = true, [125] = true,
+  [126] = true, [714] = true, [1215] = true, [1494] = true,
+}
+
+function QuestDB.vendorRow(itemId)
+  return ns._QD and ns._QD.V and ns._QD.V[itemId] or nil
+end
+
+function QuestDB.vendorFactionOk(fac, playerFaction)
+  if not playerFaction or not fac or fac == 0 then
+    return true
+  end
+  if ALLIANCE_VENDOR_FACTION[fac] then
+    return playerFaction == "Alliance"
+  end
+  if HORDE_VENDOR_FACTION[fac] then
+    return playerFaction == "Horde"
+  end
+  return true
+end
+
+function QuestDB.itemCount(world, itemId)
+  if not itemId or not world then
+    return 0
+  end
+  local bag = world.itemCount and world.itemCount[itemId]
+  if type(bag) == "number" then
+    return bag
+  end
+  return 0
+end
+
+function QuestDB.vendorObjective(id, world)
+  local q = QuestDB.row(id)
+  if not q or not nonemptyIds(q[19]) then
+    return nil
+  end
+  local objs = world and world.onQuest and world.onQuest[id] and world.onQuest[id].objectives
+  for i = 1, #q[19] do
+    local itemId = q[19][i]
+    local row = QuestDB.vendorRow(itemId)
+    if row then
+      local name = row[1] or ""
+      local have, need, finished = 0, 1, false
+      if type(objs) == "table" then
+        local pick
+        for j = 1, #objs do
+          local text = objs[j].text or ""
+          if name ~= "" and text:find(name, 1, true) then
+            pick = objs[j]
+            break
+          end
+        end
+        if not pick and #objs == 1 then
+          pick = objs[1]
+        end
+        if pick then
+          have = pick.numFulfilled or 0
+          need = pick.numRequired or 1
+          finished = pick.finished and true or false
+        end
+      end
+      local bags = QuestDB.itemCount(world, itemId)
+      if bags > have then
+        have = bags
+      end
+      return {
+        itemId = itemId,
+        name = name,
+        buyPrice = row[2] or 0,
+        have = have,
+        need = need,
+        remaining = math.max((need or 1) - have, 0),
+        finished = finished or have >= (need or 1),
+      }
+    end
+  end
+  return nil
+end
+
+function QuestDB.vendorBuyNeeded(id, world)
+  local obj = QuestDB.vendorObjective(id, world)
+  if not obj then
+    return false
+  end
+  if ns.Engine and ns.Engine.questReady and ns.Engine.questReady(world, id) then
+    return false
+  end
+  return obj.remaining > 0
+end
+
+function QuestDB.pickVendor(itemId, world, cands)
+  local row = QuestDB.vendorRow(itemId)
+  if not row or type(row[3]) ~= "table" then
+    return nil
+  end
+  local preferHub = {}
+  if cands and ns.Planner and ns.Planner.hubLabel then
+    for i = 1, #cands do
+      local st = cands[i].step or cands[i]
+      if st and st.where then
+        preferHub[ns.Planner.hubLabel(st)] = true
+      end
+    end
+  end
+  local faction = world and world.faction
+  local best, bestScore
+  for i = 1, #row[3] do
+    local rec = row[3][i]
+    local npcId, name, mapID, x, y, fac = rec[1], rec[2], rec[3], rec[4], rec[5], rec[6]
+    if npcId and mapID and x and QuestDB.vendorFactionOk(fac, faction) then
+      local where = {
+        mapID = mapID,
+        map = QuestDB.mapName(mapID),
+        x = x,
+        y = y,
+        npc = name,
+      }
+      local hub = (ns.Planner and ns.Planner.hubLabel({ where = where })) or (where.map or "")
+      local yards = 4000
+      if ns.Planner and ns.Planner.stepYards then
+        yards = ns.Planner.stepYards({ where = where }, world) or 4000
+      end
+      local score = -yards
+      if world and world.mapID and mapID == world.mapID then
+        score = score + 4000
+      end
+      if preferHub[hub] then
+        score = score + 8000
+      end
+      if not best or score > bestScore then
+        best = {
+          npcId = npcId,
+          name = name,
+          hub = hub,
+          where = where,
+          yards = yards,
+          buyPrice = row[2] or 0,
+          itemName = row[1] or "",
+        }
+        bestScore = score
+      end
+    end
+  end
+  return best
+end
+
+function QuestDB.makeBuyStep(id, world, cands)
+  local obj = QuestDB.vendorObjective(id, world)
+  if not obj or obj.remaining <= 0 then
+    return nil
+  end
+  local q = QuestDB.row(id)
+  local vend = QuestDB.pickVendor(obj.itemId, world, cands)
+  if not vend then
+    return nil
+  end
+  local n = obj.remaining
+  local price = ""
+  if vend.buyPrice and vend.buyPrice > 0 and ns.Util and ns.Util.copperString then
+    price = " (" .. ns.Util.copperString(vend.buyPrice) .. " each)"
+  end
+  local hub = vend.hub and vend.hub ~= "" and (" (" .. vend.hub .. ")") or ""
+  local text = "Buy " .. n .. " " .. obj.name .. " from " .. (vend.name or "vendor") .. hub .. price .. "."
+  return {
+    id = "db-" .. id .. "-b",
+    kind = "buy",
+    quest = id,
+    title = q and q[1] or obj.name,
+    text = text,
+    where = vend.where,
+    qlevel = q and q[2] or nil,
+    fromDB = true,
+    itemId = obj.itemId,
+    buyCount = n,
+    buyPrice = vend.buyPrice,
+    vendorNpc = vend.npcId,
+  }
+end
+
+function QuestDB.buySteps(world, cands)
+  local out = {}
+  if not world or not world.onQuest then
+    return out
+  end
+  for id in pairs(world.onQuest) do
+    if QuestDB.vendorBuyNeeded(id, world) then
+      local step = QuestDB.makeBuyStep(id, world, cands)
+      if step and step.where then
+        out[#out + 1] = step
+      end
+    end
+  end
+  return out
+end
+
 -- Max creature level among kill/loot targets. Sparse Lv from DB/MobLevels.lua.
 function QuestDB.npcMaxLevel(npcId)
   if not npcId or not ns._QD or not ns._QD.Lv then

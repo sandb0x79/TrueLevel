@@ -23,7 +23,7 @@
   Required fields on a step:
     id          stable string unique within the guide (never renumber these
                 if you can help it; progress keys off them)
-    kind        accept | complete | turnin | goto | ding | bind | hearth |
+    kind        accept | complete | turnin | buy | goto | ding | bind | hearth |
                 train | taxi | use
     text        one-line instruction, original wording (not copied from
                 other addons)
@@ -102,6 +102,7 @@ local KINDS = {
   accept = true,
   complete = true,
   turnin = true,
+  buy = true,
   goto = true,
   ding = true,
   bind = true,
@@ -147,7 +148,7 @@ function Format.validate(guide)
       if type(step.text) ~= "string" or step.text == "" then
         errors[#errors + 1] = prefix .. ".text is required"
       end
-      if (step.kind == "accept" or step.kind == "complete" or step.kind == "turnin") and not step.quest then
+      if (step.kind == "accept" or step.kind == "complete" or step.kind == "turnin" or step.kind == "buy") and not step.quest then
         errors[#errors + 1] = prefix .. " " .. step.kind .. " needs quest"
       end
       if step.kind == "ding" and type(step.level) ~= "number" then

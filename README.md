@@ -15,6 +15,8 @@ covers it. See `tools/SOURCES.md`.
 
    `World of Warcraft\_forever_\Interface\AddOns\TrueLevel\TrueLevel.toc`
 
+   Release zips nest files under `TrueLevel/` (`TrueLevel/TrueLevel.toc`). Extract into `AddOns`, not into an extra wrapper folder. The zip does not include `tests/` or `tools/`.
+
 2. The folder name and the `.toc` filename must both be `TrueLevel`.
 3. Restart the client (new addons are not picked up by `/reload`).
 4. At the character select screen, enable **TrueLevel**. You do not need Questie or TomTom.
@@ -29,7 +31,7 @@ CurseForge flavor: **Forever**. Game version: **1.60.1**. TOC interface: **16001
 - A minimap button (drag around the rim; left-click toggles the window, right-click opens options)
 - A real **Interface → AddOns → TrueLevel** options panel (scale, font size, backdrop opacity, arrow size, lock, minimap button, map pins, area highlights and opacity, arrow objective text, auto-accept / auto-turn-in, efficiency mode, **Max quest level above you** (default +2), reset position)
 - Level-fit scoring on every candidate (in-log, turn-in, pickup). Red quests (+4 or more) stay in the log as **Later (level X)** and are never current; orange (+3) kills are heavily penalized. When the zone is out of on-level work, the planner names the next hub (e.g. Stranglethorn / Rebel Camp)
-- Far deliveries (turn-in, talk-to, complete-on-accept item quests like The Orc Report) are **held** while this leg still has objectives. `/tl why` says e.g. `Held: deliver when you return to Theramore with 2 other turn-ins`. Item/object-started quests show as optional loot hints.
+- Far deliveries (turn-in, talk-to, complete-on-accept item quests like The Orc Report) are **held** while this leg still has objectives. `/tl why` says e.g. `Held: deliver when you return to Theramore with 2 other turn-ins`. Item/object-started quests show as optional loot hints. Vendor-only reagents (Soothing Spices) become a **Buy N X from Vendor (hub)** stop, routed like any other town stop, then the turn-in goes back to the quest NPC. Live `GetItemCount` skips the buy when the bags already have enough.
 - Per-character progress in SavedVariables
 - `/tl resync` plus automatic resync on login if the displayed step no longer matches the log
 - Auto guide pick by **faction + level**; `/tl guide <id>` locks, `/tl guide auto` unlocks. Brackets with no curated file (Alliance 10–30, Horde, Thousand Needles, …) use the quest DB automatically
@@ -271,7 +273,7 @@ Minimal step:
 ```lua
 {
   id = "n-783-a",
-  kind = "accept",          -- accept | complete | turnin | goto | ding | bind | hearth | train | taxi | use
+  kind = "accept",          -- accept | complete | turnin | buy | goto | ding | bind | hearth | train | taxi | use
   quest = 783,
   title = "A Threat Within",
   text = "Talk to Deputy Willem in front of Northshire Abbey.",
@@ -290,7 +292,7 @@ The step engine, planner, quest DB, and display helpers run offline against a mo
 lua tests/run.lua
 ```
 
-No busted install is required. The runner covers accept/complete/turn-in, abandon, out-of-order quests, skips, previous, reload-style persistence, login resync, Human 1–10 placement, mid-route join at 34, leftover optional deferral (Theramore vs Bartolo), the v0.4.0 Theramore + Stromgarde Badges screenshot (Dustwallow action + pickups, Arathi flagged away), the v0.6.1 Deserters turn-in vs pickup and arrow heading/yards cases, the v0.6.2 Theramore hub-first vs Lost Point route, the v0.6.3 eight-compass plus Morgan Stern screenshot arrow cases, the v0.6.4 inn ordering case (required Morgan Stern at 5 yd before optional Guard Byron at 27 yd), live NPC promote, hysteresis, v0.7.1 area clustering / nearest-edge arrow / pin cleanup on step change, the v0.7.2 Dreadmurk Shore case (player 34, Mudrock 38 → Later (36)), the v0.7.3 Swamplight Manor case (Soothing Spices 0/3 before The Orc Report to Aden), a scripted Theramore + Lost Point walk that must not skip a nearby giver, clustering, hold-turn-in, skip grey/elite, grey-quest skip, class gates, multi-zone bracket selection, display helpers, DB integrity (dangling refs, coord ranges, chains), Thousand Needles, low-level Horde Durotar, Alliance 10–30 Westfall, recorder event/dedup/cap/export, ingest clustering, provenance precedence, unavailable/breadcrumb pickup handling, auto-accept/turn-in decisions, and chain XP scoring (low-XP opener vs standalone; leave-zone and over-level discounts).
+No busted install is required. The runner covers accept/complete/turn-in, abandon, out-of-order quests, skips, previous, reload-style persistence, login resync, Human 1–10 placement, mid-route join at 34, leftover optional deferral (Theramore vs Bartolo), the v0.4.0 Theramore + Stromgarde Badges screenshot (Dustwallow action + pickups, Arathi flagged away), the v0.6.1 Deserters turn-in vs pickup and arrow heading/yards cases, the v0.6.2 Theramore hub-first vs Lost Point route, the v0.6.3 eight-compass plus Morgan Stern screenshot arrow cases, the v0.6.4 inn ordering case (required Morgan Stern at 5 yd before optional Guard Byron at 27 yd), live NPC promote, hysteresis, v0.7.1 area clustering / nearest-edge arrow / pin cleanup on step change, the v0.7.2 Dreadmurk Shore case (player 34, Mudrock 38 → Later (36)), the v0.7.3 / v0.7.4 Swamplight Manor case (0/3 empty bags → Theramore buy spices + Aden, not Jarl; bags already full skip the buy), the zip layout (`TrueLevel/TrueLevel.toc`, no `tests/` or `tools/`), a scripted Theramore + Lost Point walk that must not skip a nearby giver, clustering, hold-turn-in, skip grey/elite, grey-quest skip, class gates, multi-zone bracket selection, display helpers, DB integrity (dangling refs, coord ranges, chains), Thousand Needles, low-level Horde Durotar, Alliance 10–30 Westfall, recorder event/dedup/cap/export, ingest clustering, provenance precedence, unavailable/breadcrumb pickup handling, auto-accept/turn-in decisions, and chain XP scoring (low-XP opener vs standalone; leave-zone and over-level discounts).
 
 ## Verified vs assumed
 

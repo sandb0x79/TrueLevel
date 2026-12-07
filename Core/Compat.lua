@@ -580,6 +580,18 @@ function Compat.clearWaypoint()
   end
 end
 
+-- Bag count for vendor-bought quest reagents (GetItemCount, not including bank).
+function Compat.itemCount(itemId)
+  if not itemId then
+    return 0
+  end
+  if type(GetItemCount) == "function" then
+    local n = GetItemCount(itemId, false)
+    return tonumber(n) or 0
+  end
+  return 0
+end
+
 -- Forever is vanilla-era content on a modern client (interface 16001).
 -- Prefer the Dragonflight+ Settings API; fall back to Interface Options.
 function Compat.registerOptionsCategory(panel, title)

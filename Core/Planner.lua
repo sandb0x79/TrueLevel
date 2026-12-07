@@ -42,6 +42,7 @@ ns.Planner = Planner
 
 local KIND_SCORE = {
   turnin = 900,
+  buy = 760,
   complete = 700,
   use = 650,
   accept = 520,
@@ -57,7 +58,7 @@ local function stepMap(step)
 end
 
 local function questWorkKind(kind)
-  return kind == "accept" or kind == "complete" or kind == "turnin" or kind == "use"
+  return kind == "accept" or kind == "complete" or kind == "turnin" or kind == "use" or kind == "buy"
 end
 
 function Planner.backbone(guide)
@@ -123,8 +124,21 @@ function Planner.isActionable(step, world, why)
     end
     return true
   end
+  if kind == "buy" then
+    if ns.Engine.questDone(world, q) or not ns.Engine.questOn(world, q) then
+      return false
+    end
+    return ns.QuestDB and ns.QuestDB.vendorBuyNeeded and ns.QuestDB.vendorBuyNeeded(q, world) and true or false
+  end
   if kind == "complete" or kind == "use" then
-    return ns.Engine.questOn(world, q) and not ns.Engine.questDone(world, q)
+    if not (ns.Engine.questOn(world, q) and not ns.Engine.questDone(world, q)) then
+      return false
+    end
+    if kind == "complete" and ns.QuestDB and ns.QuestDB.vendorBuyNeeded and ns.QuestDB.vendorBuyNeeded(q, world) then
+      -- Buy the reagent first; the giver turn-in waits until bags are full.
+      return false
+    end
+    return true
   end
   if kind == "turnin" then
     if ns.Engine.questDone(world, q) then
@@ -635,7 +649,7 @@ function Planner.legHasWork(cands, world, from)
             return true
           end
         end
-      elseif step.kind == "accept" then
+      elseif step.kind == "accept" or step.kind == "buy" then
         if Planner.stepYards(step, world, from) <= Planner.CLUSTER_YARDS then
           return true
         end
@@ -756,6 +770,9 @@ function Planner.npcIdsForStep(step)
   end
   if kind == "accept" then
     return q[9]
+  end
+  if kind == "buy" and step.vendorNpc then
+    return { step.vendorNpc }
   end
   return nil
 end
@@ -1092,7 +1109,7 @@ function Planner.score(step, world, focusMapID, index, ctx)
     kindW = kindW * 0.45
   end
   s = s + kindW
-  if (kind == "complete" or kind == "turnin" or kind == "use") and ns.Engine.questOn(world, step.quest) then
+  if (kind == "complete" or kind == "turnin" or kind == "use" or kind == "buy") and ns.Engine.questOn(world, step.quest) then
     s = s + 250
   end
   if kind == "accept" then
@@ -1488,6 +1505,22 @@ function Planner.mergeDB(cands, world, guide, progress)
   end
 end
 
+function Planner.injectBuys(cands, world)
+  if not cands or not ns.QuestDB or not ns.QuestDB.buySteps then
+    return
+  end
+  local extra = ns.QuestDB.buySteps(world, cands)
+  local index = 300000
+  for i = 1, #extra do
+    local step = extra[i]
+    if not hasQuestKind(cands, step.quest, "buy")
+      and Planner.isActionable(step, world, "need-buy") then
+      index = index + 1
+      cands[#cands + 1] = { step = step, index = index, why = "need-buy" }
+    end
+  end
+end
+
 local ALLIANCE_HUBS = {
   { mapID = 1434, map = "Stranglethorn Vale", hub = "Rebel Camp", x = 38.0, y = 3.4, lo = 30, hi = 37 },
   { mapID = 1443, map = "Desolace", hub = "Nijel's Point", x = 66.4, y = 11.8, lo = 30, hi = 39 },
@@ -1634,6 +1667,7 @@ function Planner.plan(guide, world, progress, reasons)
   progress = progress or ns.Progress.newEmpty()
   local cands = Planner.candidates(guide, world, progress, reasons)
   Planner.mergeDB(cands, world, guide, progress)
+  Planner.injectBuys(cands, world)
   local backbone = Planner.backbone(guide)
   if #backbone == 0 or (guide and guide.synthetic) then
     if ns.QuestDB and ns.QuestDB.ready() then

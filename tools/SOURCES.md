@@ -22,6 +22,12 @@ lua5.1 tools/build_questdb.lua \
 
 # Questie-free build (reports coverage lost):
 lua5.1 tools/build_questdb.lua --no-questie --server tools/cache/server.lua --out /tmp/db-no-questie
+
+# Vendor-only quest reagents (npc_vendor, no creature/object loot)
+python3 tools/extract_vendors.py \
+    --sql /tmp/serverdb/ClassicDB_1_12_1_z2815.sql.gz \
+    --maps tools/vendor/conversion.json \
+    --out DB/Vendors.lua
 ```
 
 `tools/fetch_*.sh` is **not** required at addon load time. It only
@@ -44,9 +50,15 @@ from cMaNGOS (primary), Questie gap-fill, and recorded data.
 cMaNGOS `COPYRIGHT.md` notes that *World of Warcraft* is a Blizzard
 trademark and that the SQL is a fair-use demonstration of the
 emulator. TrueLevel consumes the **world database facts** (quest ids,
-starter/ender relations, spawn positions, loot sources, race/class
-masks, levels, chains) and converts coordinates itself. We do not
-ship the SQL dump.
+starter/ender relations, spawn positions, loot sources, vendor lists,
+race/class masks, levels, chains) and converts coordinates itself. We do
+not ship the SQL dump.
+
+`tools/extract_vendors.py` keeps only quest `objItems` that appear in
+`npc_vendor` / `npc_vendor_template` **and** have no creature or
+gameobject loot row. Those compact rows live in `DB/Vendors.lua`
+(`ns._QD.V`). Items that also drop from mobs stay on the kill/loot
+route.
 
 ### Why not VMaNGOS as the primary dump
 
@@ -132,5 +144,9 @@ reward, big XP, elite follow-up, breadcrumb.
 `ns._QD.Lv[npcId] = maxLevel` — sparse creature max levels for kill/loot
 objectives (`DB/MobLevels.lua`, from Questie Forever npcData when present).
 Used at runtime for kill-time / XP/min, not for the Later (level X) cutoff.
+
+`V[itemId] = { name, buyCopper, { {npcId, name, mapID, x, y, faction}, ... } }`
+— vendor-only quest reagents (`DB/Vendors.lua`, from cMaNGOS `npc_vendor`).
+Used at runtime for **Buy N X from Vendor** steps.
 
 Empty lists are the token `n`.

@@ -187,12 +187,36 @@ function Util.arrowAim(mapA, ax, ay, mapB, bx, by, facing)
   }
 end
 
+function Util.copperString(copper)
+  copper = tonumber(copper) or 0
+  if copper < 0 then
+    copper = 0
+  end
+  local g = math.floor(copper / 10000)
+  local s = math.floor((copper % 10000) / 100)
+  local c = copper % 100
+  if g > 0 then
+    if s > 0 or c > 0 then
+      return string.format("%dg %ds %dc", g, s, c)
+    end
+    return string.format("%dg", g)
+  end
+  if s > 0 then
+    if c > 0 then
+      return string.format("%ds %dc", s, c)
+    end
+    return string.format("%ds", s)
+  end
+  return string.format("%dc", c)
+end
+
 function Util.kindVerb(kind)
   local L = ns.L or {}
   local map = {
     accept = L["ACCEPT"] or "Accept",
     complete = L["COMPLETE"] or "Do",
     turnin = L["TURNIN"] or "Turn in",
+    buy = L["BUY"] or "Buy",
     goto = L["GOTO"] or "Go to",
     ding = L["DING"] or "Level",
     bind = L["BIND"] or "Bind",

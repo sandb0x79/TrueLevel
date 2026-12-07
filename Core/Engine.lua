@@ -328,6 +328,16 @@ function Engine.stepSatisfied(step, world, progress, guide)
     return false, "need-accept"
   end
 
+  if kind == "buy" then
+    if Engine.questDone(world, q) or Engine.questReady(world, q) then
+      return true, "bought"
+    end
+    if ns.QuestDB and ns.QuestDB.vendorBuyNeeded and not ns.QuestDB.vendorBuyNeeded(q, world) then
+      return true, "in-bags"
+    end
+    return false, "need-buy"
+  end
+
   if kind == "complete" then
     if Engine.questDone(world, q) or Engine.questReady(world, q) then
       return true, "objectives-done"

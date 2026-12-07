@@ -43,7 +43,7 @@ local function pinTexture(kind)
   if kind == "turnin" then
     return PIN_TURNIN
   end
-  if kind == "accept" or kind == "complete" then
+  if kind == "accept" or kind == "complete" or kind == "buy" then
     return PIN_ACCEPT
   end
   return PIN_OTHER

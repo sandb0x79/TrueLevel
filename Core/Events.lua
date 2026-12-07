@@ -202,6 +202,12 @@ handlers.UNIT_SPELLCAST_SUCCEEDED = function(unit, _, spellID)
   end
 end
 
+handlers.BAG_UPDATE = function()
+  return queueResolve("bags")
+end
+handlers.BAG_UPDATE_DELAYED = function()
+  return queueResolve("bags")
+end
 handlers.PLAYER_REGEN_DISABLED = function()
   if ns.UI then
     ns.UI:onCombat(true)

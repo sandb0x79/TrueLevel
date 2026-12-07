@@ -31,6 +31,7 @@ function Snapshot.empty()
     mouseoverNpcName = nil,
     dialogQuestID = nil,
     availableQuests = nil,
+    itemCount = {},
   }
 end
 
@@ -157,6 +158,24 @@ function Snapshot.capture(guide)
     end
   end
 
+  world.itemCount = {}
+  if ns.QuestDB and ns.QuestDB.vendorRow and C.itemCount and world.onQuest then
+    local seen = {}
+    for qid in pairs(world.onQuest) do
+      local q = ns.QuestDB.row(qid)
+      local oi = q and q[19]
+      if type(oi) == "table" then
+        for i = 1, #oi do
+          local itemId = oi[i]
+          if itemId and not seen[itemId] and ns.QuestDB.vendorRow(itemId) then
+            seen[itemId] = true
+            world.itemCount[itemId] = C.itemCount(itemId)
+          end
+        end
+      end
+    end
+  end
+
   return world
 end
 
@@ -167,5 +186,6 @@ function Snapshot.fromTest(fields)
   end
   world.completed = world.completed or {}
   world.onQuest = world.onQuest or {}
+  world.itemCount = world.itemCount or {}
   return world
 end

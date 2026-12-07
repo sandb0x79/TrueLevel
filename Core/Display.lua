@@ -18,6 +18,9 @@ function Display.kindIcon(kind)
   if kind == "turnin" then
     return "Interface\\GossipFrame\\ActiveQuestIcon"
   end
+  if kind == "buy" then
+    return "Interface\\GossipFrame\\VendorGossipIcon"
+  end
   if kind == "accept" or kind == "complete" then
     return "Interface\\GossipFrame\\AvailableQuestIcon"
   end
@@ -110,6 +113,23 @@ function Display.arrowObjective(step, world)
         return Display.truncateEllipsis(pick.text, 40)
       end
     end
+  end
+  if kind == "buy" then
+    local n = step.buyCount or 0
+    local name = step.where and step.where.npc
+    local item = ""
+    if ns.QuestDB and step.itemId and ns.QuestDB.vendorRow then
+      local row = ns.QuestDB.vendorRow(step.itemId)
+      item = row and row[1] or ""
+    end
+    if item == "" and step.title then
+      item = step.title
+    end
+    local cap = "Buy " .. tostring(n) .. " " .. item
+    if name and name ~= "" then
+      cap = cap .. " (" .. name .. ")"
+    end
+    return Display.truncateEllipsis(cap, 40)
   end
   local npc = step.where and step.where.npc
   if npc and npc ~= "" then
