@@ -21,16 +21,41 @@ end)
 
 H.describe("addon zip layout", function()
   H.it("nests files under TrueLevel/ and omits tests/ and tools/", function()
-    local zip = os.tmpname() .. "-TrueLevel.zip"
-    local cmd = "bash " .. root .. "/tools/package.sh " .. zip .. " >/tmp/tl-package.out 2>&1"
+    -- On Windows os.tmpname() returns a drive-root name like "\s1a2.";
+    -- put it under %TEMP% instead, with forward slashes so bash keeps them.
+    local base = os.tmpname()
+    local tempDir = os.getenv("TEMP") or os.getenv("TMP")
+    if base:sub(1, 1) == "\\" and tempDir then
+      base = tempDir .. base
+    end
+    base = base:gsub("\\", "/")
+    local zip = base .. "-TrueLevel.zip"
+    local log = base .. "-package.out"
+    local cmd = "bash \"" .. root .. "/tools/package.sh\" \"" .. zip .. "\" >\"" .. log .. "\" 2>&1"
     local rc = os.execute(cmd)
-    H.isTrue(rc == 0 or rc == true, "package.sh failed rc=" .. tostring(rc)
-      .. " " .. tostring((io.open("/tmp/tl-package.out") and io.open("/tmp/tl-package.out"):read("*a"))))
-    local p = io.popen("unzip -Z1 " .. zip .. " 2>/dev/null")
-    H.notNil(p)
-    local listing = p:read("*a") or ""
-    p:close()
+    local function readLog()
+      local f = io.open(log, "r")
+      if not f then return "" end
+      local s = f:read("*a")
+      f:close()
+      return s
+    end
+    H.isTrue(rc == 0 or rc == true, "package.sh failed rc=" .. tostring(rc) .. " " .. readLog())
+    -- List entries with unzip, or Python's zipfile where unzip is missing.
+    -- Each command is quoted so it runs the same under sh and cmd.exe.
+    local pyList = " -c \"import sys,zipfile;[print(n) for n in zipfile.ZipFile(sys.argv[1]).namelist()]\" \""
+      .. zip .. "\" 2>\"" .. log .. "\""
+    local listing = ""
+    for _, c in ipairs({ "unzip -Z1 \"" .. zip .. "\" 2>\"" .. log .. "\"", "python3" .. pyList, "python" .. pyList }) do
+      local p = io.popen(c)
+      if p then
+        listing = (p:read("*a") or ""):gsub("\r", "")
+        p:close()
+      end
+      if listing:find("TrueLevel/", 1, true) then break end
+    end
     os.remove(zip)
+    os.remove(log)
     H.isTrue(listing:find("TrueLevel/TrueLevel.toc", 1, true) ~= nil,
       "missing TrueLevel/TrueLevel.toc in\n" .. listing)
     H.isTrue(listing:find("TrueLevel/Core/Planner.lua", 1, true) ~= nil)

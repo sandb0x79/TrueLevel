@@ -27,5 +27,30 @@ copy_addon() {
 copy_addon
 mkdir -p "$(dirname "$OUT")"
 rm -f "$OUT"
-( cd "$STAGE" && zip -r -q "$OUT" TrueLevel )
+if command -v zip >/dev/null 2>&1; then
+  ( cd "$STAGE" && zip -r -q "$OUT" TrueLevel )
+else
+  # No zip binary (e.g. Git Bash on Windows): use Python's zipfile instead.
+  PY=""
+  for c in python3 python; do
+    if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import zipfile' >/dev/null 2>&1; then
+      PY="$c"; break
+    fi
+  done
+  if [ -z "$PY" ]; then
+    echo "package.sh: need zip or python to build $OUT" >&2
+    exit 127
+  fi
+  ( cd "$STAGE" && "$PY" - "$OUT" <<'PYEOF'
+import os, sys, zipfile
+out = sys.argv[1]
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    for base, dirs, files in os.walk("TrueLevel"):
+        dirs.sort()
+        for name in sorted(files):
+            path = os.path.join(base, name)
+            z.write(path, path.replace(os.sep, "/"))
+PYEOF
+  )
+fi
 echo "wrote $OUT"
