@@ -15,6 +15,30 @@ local function has(tbl, key)
   return type(tbl) == "table" and tbl[key] ~= nil
 end
 
+--[[
+  Forever runs Mainline's 12.x API (Midnight), not the classic-era one,
+  yet many classic globals still answer in game. Every wrapper below
+  tries the Mainline C_ path first and falls back to the classic global.
+  Only this file may call those globals; tests/package_spec.lua scans
+  every TOC file and fails on a direct call anywhere else.
+]]
+
+-- Midnight secret values: a protected unit name, GUID or cooldown is an
+-- opaque value that errors on string ops and comparisons.
+function Compat.isSecret(v)
+  return type(issecretvalue) == "function" and issecretvalue(v) and true or false
+end
+
+-- v when it is a plain, readable string; nil for a secret value or any
+-- other type. Use it on every unit name, GUID or zone text before
+-- matching, lowering or concatenating it.
+function Compat.safeString(v)
+  if Compat.isSecret(v) or type(v) ~= "string" then
+    return nil
+  end
+  return v
+end
+
 function Compat.hasQuestLog()
   return type(C_QuestLog) == "table"
 end
@@ -143,11 +167,23 @@ function Compat.unitName(unit)
   if not unit or not UnitName then
     return nil
   end
-  local name = UnitName(unit)
-  if type(name) == "string" and name ~= "" then
+  local name = Compat.safeString(UnitName(unit))
+  if name and name ~= "" then
     return name
   end
   return nil
+end
+
+-- True when this client can report unit GUIDs at all.
+function Compat.hasUnitGUID()
+  return UnitGUID ~= nil
+end
+
+function Compat.unitGUID(unit)
+  if not unit or not UnitGUID then
+    return nil
+  end
+  return Compat.safeString(UnitGUID(unit))
 end
 
 function Compat.unitNpcId(unit)
@@ -356,6 +392,25 @@ function Compat.getQuestReward(index)
   return false
 end
 
+-- Vendor sell price (copper) of an item link or ID; nil when unknown.
+-- GetItemInfo's 11th return is sellPrice on both C_Item and the global.
+function Compat.itemSellPrice(item)
+  if not item then
+    return nil
+  end
+  local price
+  if C_Item and C_Item.GetItemInfo then
+    price = select(11, C_Item.GetItemInfo(item))
+  end
+  if price == nil and GetItemInfo then
+    price = select(11, GetItemInfo(item))
+  end
+  if Compat.isSecret(price) then
+    return nil
+  end
+  return tonumber(price)
+end
+
 function Compat.questChoiceValues()
   local n = Compat.numQuestChoices()
   local out = {}
@@ -365,9 +420,8 @@ function Compat.questChoiceValues()
     if GetQuestItemLink then
       link = GetQuestItemLink("choice", i)
     end
-    if link and GetItemInfo then
-      local _, _, _, _, _, _, _, _, _, _, price = GetItemInfo(link)
-      sell = tonumber(price) or 0
+    if link then
+      sell = Compat.itemSellPrice(link) or 0
     end
     out[#out + 1] = { index = i, sell = sell }
   end
@@ -529,26 +583,116 @@ function Compat.unitPositionRaw()
   return UnitPosition("player")
 end
 
--- Hearthstone (spell 8690) ready? Unknown APIs return nil, not false.
-function Compat.hearthReady()
-  if GetSpellCooldown then
-    local start, duration = GetSpellCooldown(8690)
-    if start ~= nil and duration ~= nil then
-      if duration == 0 or start == 0 then
-        return true
-      end
-      local now = GetTime and GetTime() or 0
-      return (start + duration) <= now
+-- start, duration of a spell cooldown. Mainline C_Spell returns a table
+-- (startTime, duration); the classic global returns two numbers.
+function Compat.spellCooldown(spellID)
+  if C_Spell and C_Spell.GetSpellCooldown then
+    local info = C_Spell.GetSpellCooldown(spellID)
+    if type(info) == "table" then
+      return info.startTime, info.duration
     end
+  end
+  if GetSpellCooldown then
+    return GetSpellCooldown(spellID)
   end
   return nil
 end
 
+-- Hearthstone (spell 8690) ready? Unknown APIs, or a cooldown hidden as a
+-- secret value, return nil, not false.
+function Compat.hearthReady()
+  local start, duration = Compat.spellCooldown(8690)
+  if Compat.isSecret(start) or Compat.isSecret(duration) then
+    return nil
+  end
+  start, duration = tonumber(start), tonumber(duration)
+  if start == nil or duration == nil then
+    return nil
+  end
+  if duration == 0 or start == 0 then
+    return true
+  end
+  local now = GetTime and GetTime() or 0
+  return (start + duration) <= now
+end
+
 function Compat.bindZone()
   if GetBindLocation then
-    return GetBindLocation()
+    return Compat.safeString(GetBindLocation())
   end
   return nil
+end
+
+-- Flight nodes on the open taxi map as { name = string|nil, known = bool },
+-- or nil when this client exposes no node API. Mainline: C_TaxiMap with
+-- Enum.FlightPathState (Current 0, Reachable 1, Unreachable 2). Classic:
+-- NumTaxiNodes / TaxiNodeName / TaxiNodeGetType ("CURRENT", "REACHABLE").
+-- Without a known/unknown split nothing is returned rather than guessing.
+function Compat.taxiNodes()
+  if C_TaxiMap and C_TaxiMap.GetAllTaxiNodes then
+    local mapID = (GetTaxiMapID and GetTaxiMapID()) or Compat.bestMapForPlayer()
+    local list = mapID and C_TaxiMap.GetAllTaxiNodes(mapID)
+    if type(list) == "table" and #list > 0 then
+      local S = type(Enum) == "table" and Enum.FlightPathState or nil
+      local current = S and S.Current or 0
+      local reachable = S and S.Reachable or 1
+      local out = {}
+      for i = 1, #list do
+        local node = list[i]
+        if type(node) == "table" then
+          local state = node.state
+          out[#out + 1] = {
+            name = Compat.safeString(node.name),
+            known = state == current or state == reachable,
+          }
+        end
+      end
+      return out
+    end
+  end
+  if NumTaxiNodes and TaxiNodeName and TaxiNodeGetType then
+    local out = {}
+    for i = 1, (NumTaxiNodes() or 0) do
+      local kind = TaxiNodeGetType(i)
+      out[#out + 1] = {
+        name = Compat.safeString(TaxiNodeName(i)),
+        known = kind == "REACHABLE" or kind == "CURRENT",
+      }
+    end
+    return out
+  end
+  return nil
+end
+
+-- /tl apicheck: which Mainline C_ functions and classic globals answer on
+-- this client. One line each, "yes" or "no".
+Compat.API_CHECK = {
+  { "C_Spell.GetSpellCooldown", function() return C_Spell and C_Spell.GetSpellCooldown end },
+  { "C_Spell.GetSpellInfo", function() return C_Spell and C_Spell.GetSpellInfo end },
+  { "C_Item.GetItemInfo", function() return C_Item and C_Item.GetItemInfo end },
+  { "C_TaxiMap.GetAllTaxiNodes", function() return C_TaxiMap and C_TaxiMap.GetAllTaxiNodes end },
+  { "Enum.FlightPathState", function() return type(Enum) == "table" and Enum.FlightPathState end },
+  { "GetTaxiMapID", function() return GetTaxiMapID end },
+  { "GetSpellCooldown", function() return GetSpellCooldown end },
+  { "GetSpellInfo", function() return GetSpellInfo end },
+  { "GetItemInfo", function() return GetItemInfo end },
+  { "NumTaxiNodes", function() return NumTaxiNodes end },
+  { "TaxiNodeName", function() return TaxiNodeName end },
+  { "TaxiNodeGetType", function() return TaxiNodeGetType end },
+  { "UnitName", function() return UnitName end },
+  { "UnitGUID", function() return UnitGUID end },
+  { "GetBindLocation", function() return GetBindLocation end },
+  { "issecretvalue", function() return issecretvalue end },
+}
+
+function Compat.apiReport()
+  local lines = { "TrueLevel API check (yes = exists on this client):" }
+  for i = 1, #Compat.API_CHECK do
+    local row = Compat.API_CHECK[i]
+    local ok, v = pcall(row[2])
+    lines[#lines + 1] = "  " .. row[1] .. ": " .. ((ok and v ~= nil and v ~= false) and "yes" or "no")
+  end
+  return lines
 end
 
 function Compat.inCombat()

@@ -157,6 +157,9 @@ function Recorder.playerPos()
 end
 
 local function parseCreatureId(guid)
+  if ns.Compat and ns.Compat.safeString then
+    guid = ns.Compat.safeString(guid)
+  end
   if type(guid) ~= "string" then
     return nil
   end
@@ -175,10 +178,11 @@ local function parseCreatureId(guid)
 end
 
 function Recorder.unitNpcId(unit)
-  if not unit or not UnitGUID then
+  local C = ns.Compat
+  if not unit or not C or not C.unitGUID then
     return nil
   end
-  local guid = UnitGUID(unit)
+  local guid = C.unitGUID(unit)
   local id, kind = parseCreatureId(guid)
   if kind == "object" then
     return nil, id

@@ -25,6 +25,7 @@ local function printHelp()
   ns.print("  /tl reset        clear skip/done overrides for this character")
   ns.print("  /tl debug        toggle debug prints")
   ns.print("  /tl arrowdebug   print arrow facing/bearing/world positions")
+  ns.print("  /tl apicheck     which Mainline and classic APIs exist on this client")
   ns.print("  /tl why          print the top 5 planner candidates (distance, score, flags)")
   ns.print("  /tl avail        nearby pickups offered vs excluded, with reasons")
   ns.print("  /tl recorder     recorder status (on/off to toggle)")
@@ -175,6 +176,11 @@ SlashCmdList["TRUELEVEL"] = function(msg)
     end
     local report = ns.Planner.availReport(world, result)
     local lines = ns.Planner.formatAvail(report)
+    for i = 1, #lines do
+      ns.print(lines[i])
+    end
+  elseif cmd == "apicheck" then
+    local lines = ns.Compat.apiReport()
     for i = 1, #lines do
       ns.print(lines[i])
     end

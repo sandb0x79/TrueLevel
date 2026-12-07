@@ -67,6 +67,7 @@ CurseForge flavor: **Forever**. Game version: **1.60.1**. TOC interface: **16001
 | `/tl reset` | Clear skip/done overrides for this character on the current guide |
 | `/tl debug` | Extra chat about resync |
 | `/tl arrowdebug` | Print player/target map and world positions, facing, bearing, and rotation |
+| `/tl apicheck` | Print which Mainline C_ functions, classic globals and `issecretvalue` exist on this client |
 | `/tl why` | Print the pick reason (including **Held: deliver when you return to …**), then the top planner candidates with distance, score, flags, chain remainder, and **Later (level X)** for over-level in-log quests |
 | `/tl recorder` | Recorder status. `/tl recorder on` / `off` to toggle (on by default) |
 | `/tl export` | Copyable recorder string. Nothing is sent anywhere. |

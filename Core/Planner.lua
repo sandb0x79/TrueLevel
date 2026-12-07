@@ -757,11 +757,22 @@ function Planner.deliveryOnTheWay(step, world, cands)
   if not Planner.isDelivery(step, world) then
     return false
   end
+  -- Only a delivery on the player's own map can be on the way; a
+  -- cross-map one would otherwise borrow ON_THE_WAY_WEIGHT from far off.
+  local here = world and world.mapID
+  if not here or (stepMap(step) or here) ~= here then
+    return false
+  end
+  -- stepYards answers 4000 when it has no distance; that is unknown, not
+  -- far, so neither side may compare with it.
   local work, workYards = Planner.nearestLegWork(cands, world)
-  if not work or not workYards then
+  if not work or not workYards or workYards >= 4000 then
     return false
   end
   local yards = Planner.stepYards(step, world)
+  if yards >= 4000 then
+    return false
+  end
   if yards <= workYards then
     return true
   end

@@ -56,9 +56,9 @@ function Events.unitChanged(unit)
   -- nothing. Only a client without UnitGUID (a stub that cannot report
   -- NPC IDs at all) falls back to the unit name, so the name-matched
   -- pickups still react there; players are excluded even then.
-  if id == nil and not UnitGUID then
+  if id == nil and C and C.hasUnitGUID and not C.hasUnitGUID() then
     local isPlayer = UnitIsPlayer and UnitIsPlayer(unit)
-    local name = not isPlayer and C and C.unitName and C.unitName(unit) or nil
+    local name = not isPlayer and C.unitName and C.safeString(C.unitName(unit)) or nil
     key = name and ("name:" .. name) or false
   end
   local before = lastUnitNpc[unit]

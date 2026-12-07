@@ -38,6 +38,10 @@ end
 -- "Theramore, Dustwallow Marsh" -> "theramore". Case and the zone suffix
 -- vary by client; the town part is what identifies the node.
 function Travel.key(name)
+  local C = ns.Compat
+  if C and C.safeString then
+    name = C.safeString(name)
+  end
   if type(name) ~= "string" then
     return nil
   end
@@ -114,17 +118,17 @@ end
 function Travel.learnBindHere()
   local db = charDB()
   local C = ns.Compat
-  if not db or not C or not C.bindZone or not GetSubZoneText then
+  if not db or not C or not C.bindZone or not C.safeString or not GetSubZoneText then
     return nil
   end
-  local name = C.bindZone()
+  local name = C.safeString(C.bindZone())
   if not name or name == "" then
     return nil
   end
   if type(db.bind) == "table" and db.bind.name == name then
     return nil
   end
-  if GetSubZoneText() ~= name then
+  if C.safeString(GetSubZoneText()) ~= name then
     return nil
   end
   return Travel.onBound()
@@ -132,21 +136,22 @@ end
 
 -- Flights ------------------------------------------------------------
 
--- TAXIMAP_OPENED: record every node this character can fly to. Without
--- TaxiNodeGetType the known/unknown split is invisible, so nothing is
--- stored rather than guessing. Returns the number of nodes recorded.
+-- TAXIMAP_OPENED: record every node this character can fly to.
+-- Compat.taxiNodes reads C_TaxiMap or the classic globals; without a
+-- known/unknown split it returns nil and nothing is stored rather than
+-- guessing. Returns the number of nodes recorded.
 function Travel.captureTaxi()
   local db = charDB()
-  if not db or not NumTaxiNodes or not TaxiNodeName or not TaxiNodeGetType then
+  local C = ns.Compat
+  local nodes = db and C and C.taxiNodes and C.taxiNodes()
+  if not nodes then
     return 0
   end
   db.knownTaxi = type(db.knownTaxi) == "table" and db.knownTaxi or {}
-  local n = NumTaxiNodes() or 0
   local stored = 0
-  for i = 1, n do
-    local kind = TaxiNodeGetType(i)
-    if kind == "REACHABLE" or kind == "CURRENT" then
-      local key = Travel.key(TaxiNodeName(i))
+  for i = 1, #nodes do
+    if nodes[i].known then
+      local key = Travel.key(nodes[i].name)
       if key then
         db.knownTaxi[key] = true
         stored = stored + 1
