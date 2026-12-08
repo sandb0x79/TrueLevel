@@ -565,6 +565,13 @@ function Recorder.onObjective(questID)
   if not Recorder.killLootQuest(questID) then
     return
   end
+  -- A quest sampled only because the DB has no place for its item: AH,
+  -- mail, bank, trade and vendor progress is not a spot.
+  local QD = ns.QuestDB
+  local isKill = QD and QD.isKillLootObjective and QD.isKillLootObjective(questID)
+  if not isKill and C and C.serviceFrameOpen and C.serviceFrameOpen() then
+    return
+  end
   local ui = Recorder.playerPos()
   if not ui then
     return

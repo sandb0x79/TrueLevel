@@ -130,3 +130,53 @@ H.describe("no-data objective: the giver's spot is not the objective", function(
     end
   end)
 end)
+
+-- Recorder seam: a no-data quest is sampled, but not from a service window.
+local function withSampling(frames, fn)
+  local R = ns.Recorder
+  local saved = { enabled = R.enabled, playerPos = R.playerPos, zoneOf = R.zoneOf,
+    unitNpcId = R.unitNpcId, logObjective = R.logObjective }
+  local saveFrames = {}
+  for _, name in ipairs({ "MailFrame", "BankFrame", "AuctionFrame", "MerchantFrame", "TradeFrame" }) do
+    saveFrames[name] = _G[name]
+    _G[name] = frames[name]
+  end
+  local logged = 0
+  R.enabled = function() return true end
+  R.playerPos = function() return STV, 51.1, 34.1 end
+  R.zoneOf = function(ui) return ui end
+  R.unitNpcId = function() return nil end
+  R.logObjective = function() logged = logged + 1 end
+  local ok, err = pcall(fn, R, function() return logged end)
+  R.enabled, R.playerPos, R.zoneOf = saved.enabled, saved.playerPos, saved.zoneOf
+  R.unitNpcId, R.logObjective = saved.unitNpcId, saved.logObjective
+  for name in pairs(frames) do
+    _G[name] = nil
+  end
+  for name, v in pairs(saveFrames) do
+    _G[name] = v
+  end
+  if not ok then
+    error(err, 0)
+  end
+end
+
+local function shown()
+  return { IsShown = function() return true end }
+end
+
+H.describe("no-data objective: service windows are not spots", function()
+  H.it("with no service window open the progress records a spot", function()
+    withSampling({}, function(R, count)
+      R.onObjective(QUEST)
+      H.eq(count(), 1)
+    end)
+  end)
+
+  H.it("with the merchant window shown the progress records nothing", function()
+    withSampling({ MerchantFrame = shown() }, function(R, count)
+      R.onObjective(QUEST)
+      H.eq(count(), 0)
+    end)
+  end)
+end)

@@ -1470,7 +1470,7 @@ QuestDB.isKillLootObjective = perResolveById("killLoot", isKillLootObjectiveUnca
 -- no I[] drop or object link, not crafted, not sold by a vendor (Forever's
 -- Reduce, Reuse, Reconcile and its Drum of Crude Oil). The giver's spot is
 -- not where those items are, so the step must not aim there.
-function QuestDB.objectiveNoData(id)
+local function objectiveNoDataUncached(id)
   local q = QuestDB.row(id)
   if not q or not nonemptyIds(q[19]) then
     return false
@@ -1489,6 +1489,7 @@ function QuestDB.objectiveNoData(id)
   end
   return true
 end
+QuestDB.objectiveNoData = perResolveById("noData", objectiveNoDataUncached)
 
 function QuestDB.starterNpcId(id)
   local q = QuestDB.row(id)

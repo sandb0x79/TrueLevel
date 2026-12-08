@@ -1158,8 +1158,9 @@ function Areas.openObjectiveName(questID, world)
   for i = 1, #objs do
     local text = objs[i].text
     if not objs[i].finished and type(text) == "string" and text ~= "" then
-      local name = text:gsub("%s*:%s*%d+%s*/%s*%d+%s*$", "")
-      if name ~= "" then
+      -- Only an "Item: N/M" count names an item; "Kobold slain" is a kill.
+      local name, n = text:gsub("%s*:%s*%d+%s*/%s*%d+%s*$", "")
+      if n > 0 and name ~= "" then
         return name
       end
     end
