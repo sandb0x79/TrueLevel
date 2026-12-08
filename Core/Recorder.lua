@@ -247,6 +247,70 @@ local function objKey(questID, kind, entity, ui, x, y)
   return string.format("%d:%s:%d:%d:%.1f:%.1f", questID, kind or "?", entity or 0, ui or 0, x or 0, y or 0)
 end
 
+-- Learned spawn spots: an objective progress sample ("p") is where the
+-- player stood when a kill or loot counted, so near a mob that spawns
+-- there. Core/Areas.lua merges these into the step's spawn points at
+-- resolve. Per quest, a new sample within SPOT_YARDS of a kept one on the
+-- same map is skipped, and at most SPOT_CAP are kept.
+Recorder.SPOT_YARDS = 25
+Recorder.SPOT_CAP = 12
+
+local function spotYards(ui, ax, ay, bx, by)
+  if ns.Compat and ns.Compat.worldDistance then
+    local d = ns.Compat.worldDistance(ui, ax, ay, ui, bx, by)
+    if d then
+      return d
+    end
+  end
+  -- No map size known: about 25 yd on a typical zone is half a percent.
+  local dx, dy = ax - bx, ay - by
+  return math.sqrt(dx * dx + dy * dy) * (Recorder.SPOT_YARDS / 0.5)
+end
+
+local function nearKept(kept, ui, x, y)
+  for i = 1, #kept do
+    local k = kept[i]
+    if k.mapID == ui and spotYards(ui, k.x, k.y, x, y) <= Recorder.SPOT_YARDS then
+      return true
+    end
+  end
+  return false
+end
+
+local function usableSpot(e)
+  return type(e) == "table" and e.k == "p" and (e.ui or 0) ~= 0 and e.x and e.y
+    and not (e.x == 0 and e.y == 0)
+end
+
+-- The quest's learned spots, deduped and capped (older saved data may
+-- hold near-duplicates): { { mapID =, x =, y =, learned = true }, ... }.
+-- Reads only; never creates the store. Sorted by key so the pick is stable.
+function Recorder.learnedSpots(questID)
+  local db = ns.accountDB or TrueLevelAccountDB
+  local obj = questID and db and db.recorder and db.recorder.obj
+  if type(obj) ~= "table" then
+    return {}
+  end
+  local keys = {}
+  for key, e in pairs(obj) do
+    if usableSpot(e) and e.q == questID then
+      keys[#keys + 1] = key
+    end
+  end
+  table.sort(keys)
+  local kept = {}
+  for i = 1, #keys do
+    if #kept >= Recorder.SPOT_CAP then
+      break
+    end
+    local e = obj[keys[i]]
+    if not nearKept(kept, e.ui, e.x, e.y) then
+      kept[#kept + 1] = { mapID = e.ui, x = e.x, y = e.y, learned = true }
+    end
+  end
+  return kept
+end
+
 function Recorder.logObjective(questID, kind, entity, ui, x, y)
   if not questID then
     return false
@@ -255,6 +319,12 @@ function Recorder.logObjective(questID, kind, entity, ui, x, y)
   local key = objKey(questID, kind, entity, ui, x, y)
   if store.obj[key] then
     return false
+  end
+  if kind == "p" and ui and ui ~= 0 and x and y then
+    local spots = Recorder.learnedSpots(questID)
+    if #spots >= Recorder.SPOT_CAP or nearKept(spots, ui, x, y) then
+      return false
+    end
   end
   if count(store.obj) >= Recorder.CAPS.obj then
     drop(store)

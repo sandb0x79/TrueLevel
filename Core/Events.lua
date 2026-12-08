@@ -268,8 +268,8 @@ end
 -- log, which this client blocks addons from (blocked-action popup).
 local function arrowProgress()
   local A = ns.Arrow
-  if A and A.inAreaList and A.markProgress then
-    A:markProgress()
+  if A and A.onProgress then
+    A:onProgress()
   end
 end
 
