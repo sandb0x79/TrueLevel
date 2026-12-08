@@ -805,6 +805,32 @@ function Areas.allClustersForQuest(id, world)
   return clusters
 end
 
+-- 0.17.7: map IDs of learned spots compare as zones: a city or subzone
+-- ID is its zone (Planner.zoneMapID), the map the spawn DB uses.
+local function zoneOf(m)
+  local P = ns.Planner
+  return m and (P and P.zoneMapID and P.zoneMapID(m) or m)
+end
+
+-- 0.17.7: the first open objective's name from the quest log snapshot
+-- ("Tumbled Crystal" of "Tumbled Crystal: 3/8"), else "Objective".
+function Areas.openObjectiveName(questID, world)
+  local q = questID and world and type(world.onQuest) == "table" and world.onQuest[questID]
+  local objs = type(q) == "table" and q.objectives
+  if type(objs) == "table" then
+    for i = 1, #objs do
+      local o = objs[i]
+      if not o.finished and type(o.text) == "string" then
+        local name = ns.Display and ns.Display.stripObjectiveCount and ns.Display.stripObjectiveCount(o.text) or o.text
+        if name ~= "" then
+          return name
+        end
+      end
+    end
+  end
+  return "Objective"
+end
+
 -- 0.16.4: what the arrow points at while you stand in the objective area.
 -- Every known spawn of the step's still-open objectives on mapID, as
 -- { x =, y =, name =, npc = } map percents (npc is the creature id; objects
@@ -841,16 +867,24 @@ function Areas.inAreaPoints(step, world, mapID, px, py, cap)
   end
 
   local T = ns.Targeting
+  local fitted
   if T and T.candidatesForQuest and T.fitCandidates and QD.N then
     local fit = T.fitCandidates(T.candidatesForQuest(quest, world), Areas.levelCap(world))
+    fitted = fit
     for i = 1, #fit do
       addEntity(QD.N[fit[i].npc], fit[i].name, fit[i].npc)
     end
-    -- 0.17.7: spots learned in game, named for the first open creature.
-    local spots = #fit > 0 and ns.Recorder and ns.Recorder.learnedSpots and ns.Recorder.learnedSpots(quest) or {}
+  end
+  -- 0.17.7: spots learned in game, named for the first open creature, else
+  -- for the first open objective (learned spots alone still give targets).
+  local spots = ns.Recorder and ns.Recorder.learnedSpots and ns.Recorder.learnedSpots(quest) or {}
+  if #spots > 0 then
+    local fit1 = fitted and fitted[1]
+    local name = fit1 and fit1.name or Areas.openObjectiveName(quest, world)
+    local zone = zoneOf(mapID)
     for i = 1, #spots do
-      if spots[i].mapID == mapID then
-        out[#out + 1] = { x = spots[i].x, y = spots[i].y, name = fit[1].name, npc = fit[1].npc }
+      if zoneOf(spots[i].mapID) == zone then
+        out[#out + 1] = { x = spots[i].x, y = spots[i].y, name = name, npc = fit1 and fit1.npc or nil }
       end
     end
   end
@@ -1014,16 +1048,16 @@ function Areas.mergeLearned(pts, questID, world)
   if #spots == 0 then
     return pts, false
   end
-  local here = world and world.mapID
+  local here = zoneOf(world and world.mapID)
   local hereSpots = {}
   for i = 1, #spots do
-    if here and spots[i].mapID == here then
+    if here and zoneOf(spots[i].mapID) == here then
       hereSpots[#hereSpots + 1] = spots[i]
     end
   end
   local out = {}
   for i = 1, #pts do
-    if #hereSpots == 0 or pts[i].mapID == here then
+    if #hereSpots == 0 or zoneOf(pts[i].mapID) == here then
       out[#out + 1] = pts[i]
     end
   end
@@ -1047,7 +1081,7 @@ function Areas.clustersForPoints(pts, world)
       byMap[ui][#byMap[ui] + 1] = pts[i]
     end
   end
-  local here = world and world.mapID
+  local here = zoneOf(world and world.mapID)
   if here and byMap[here] then
     byMap = { [here] = byMap[here] }
   end

@@ -659,20 +659,42 @@ function Arrow:huntCaption(step)
   return nil
 end
 
+-- The quiet clock counts hunting time only: quietElapsed grows between
+-- ticks, and quietAt (the last counted tick) is cleared while paused, in
+-- combat or with an objective mob shown, so the pause is not counted.
 -- True while the in-area step should stay quiet; starts the clock on entry.
 function Arrow:quietNow(step)
   local t = now()
-  if not self.quietSince or self.quietStepId ~= step.id then
-    self.quietSince, self.quietStepId = t, step.id
+  if self.quietStepId ~= step.id or not self.quietElapsed then
+    self.quietStepId, self.quietElapsed, self.quietAt = step.id, 0, t
   end
-  return t - self.quietSince < Arrow.NUDGE_SECONDS
+  if self.quietAt then
+    self.quietElapsed = self.quietElapsed + (t - self.quietAt)
+  end
+  self.quietAt = t
+  return self.quietElapsed < Arrow.NUDGE_SECONDS
 end
 
--- Quest objective progress (Core/Events.lua): back to quiet, and mark the
--- spots near you checked.
-function Arrow:onProgress()
-  if self.quietSince then
-    self.quietSince = now()
+-- Stop counting until the next quietNow (fighting, or a mob in sight).
+function Arrow:pauseQuiet()
+  self.quietAt = nil
+end
+
+-- Leaving the area: the next quietNow starts from zero.
+function Arrow:resetQuiet()
+  self.quietStepId, self.quietElapsed, self.quietAt = nil, nil, nil
+end
+
+-- Quest objective progress (Core/Events.lua) for questID: when it is the
+-- current step's quest, back to quiet and mark the spots near you checked.
+-- Progress on any other quest changes nothing here.
+function Arrow:onProgress(questID)
+  local step = self.step
+  if not questID or not step or step.quest ~= questID then
+    return 0
+  end
+  if self.quietElapsed then
+    self.quietElapsed, self.quietAt = 0, now()
   end
   if self.inAreaList then
     return self:markProgress()
@@ -837,7 +859,7 @@ function Arrow:tick()
   end
   if not step.inArea then
     -- Leaving the area restarts the quiet clock.
-    self.quietSince = nil
+    self:resetQuiet()
     -- 0.17.7: the spawn DB can be thin (one spot where a camp lives), so
     -- a visible objective mob also wins outside the estimated area.
     if self:huntsStep(step) then
@@ -852,12 +874,15 @@ function Arrow:tick()
     -- A visible objective mob wins, in combat too.
     local mob, how = self:visibleObjective(step)
     if mob then
+      -- The nudge clock waits while you deal with the mob.
+      self:pauseQuiet()
       self:showVisibleMob(mob, how)
       return
     end
     if self:inCombat() then
       -- 0.17.6: mid-fight the nearest spawn is usually the mob you are
       -- fighting, so do not aim at another spot; resume after combat.
+      self:pauseQuiet()
       self:showInCombat()
       return
     end

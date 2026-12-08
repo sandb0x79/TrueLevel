@@ -215,9 +215,45 @@ H.describe("0.17.7 arrow: quiet, then nudge, in the area", function()
         H.eq(A.obj.text, "Venture Co. Geologist", "nudge aims at the nearest spot")
         H.eq(A.tex.alpha, 1)
         H.isTrue(A.dist.text:find("yd", 1, true) ~= nil, "normal distance")
-        A:onProgress()
+        A:onProgress(QUEST + 1)
+        A:tick()
+        H.eq(A.obj.text, "Venture Co. Geologist", "another quest's progress keeps the nudge")
+        A:onProgress(QUEST)
         A:tick()
         H.eq(A.obj.text, "Hunting: Tumbled Crystal 3/8", "progress returns to quiet")
+      end)
+    end)
+  end)
+
+  H.it("the clock pauses in combat and while an objective mob is shown", function()
+    with(fakeDB({ { 40, 40 }, { 60, 60 } }), function(A)
+      local w = world(logQuest(3, 8))
+      withUnits({}, function()
+        standAt(50, 30)
+        A:update(areaStep(), w)
+        A:tick() -- quiet clock starts at 1000
+        _G.MockNow = 1000 + A.NUDGE_SECONDS - 10
+        A:tick() -- 50 s counted
+        A.fighting = true
+        _G.MockNow = 1000 + A.NUDGE_SECONDS + 100
+        A:tick()
+        H.eq(A.obj.text, ns.L["IN_COMBAT"] or "In combat", "combat shows")
+        A.fighting = false
+        A:tick()
+        H.eq(A.obj.text, "Hunting: Tumbled Crystal 3/8", "the fight did not count")
+      end)
+      withUnits(GEO, function()
+        _G.MockNow = _G.MockNow + 100
+        A:tick()
+        H.eq(A.obj.text, "Venture Co. Geologist: targeted")
+      end)
+      withUnits({}, function()
+        _G.MockNow = _G.MockNow + 5
+        A:tick()
+        H.eq(A.obj.text, "Hunting: Tumbled Crystal 3/8", "the mob time did not count")
+        _G.MockNow = _G.MockNow + 11 -- 50 s before the fight + 11 s now
+        A:tick()
+        H.eq(A.obj.text, "Venture Co. Geologist", "negative control: hunting time still nudges")
       end)
     end)
   end)
@@ -315,6 +351,116 @@ H.describe("0.17.7 areas: learned spots and counts", function()
       addSample(store, 25.0, 20.0)
       H.eq(#R.learnedSpots(QUEST), 2)
       H.eq(#R.learnedSpots(QUEST + 1), 0, "other quests are separate")
+    end)
+  end)
+end)
+
+-- Recorder seam: onObjective with the client reads stubbed.
+local SUBZONE = 5000 -- tests/wow_api.lua: Foothold Citadel, parent 1445
+
+local function withRecorder(opts, fn)
+  local C, QDm = ns.Compat, ns.QuestDB
+  local saved = { ghost = C.isGhost, taxi = C.onTaxi, kl = QDm.isKillLootObjective }
+  C.isGhost = function()
+    return opts.ghost == true
+  end
+  C.onTaxi = function()
+    return opts.taxi == true
+  end
+  QDm.isKillLootObjective = function()
+    return opts.notKill ~= true
+  end
+  local db = fakeDB()
+  db.mapName = { [MAP] = "Dustwallow Marsh" }
+  with(db, function()
+    ns.accountDB = { settings = { recorder = true } }
+    local ok, err = pcall(fn, ns.Recorder)
+    C.isGhost, C.onTaxi, QDm.isKillLootObjective = saved.ghost, saved.taxi, saved.kl
+    if not ok then
+      error(err, 0)
+    end
+  end)
+end
+
+H.describe("0.17.7 recorder: only kill / loot progress becomes a spot", function()
+  H.it("negative control: kill progress on the zone map records a spot", function()
+    withRecorder({}, function(R)
+      standAt(40, 40)
+      R.onObjective(QUEST)
+      H.eq(#R.learnedSpots(QUEST), 1)
+    end)
+  end)
+
+  H.it("a ghost, a taxi ride or a non-kill quest records nothing", function()
+    for _, opts in ipairs({ { ghost = true }, { taxi = true }, { notKill = true } }) do
+      withRecorder(opts, function(R)
+        standAt(40, 40)
+        R.onObjective(QUEST)
+        H.eq(#R.learnedSpots(QUEST), 0)
+      end)
+    end
+  end)
+
+  H.it("a subzone sample is filed on its zone and matches the zone in Areas", function()
+    withRecorder({}, function(R)
+      standAt(40, 40)
+      _G.MockPlayer.bestMapID = SUBZONE
+      _G.MockPlayer.mapPositions[SUBZONE] = { 0.5, 0.5 }
+      R.onObjective(QUEST)
+      local spots = R.learnedSpots(QUEST)
+      H.eq(#spots, 1)
+      H.eq(spots[1].mapID, MAP, "filed on the zone")
+      H.eq(spots[1].x, 40, "position read on the zone map")
+      local here = { level = 34, mapID = SUBZONE, x = 40, y = 40, onQuest = {} }
+      local pts, learned = ns.Areas.mergeLearned({ { mapID = MAP, x = 44.5, y = 20.4 } }, QUEST, here)
+      H.isTrue(learned)
+      H.eq(#pts, 2, "the DB point is kept and the spot joins it")
+      local near = ns.Areas.inAreaPoints({ quest = QUEST }, here, SUBZONE, 40, 40)
+      local found = false
+      for i = 1, #near do
+        found = found or (near[i].x == 40 and near[i].y == 40)
+      end
+      H.isTrue(found, "the spot is an in-area target from the subzone")
+    end)
+  end)
+
+  H.it("the ninth spot on a map evicts the oldest, not another map's", function()
+    withRecorder({}, function(R)
+      for i = 1, R.SPOT_CAP do
+        H.isTrue(R.logObjective(QUEST, "p", 0, MAP, 10 + i * 5, 70))
+      end
+      H.isTrue(R.logObjective(QUEST, "p", 0, 1429, 50, 50), "another map still learns")
+      H.isTrue(R.logObjective(QUEST, "p", 0, MAP, 90, 90), "a full map still learns")
+      local onMap, oldest, newest = 0, false, false
+      for _, s in ipairs(R.learnedSpots(QUEST)) do
+        if s.mapID == MAP then
+          onMap = onMap + 1
+          oldest = oldest or s.x == 15
+          newest = newest or s.x == 90
+        end
+      end
+      H.eq(onMap, R.SPOT_CAP)
+      H.isTrue(not oldest, "the oldest sample is gone")
+      H.isTrue(newest, "the new sample is kept")
+      H.eq(#R.learnedSpots(QUEST), R.SPOT_CAP + 1, "the other map's spot stays")
+    end)
+  end)
+end)
+
+H.describe("0.17.7 areas: learned spots alone give in-area targets", function()
+  H.it("no DB candidate: learned spots are nudge targets named for the objective", function()
+    local db = fakeDB()
+    db.Q[QUEST] = {} -- no creature or object the DB knows for this quest
+    with(db, function()
+      local store = ns.Recorder.store()
+      addSample(store, 30, 30)
+      ns.Recorder.invalidateSpots()
+      local w = world(logQuest(3, 8))
+      local pts = ns.Areas.inAreaPoints({ quest = QUEST }, w, MAP, 50, 50)
+      H.eq(#pts, 1)
+      H.eq(pts[1].name, "Tumbled Crystal")
+      ns.accountDB = { settings = {} }
+      H.eq(#ns.Areas.inAreaPoints({ quest = QUEST }, w, MAP, 50, 50), 0, "negative control: no spots, no targets")
     end)
   end)
 end)
