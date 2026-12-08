@@ -57,6 +57,17 @@ function CleanupUI:entries()
   })
 end
 
+-- The same scan, reused while ns.lastResult is the same table.
+function CleanupUI:cachedEntries()
+  local key = ns.lastResult
+  if key ~= nil and self.cacheKey == key and self.cacheList then
+    return self.cacheList
+  end
+  local list = self:entries()
+  self.cacheKey, self.cacheList = key, list
+  return list
+end
+
 -- Step 1: an Abandon click only asks. Nothing is abandoned here.
 function CleanupUI:requestAbandon(entry)
   if not entry or not entry.questID then
@@ -82,8 +93,22 @@ function CleanupUI:confirmYes()
     say("Not in combat. Try again after the fight.")
     return false
   end
+  -- Re-validate on a fresh scan (never the cache): the plan may have
+  -- changed since the row was built.
+  local still = false
+  local list = self:entries()
+  for i = 1, #list do
+    if list[i].questID == entry.questID then
+      still = true
+      break
+    end
+  end
   self.pending = nil
   self:hideConfirm()
+  if not still then
+    say("Plan changed, quest kept")
+    return false
+  end
   local ok = ns.Compat.abandonQuest(entry.questID)
   if ok then
     say("Abandoned " .. tostring(entry.title) .. ".")
@@ -262,7 +287,20 @@ function CleanupUI:refresh()
   if not f then
     return
   end
-  local list = self:entries()
+  local list = self:cachedEntries()
+  if self.pending then
+    local found = false
+    for i = 1, #list do
+      if list[i].questID == self.pending.questID then
+        found = true
+        break
+      end
+    end
+    if not found then
+      self.pending = nil
+      self:hideConfirm()
+    end
+  end
   local world = ns.lastWorld or {}
   local cap = world.questCap or ns.Cleanup.DEFAULT_CAP
   local count = world.questCount or 0

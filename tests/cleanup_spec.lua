@@ -102,7 +102,7 @@ H.describe("0.17.4 cleanup: reasons in plain words with numbers", function()
 
   H.it("a quest with no DB row and no guide step says no data", function()
     withSettings(function()
-      H.eq(verdict(NODATA, world(20, WESTFALL, { [NODATA] = open() })), "No data for this quest")
+      H.eq(verdict(NODATA, world(20, WESTFALL, { [NODATA] = open() })), "No TrueLevel data, check it yourself")
     end)
   end)
 end)
@@ -129,6 +129,46 @@ H.describe("0.17.4 cleanup: never flagged", function()
       local r, why = verdict(GARRICK, world(20, WESTFALL, { [GARRICK] = open(1) }))
       H.isNil(r)
       H.eq(why, "objective items collected")
+    end)
+  end)
+
+  H.it("objective progress of any type counts, whatever the type field says", function()
+    withSettings(function()
+      local entry = { complete = false, objectives = { { type = "monster", numFulfilled = 2, numRequired = 5 } } }
+      local r, why = verdict(GARRICK, world(20, WESTFALL, { [GARRICK] = entry }))
+      H.isNil(r)
+      H.eq(why, "objective items collected")
+    end)
+  end)
+
+  H.it("no objectives from the client but the DB lists objective items: unsure, kept", function()
+    withSettings(function()
+      for _, objs in ipairs({ false, {} }) do
+        local entry = { complete = false, objectives = objs or nil }
+        local r, why = verdict(GARRICK, world(20, WESTFALL, { [GARRICK] = entry }))
+        H.isNil(r)
+        H.eq(why, "objective items collected")
+      end
+    end)
+  end)
+
+  H.it("a no-data quest with objective progress is not flagged", function()
+    withSettings(function()
+      local r = verdict(NODATA, world(20, WESTFALL, { [NODATA] = open(1) }))
+      H.isNil(r)
+    end)
+  end)
+
+  H.it("no-data rows sort after every other row", function()
+    withSettings(function()
+      local w = world(20, WESTFALL, { [NODATA] = open(), [GARRICK] = open() })
+      local list = C.scan(w, {}, nil, { titleOf = function(id)
+        return id == NODATA and "AAA no data" or "ZZZ gray"
+      end })
+      H.eq(#list, 2)
+      H.eq(list[1].questID, GARRICK)
+      H.eq(list[2].questID, NODATA)
+      H.eq(list[2].kind, "nodata")
     end)
   end)
 
@@ -316,6 +356,20 @@ H.describe("0.17.4 Compat: log cap and abandon", function()
     H.eq(calls, 0)
   end)
 
+  H.it("negative control: in combat lockdown nothing is abandoned", function()
+    local calls = 0
+    local api = {
+      IsOnQuest = function() return true end,
+      SetSelectedQuest = function() calls = calls + 1 end,
+      SetAbandonQuest = function() calls = calls + 1 end,
+      AbandonQuest = function() calls = calls + 1 end,
+    }
+    with({ C_QuestLog = api, InCombatLockdown = function() return true end }, function()
+      H.isFalse(ns.Compat.abandonQuest(GARRICK))
+    end)
+    H.eq(calls, 0)
+  end)
+
   H.it("no abandon call on the client: false, nothing called", function()
     with({ C_QuestLog = {}, SelectQuestLogEntry = NIL, SetAbandonQuest = NIL, AbandonQuest = NIL }, function()
       H.isFalse(ns.Compat.abandonQuest(GARRICK))
@@ -336,6 +390,10 @@ H.describe("0.17.4 Log cleanup panel: confirm, then abandon", function()
       end
       ns.Compat.inCombatLockdown = function() return false end
       ns.print = function() end
+      -- The live scan: Garrick is flagged unless a test empties this list.
+      calls.live = { { questID = GARRICK, title = "Bounty on Garrick Padfoot" } }
+      calls.realEntries = ns.CleanupUI.entries
+      ns.CleanupUI.entries = function() return calls.live end
       local ok, err = pcall(fn, ns.CleanupUI, calls)
       ns.CleanupUI, ns.Compat.abandonQuest, ns.print = savedUI, savedAbandon, savedPrint
       ns.Compat.inCombatLockdown = savedLockdown
@@ -392,6 +450,65 @@ H.describe("0.17.4 Log cleanup panel: confirm, then abandon", function()
       UI:onCombat(false)
       H.isTrue(UI:confirmYes(), "the request made before the fight still stands")
       H.eq(#calls, 1)
+    end)
+  end)
+
+  local function fake()
+    return setmetatable({}, { __index = function(_, k)
+      return function()
+        if k == "CreateFontString" then
+          return fake()
+        end
+      end
+    end })
+  end
+
+  H.it("negative control: the quest left the plan list between Abandon and Yes, Yes keeps it", function()
+    withPanel(function(UI, calls)
+      UI:requestAbandon(entry)
+      calls.live = {}
+      H.isFalse(UI:confirmYes())
+      H.eq(#calls, 0, "no abandon of a quest that is no longer flagged")
+      H.isNil(UI.pending)
+    end)
+  end)
+
+  H.it("refresh drops a pending entry that left the list and hides the confirm", function()
+    withPanel(function(UI, calls)
+      with({ CreateFrame = function() return fake() end }, function()
+        local savedResult = ns.lastResult
+        UI:requestAbandon(entry)
+        H.eq(UI.pending, entry)
+        ns.lastResult = {}
+        calls.live = {}
+        UI:refresh()
+        ns.lastResult = savedResult
+        H.isNil(UI.pending)
+        H.isFalse(UI:confirmYes())
+        H.eq(#calls, 0)
+      end)
+    end)
+  end)
+
+  H.it("two refreshes with the same lastResult run the scan once", function()
+    withPanel(function(UI, calls)
+      with({ CreateFrame = function() return fake() end }, function()
+        local savedResult, savedScan = ns.lastResult, ns.Cleanup.scan
+        local scans = 0
+        ns.Cleanup.scan = function()
+          scans = scans + 1
+          return {}
+        end
+        UI.entries = calls.realEntries
+        ns.lastResult = {}
+        UI:refresh()
+        UI:refresh()
+        H.eq(scans, 1)
+        ns.lastResult = {}
+        UI:refresh()
+        ns.Cleanup.scan, ns.lastResult = savedScan, savedResult
+        H.eq(scans, 2, "a new lastResult scans again")
+      end)
     end)
   end)
 

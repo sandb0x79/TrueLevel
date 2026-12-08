@@ -196,7 +196,7 @@ end
 -- it or the quest is not in the log. A blocked call is logged by
 -- Core/Blocked.lua (/tl blocked).
 function Compat.abandonQuest(questID)
-  if not questID then
+  if not questID or Compat.inCombatLockdown() then
     return false
   end
   -- A quest already gone must not let the abandon fall on whatever entry

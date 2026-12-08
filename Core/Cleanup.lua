@@ -22,7 +22,8 @@
     "Dungeon quest (level 42): the plan skips it"  also Elite / Group
     "Kalimdor: not on route until level 42"        later zone on the route
     "Kalimdor: not on route"                       zone behind you or off it
-    "No data for this quest"                       no DB row, no guide step
+    "No TrueLevel data, check it yourself"         no DB row, no guide step,
+                                                   no objective progress; sorted last
 ]]
 
 local ns = TrueLevel
@@ -100,13 +101,17 @@ local function itemProgress(questID, row, world)
   local objs = entry and entry.objectives
   if type(objs) == "table" then
     for i = 1, #objs do
-      local o = objs[i]
-      if (tonumber(o.numFulfilled) or 0) > 0 and (o.type == nil or o.type == "item") then
+      if (tonumber(objs[i].numFulfilled) or 0) > 0 then
         return true
       end
     end
   end
   local items = row and row[19]
+  -- The client gave no objectives for a quest whose items the DB lists:
+  -- progress cannot be told, so unsure.
+  if nonempty(items) and not nonempty(objs) then
+    return true
+  end
   if nonempty(items) then
     for i = 1, #items do
       if ns.QuestDB.itemCount(world, items[i]) > 0 then
@@ -309,7 +314,16 @@ function Cleanup.verdict(questID, world, result, guide, ctx)
     return nil, kept
   end
   if not step then
-    return "No data for this quest", "nodata"
+    local entry = world.onQuest and world.onQuest[questID]
+    local objs = entry and entry.objectives
+    if type(objs) == "table" then
+      for i = 1, #objs do
+        if (tonumber(objs[i].numFulfilled) or 0) > 0 then
+          return nil, "no data, has progress"
+        end
+      end
+    end
+    return "No TrueLevel data, check it yourself", "nodata"
   end
   if P.isGreyInLog(step, world) then
     local xp = math.floor(P.estimatedXP(step, world) + 0.5)
