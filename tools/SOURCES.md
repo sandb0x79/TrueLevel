@@ -185,6 +185,30 @@ the installed addon's `QuestieDB_Forever.toc` reads 1.1.11). Files are
 | `src/corrections/enum/zones.lua` | `bf284c5ffbda077babac5b189a32c571df661c7f763977e5d052a0d76c026b2b` |
 | `src/corrections/enum/expansions.lua` | `33ee6a3592f88883314f6afc3067c17d2d3c8f4d83ba45a10baefdcfa4b364f6` |
 
+## Exploration triggers: DB/Triggers.lua (GPL-3.0)
+
+`T[questID]={"objective text",{uiMapID,x,y},...}`: the area-trigger point
+of an exploration ("event") objective, from QuestieDB `triggerEnd` (quest
+key 9). Written by `tools/build_triggers.lua` for quests in DB/Quest.lua
+only; re-run it after any DB/Quest.lua rebuild. It reads the Forever
+download above with every static layer, plus the inherited legacy classic
+quest fixes, which hold most classic triggers (the raw base has 33). Zones
+map to uiMapIDs through `tools/area_map.lua`; legacy-fix points on a map
+the Forever conversion changed get the `tools/vendor/conversion.json`
+coefficients. Same commit as above:
+
+| Path | sha256 |
+| --- | --- |
+| `src/corrections/Forever/legacy/classicQuestFixes.lua` | `76cd6a05f035826cabc6180a0ff2a1a37c5e7946c891eb0a06412fab5a4caf2e` |
+| `data/Classic/classicQuestDB.lua` (checked, not read: its rows carry the same 33 triggers as the Forever raw base) | `bd44f6353531b4fe3b95eab3d469bef64ab41503646c509db73813f309ab3ad4` |
+
+```bash
+# classicQuestFixes.lua into its own empty folder, then:
+luajit tools/build_triggers.lua --forever /tmp/qdb-src \
+  --legacy /tmp/qdb-legacy/classicQuestFixes.lua --out DB
+# prints: triggers: 157 quests (97 set by the legacy classic fixes), ...
+```
+
 ## Recorded (in-game) and manual overlay
 
 | Input | Where | Provenance |

@@ -310,7 +310,15 @@ local function count(t)
   return n
 end
 
-function M.load(dir)
+-- opts.legacyQuestFixes: path to QuestieDB
+-- src/corrections/Forever/legacy/classicQuestFixes.lua. When given it runs
+-- in its upstream place, after the raw base and before the delta-base.
+-- Only tools/build_triggers.lua passes it (for triggerEnd); refresh_forever
+-- keeps the legacy fixes out, see the header.
+-- db.triggerFrom[id] names the last layer that set a quest's triggerEnd
+-- (key 9): "raw" or a file name.
+function M.load(dir, opts)
+  opts = opts or {}
   local log = {}
   local itemText = read(dir .. "/foreverItemDB.lua")
   local parsedItemKeys = parse_enum(itemText, "QuestieDB%.itemKeys")
@@ -366,14 +374,30 @@ function M.load(dir)
     { "objects", objectKeys, "foreverObjectFixes.lua", "ForeverObjectFixes" },
     { "items", itemKeys, "foreverItemFixes.lua", "ForeverItemFixes" },
   }
+  if opts.legacyQuestFixes then
+    -- The legacy fixes negate rank values (-rankKeys.ARTISAN); TrueLevel
+    -- reads no rank field, so every rank resolves to 0.
+    ctx.Professions.rankNames = setmetatable({}, { __index = function() return 0 end })
+    table.insert(layers, 1, { "quests", questKeys, "classicQuestFixes.lua", "QuestieQuestFixes",
+      opts.legacyQuestFixes })
+  end
+  db.triggerFrom = {}
+  for id, row in pairs(db.quests) do
+    if row[questKeys.triggerEnd] ~= nil then
+      db.triggerFrom[id] = "raw"
+    end
+  end
   for _, L in ipairs(layers) do
     local kind, keys, file, mod = L[1], L[2], L[3], L[4]
-    local patches = load_provider(dir .. "/" .. file, mod, ctx, log)
+    local patches = load_provider(L[5] or (dir .. "/" .. file), mod, ctx, log)
     local n = 0
     for id, patch in pairs(patches) do
       if type(id) == "number" and type(patch) == "table" then
         db[kind][id] = apply(db[kind][id], patch, keys)
         n = n + 1
+        if kind == "quests" and patch[questKeys.triggerEnd] ~= nil then
+          db.triggerFrom[id] = file
+        end
       end
     end
     log[#log + 1] = string.format("%s %s rows %d", file, kind, n)

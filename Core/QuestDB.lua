@@ -1491,6 +1491,25 @@ local function objectiveNoDataUncached(id)
 end
 QuestDB.objectiveNoData = perResolveById("noData", objectiveNoDataUncached)
 
+-- The exploration (area-trigger) point of a quest from DB/Triggers.lua
+-- (tools/build_triggers.lua): { text = "Locate the haunted island",
+-- points = { { mapID, x, y }, ... } }, or nil when the data has none.
+-- Exploration objectives are "event" objectives in the live log; the DB
+-- lists no kill, object or item for them, so without this the step kept
+-- the giver's spot.
+function QuestDB.trigger(id)
+  local row = id and ns._QD and ns._QD.T and ns._QD.T[id]
+  if type(row) ~= "table" or type(row[2]) ~= "table" then
+    return nil
+  end
+  local points = {}
+  for i = 2, #row do
+    local p = row[i]
+    points[#points + 1] = { mapID = p[1], x = p[2], y = p[3] }
+  end
+  return { text = row[1], points = points }
+end
+
 function QuestDB.starterNpcId(id)
   local q = QuestDB.row(id)
   if not q or not nonemptyIds(q[9]) then
