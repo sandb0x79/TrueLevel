@@ -991,7 +991,7 @@ function Areas.isAreaObjective(step, world)
     return false
   end
   -- applyToStep aimed it at one spawn (a last open tablet): a pin, not an area.
-  if step.singleSpawn then
+  if step.singleSpawn or step.trigger then
     return false
   end
   if step.quest and ns.QuestDB and ns.QuestDB.talkToOtherNpc and ns.QuestDB.talkToOtherNpc(step.quest) then
@@ -1151,8 +1151,10 @@ end
 -- of Crude Oil" or "Drum of Crude Oil: 0/4" give "Drum of Crude Oil"), or
 -- nil when the log is unknown or the open objective is a kill. Uses the
 -- log's objective type: Forever puts the count first and kills carry counts
--- too. Separate from Areas.openObjectiveName (0.17.7), which the in-area
--- aim relies on to return "Objective" rather than nil.
+-- too. Exploration ("event") objectives name themselves the same way
+-- ("Locate the haunted island"). Separate from Areas.openObjectiveName
+-- (0.17.7), which the in-area aim relies on to return "Objective" rather
+-- than nil.
 function Areas.noDataObjectiveName(questID, world)
   local q = world and world.onQuest and world.onQuest[questID]
   local objs = q and q.objectives
@@ -1161,7 +1163,7 @@ function Areas.noDataObjectiveName(questID, world)
   end
   for i = 1, #objs do
     local o = objs[i]
-    if not o.finished and o.type == "item" and type(o.text) == "string" then
+    if not o.finished and (o.type == "item" or o.type == "event") and type(o.text) == "string" then
       local name = ns.Display.stripObjectiveCount(o.text)
       if name ~= "" then
         return name
@@ -1171,12 +1173,101 @@ function Areas.noDataObjectiveName(questID, world)
   return nil
 end
 
+-- The open "event" objective when it is the only open work in the live
+-- log, or nil: the log is unknown, every objective is finished, a kill,
+-- item or object objective is still open, or the quest is an escort
+-- (DB/Escorts.lua; the planner pins those and follows the player).
+function Areas.openEventOnly(questID, world)
+  local q = world and world.onQuest and world.onQuest[questID]
+  local objs = q and q.objectives
+  if type(objs) ~= "table" or (ns.Escorts and ns.Escorts[questID]) then
+    return nil
+  end
+  local event
+  for i = 1, #objs do
+    local o = objs[i]
+    if type(o) == "table" and not o.finished then
+      if o.type ~= "event" then
+        return nil
+      end
+      event = event or o
+    end
+  end
+  return event
+end
+
+-- The step aimed at the quest's exploration trigger (QuestDB.trigger): the
+-- point on the player's map nearest the player, else the first point. A
+-- pin, not an area, and never the giver's name.
+function Areas.pinTrigger(step, world, trig)
+  local best, bestD
+  for i = 1, #trig.points do
+    local p = trig.points[i]
+    if world and p.mapID == world.mapID and world.x and world.y then
+      local d = hypot(p.x - world.x, p.y - world.y)
+      if not bestD or d < bestD then
+        best, bestD = p, d
+      end
+    end
+  end
+  best = best or trig.points[1]
+  local copy = copyStep(step)
+  local where = cloneWhere(copy.where)
+  where.mapID = best.mapID
+  where.map = ns.QuestDB and ns.QuestDB.mapName(best.mapID) or where.map
+  where.x = best.x
+  where.y = best.y
+  where.npc = nil
+  where.coordsVerified = true
+  copy.where = where
+  copy.trigger = true
+  copy.locationUnverified = false
+  copy.preciseArrow = true
+  copy.area = nil
+  copy.areaKind = nil
+  return copy
+end
+
+-- A copy of step with no coords and the "location not in data" flags
+-- (0.17.20). dropNpc also drops the pin's NPC name (the giver).
+local function noDataStep(step, world, dropNpc)
+  local copy = copyStep(step)
+  copy.locationUnverified = true
+  copy.preciseArrow = false
+  copy.area = nil
+  copy.areaKind = nil
+  copy.noData = true
+  copy.noDataName = Areas.noDataObjectiveName(step.quest, world)
+  local where = cloneWhere(copy.where)
+  -- Keep the zone name; drop a fake kill pin so the arrow cannot sit at 0 yd.
+  where.x = nil
+  where.y = nil
+  if dropNpc or where.coordsVerified ~= true then
+    where.npc = nil
+  end
+  copy.where = where
+  return copy
+end
+
 function Areas.applyToStep(step, world, headingWhere)
   if not step then
     return step
   end
   if step.kind ~= "complete" and step.kind ~= "use" then
     return step
+  end
+  -- Exploration objective: when an unfinished "event" is all that is left,
+  -- aim at the quest's trigger point. With no trigger in the data a DB
+  -- step takes the no-data path, never the giver's spot (it read "0 yd
+  -- Locate the haunted island" in Booty Bay); a guide step keeps its loc.
+  if step.quest and Areas.openEventOnly(step.quest, world) then
+    local trig = ns.QuestDB and ns.QuestDB.trigger and ns.QuestDB.trigger(step.quest)
+    if trig then
+      return Areas.pinTrigger(step, world, trig)
+    end
+    if step.fromDB then
+      return noDataStep(step, world, true)
+    end
   end
   if step.quest and ns.QuestDB and ns.QuestDB.talkToOtherNpc and ns.QuestDB.talkToOtherNpc(step.quest) then
     return step
@@ -1244,22 +1335,7 @@ function Areas.applyToStep(step, world, headingWhere)
       -- Vendor / talk / hand-in-at-giver completes keep the curated pin.
       return step
     end
-    local copy = copyStep(step)
-    copy.locationUnverified = true
-    copy.preciseArrow = false
-    copy.area = nil
-    copy.areaKind = nil
-    copy.noData = true
-    copy.noDataName = Areas.noDataObjectiveName(step.quest, world)
-    local where = cloneWhere(copy.where)
-    -- Keep the zone name; drop a fake kill pin so the arrow cannot sit at 0 yd.
-    where.x = nil
-    where.y = nil
-    if noData or where.coordsVerified ~= true then
-      where.npc = nil
-    end
-    copy.where = where
-    return copy
+    return noDataStep(step, world, noData)
   end
 
   if #pts == 1 and hunt then
