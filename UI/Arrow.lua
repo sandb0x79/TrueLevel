@@ -904,7 +904,8 @@ function Arrow:tick()
   local facing = ns.Compat.playerFacing()
   local aim = ns.Util.arrowAim(usedMap, x, y, targetMap or usedMap, tx, ty, facing)
   self.lastAim = aim
-  local yards = ns.Compat.worldDistance(usedMap or targetMap, x, y, targetMap or usedMap, tx, ty)
+  -- 0.17.9: the same formula as the window's Where row (Display.stepYards).
+  local yards = ns.Display.stepYards(step, usedMap, x, y)
   local sameMap = not targetMap or not usedMap or targetMap == usedMap
   -- 0.16.8: next to the NPC the arrow points down and spins (OnUpdate
   -- turns it); unverified and non-talk steps always get false here.

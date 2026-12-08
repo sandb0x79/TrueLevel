@@ -302,7 +302,7 @@ function Display.spinFrame(t, nFrames, period)
 end
 
 -- One line: "Hillsbrad Foothills  ·  46.0, 31.0  ·  82 yd"
-function Display.whereHint(step, world)
+function Display.whereHint(step, world, live)
   local w = step and step.where
   if not w then
     return ""
@@ -326,12 +326,15 @@ function Display.whereHint(step, world)
     and ns.Travel.crossing(world.mapID, step, world.faction, world) then
     -- 0.11.0: never yards between continents; name the crossing instead.
     parts[#parts + 1] = ns.Travel.crossing(world.mapID, step, world.faction, world).caption
-  elseif world and w.x and world.x and world.y then
+  elseif w.x and ((live and live.x and live.y) or (world and world.x and world.y)) then
+    -- 0.17.9: `live` is the player's position now, read the way the arrow
+    -- reads it (UI.livePosition), so the window and the arrow agree. The
+    -- resolve-time world position can be stale or on a subzone map.
     local yards
-    if ns.Compat and ns.Compat.worldDistance then
-      local fromMap = world.mapID
-      local toMap = w.mapID or fromMap
-      yards = ns.Compat.worldDistance(fromMap, world.x, world.y, toMap, w.x, w.y)
+    if live and live.x and live.y then
+      yards = Display.stepYards(step, live.mapID, live.x, live.y)
+    else
+      yards = Display.stepYards(step, world.mapID, world.x, world.y)
     end
     if yards then
       parts[#parts + 1] = Display.arrowDistance(step, yards, world)
@@ -352,6 +355,34 @@ function Display.truncateEllipsis(text, maxLen)
     return "..."
   end
   return string.sub(text, 1, maxLen - 3) .. "..."
+end
+
+-- 0.17.9: the step's where is a game object (a chest, a book, a wanted
+-- poster), not an NPC. A guide can say so with where.object = true; else
+-- the quest DB decides from the quest's giver or ender.
+function Display.isObjectGiver(step)
+  local w = step and step.where
+  if w and w.object ~= nil then
+    return w.object == true
+  end
+  if not step or not step.quest or not ns.QuestDB or not ns.QuestDB.objectGiver then
+    return false
+  end
+  return ns.QuestDB.objectGiver(step.quest, step.kind)
+end
+
+-- 0.17.9: yards from a player position to the step's where, the one
+-- formula the arrow and the window both use so they always agree. x, y and
+-- the where coords may be fractions or percents (Util.toPercent).
+function Display.stepYards(step, mapID, x, y)
+  local w = step and step.where
+  if not w or not w.x or not w.y or not x or not y or not ns.Compat or not ns.Compat.worldDistance then
+    return nil
+  end
+  local px, py = ns.Util.toPercent(x, y)
+  local tx, ty = ns.Util.toPercent(w.x, w.y)
+  local targetMap = w.mapID
+  return ns.Compat.worldDistance(mapID or targetMap, px, py, targetMap or mapID, tx, ty)
 end
 
 -- Short caption under the waypoint arrow, e.g. "Kill 10 Mirefin Murlocs (3/10)"
@@ -411,7 +442,8 @@ function Display.arrowObjective(step, world)
   local npc = step.where and step.where.npc
   if npc and npc ~= "" then
     if kind == "accept" or kind == "turnin" or kind == "complete" then
-      return Display.truncateEllipsis("Talk to " .. npc, 40)
+      local verb = Display.isObjectGiver(step) and "Click " or "Talk to "
+      return Display.truncateEllipsis(verb .. npc, 40)
     end
   end
   if step.title and step.title ~= "" then
@@ -819,9 +851,12 @@ end
 -- 0.17.7 window model (docs/plans/2026-12-08-guide-window-design.md,
 -- rulings 2 and 4). The window is a list of rows; each row key has one
 -- entry here. `tier` is now (what to do), soon (what is next) or info
--- (everything else). `urgent` marks an info row that the tiered render
--- (slice S1) lifts into Soon. Adding a window line is one row here plus
--- one branch in Display.windowModel.
+-- (everything else). `urgent` marks an info row that windowModel lifts
+-- into Soon (0.17.9, slice S1, Gregg's question 2). `label` is the muted
+-- label column of a Soon row: windowModel strips "<label>: " off the
+-- builder's text, so the text column holds only the value. `labelKey`
+-- names the locale string the builder used for that prefix. Adding a
+-- window line is one row here plus one add() in Display.windowModel.
 Display.ROW_TIERS = {
   title = { tier = "now" },
   meta = { tier = "now" },
@@ -829,21 +864,83 @@ Display.ROW_TIERS = {
   travel = { tier = "now" },
   body = { tier = "now" },
   objectives = { tier = "now" },
-  targets = { tier = "now" },
-  next = { tier = "soon" },
-  pickups = { tier = "soon" },
+  targets = { tier = "soon", label = "Targets" },
+  next = { tier = "soon", label = "Next", labelKey = "NEXT" },
+  pickups = { tier = "soon", label = "Pick up", labelKey = "PICK_UP" },
   later = { tier = "info" },
   away = { tier = "info" },
   logFull = { tier = "info", urgent = true },
   crowd = { tier = "info", urgent = true },
   train = { tier = "info" },
   bind = { tier = "info" },
+  repair = { tier = "info", urgent = true },
   vendor = { tier = "info" },
   classQuests = { tier = "info" },
   mount = { tier = "info" },
   party = { tier = "info" },
+  partyNeed = { tier = "info", urgent = true },
   skipped = { tier = "info" },
 }
+
+-- Window order of the tiers; rows render grouped in this order.
+Display.TIER_ORDER = { "now", "soon", "info" }
+
+-- 0.17.9: the vendor line split so the repair need can be urgent. Returns
+-- repairText, otherText (either may be nil). Vendor.planInfo lists each
+-- line's need kind in `kinds`; repair is first in Vendor.NEED_ORDER, so
+-- the two joined in this order are today's vendor line.
+function Display.vendorParts(result)
+  local v = result and result.vendor
+  if not v or not v.lines or #v.lines == 0 then
+    return nil, nil
+  end
+  local kinds = v.kinds or {}
+  local repair, other = {}, {}
+  for i = 1, #v.lines do
+    local list = kinds[i] == "repair" and repair or other
+    list[#list + 1] = v.lines[i]
+  end
+  local function join(list)
+    return #list > 0 and table.concat(list, "\n") or nil
+  end
+  return join(repair), join(other)
+end
+
+-- 0.17.9: the party block split so "They need" can be urgent. Returns
+-- blockText ("Party" header, members, Shared), needText ("They need"
+-- lines). Party.lines puts the need lines last, so block .. "\n" .. need
+-- is today's Display.partyBlock.
+function Display.partyParts(result)
+  local p = result and result.party
+  if type(p) ~= "table" or #p == 0 then
+    return nil, nil
+  end
+  local prefix = (ns.Party and ns.Party.NEED_PREFIX) or "They need: "
+  local block, need = {}, {}
+  for i = 1, #p do
+    local line = p[i]
+    local list = (type(line) == "string" and line:sub(1, #prefix) == prefix) and need or block
+    list[#list + 1] = line
+  end
+  local blockText = #block > 0 and ("Party\n" .. table.concat(block, "\n")) or nil
+  local needText = #need > 0 and table.concat(need, "\n") or nil
+  return blockText, needText
+end
+
+-- Rows grouped by tier (now, soon, info), keeping model order inside a
+-- tier. Pure; the renderer draws the result top to bottom.
+function Display.tierOrder(rows)
+  local out = {}
+  for t = 1, #Display.TIER_ORDER do
+    local tier = Display.TIER_ORDER[t]
+    for i = 1, #rows do
+      if rows[i].tier == tier then
+        out[#out + 1] = rows[i]
+      end
+    end
+  end
+  return out
+end
 
 local function colorize(hex, text)
   return "|cff" .. hex .. text .. "|r"
@@ -890,9 +987,13 @@ end
   { key, tier, label, text, detail, step }. Pure: reads only its inputs.
   A row whose text is empty is left out, so the list is what the window
   shows. opts: guide (title when the guide is done), showNext (setting),
-  progress (for the Skipped line). label and detail stay nil until the
-  tiered render (S1) and overflow counts (S3) use them. The leveling timer
-  is not a row: UI:syncTimer redraws it on its own beat.
+  progress (for the Skipped line), live (the player's position now,
+  { mapID, x, y }, for the yards on the Where row). Rows come in build order; the window
+  draws them grouped by Display.tierOrder. An urgent row's `tier` is
+  "soon" and `home` keeps its table tier ("info"). A labelled row's text
+  is the builder's text without the "<label>: " prefix. detail stays nil
+  until overflow counts (S3). The leveling timer is not a row:
+  UI:syncTimer redraws it on its own beat.
 ]]
 function Display.windowModel(result, world, opts)
   opts = opts or {}
@@ -901,13 +1002,25 @@ function Display.windowModel(result, world, opts)
     if type(text) ~= "string" or text == "" then
       return
     end
-    local entry = Display.ROW_TIERS[key]
-    rows[#rows + 1] = {
+    local entry = Display.ROW_TIERS[key] or {}
+    local home = entry.tier or "info"
+    local row = {
       key = key,
-      tier = entry and entry.tier or "info",
+      tier = entry.urgent and "soon" or home,
+      home = home,
+      urgent = entry.urgent or nil,
       text = text,
       step = step,
     }
+    if entry.label then
+      local label = (entry.labelKey and ns.L and ns.L[entry.labelKey]) or entry.label
+      local prefix = label .. ": "
+      if text:sub(1, #prefix) == prefix then
+        row.label = label
+        row.text = text:sub(#prefix + 1)
+      end
+    end
+    rows[#rows + 1] = row
   end
 
   local guide = opts.guide
@@ -920,7 +1033,7 @@ function Display.windowModel(result, world, opts)
   local step = result.current
   add("title", ns.Util.stepTitle(step), step)
   add("meta", Display.metaLine(step))
-  add("where", Display.whereHint(step, world))
+  add("where", Display.whereHint(step, world, opts.live))
   add("travel", Display.travelLine(result))
   add("body", Display.bodyText(step))
   add("objectives", Display.objectivesText(step, world), step)
@@ -936,10 +1049,14 @@ function Display.windowModel(result, world, opts)
   add("crowd", Display.crowdLine(result))
   add("train", Display.trainLine(result))
   add("bind", Display.bindLine(result))
-  add("vendor", Display.vendorLine(result))
+  local repairText, vendorText = Display.vendorParts(result)
+  add("repair", repairText)
+  add("vendor", vendorText)
   add("classQuests", Display.classLine(result))
   add("mount", Display.mountLine(result))
-  add("party", Display.partyBlock(result))
+  local partyText, needText = Display.partyParts(result)
+  add("party", partyText)
+  add("partyNeed", needText)
   if opts.progress and guide then
     add("skipped", Display.skippedLine(opts.progress, guide))
   end

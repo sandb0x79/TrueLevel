@@ -711,6 +711,24 @@ function QuestDB.isItemStart(id)
   return nonemptyIds(q[10]) and not nonemptyIds(q[9])
 end
 
+-- 0.17.9: true when the quest's giver (kind "accept") or ender (kind
+-- "turnin") is a game object, not an NPC: the DB lists only objects for
+-- that end of the quest (starters q[9] NPC / q[10] object, enders q[12] /
+-- q[13]). The arrow then says "Click <name>", not "Talk to <name>".
+function QuestDB.objectGiver(id, kind)
+  local q = id and QuestDB.row(id)
+  if not q then
+    return false
+  end
+  if kind == "accept" then
+    return (nonemptyIds(q[10]) and not nonemptyIds(q[9])) and true or false
+  end
+  if kind == "turnin" then
+    return (nonemptyIds(q[13]) and not nonemptyIds(q[12])) and true or false
+  end
+  return false
+end
+
 function QuestDB.startObjectName(id)
   local q = QuestDB.row(id)
   local oid = q and nonemptyIds(q[10]) and q[10][1]

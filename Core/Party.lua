@@ -560,6 +560,9 @@ end
 
 -- Window lines: one per member, then "Shared:" and "They need:". Titles
 -- come from titleOf(questID) (your own DB), never from received text.
+-- Display.partyParts splits the need lines off by NEED_PREFIX (0.17.9).
+Party.NEED_PREFIX = "They need: "
+
 function Party.lines(world, list, titleOf, mapNameOf)
   local out = {}
   if #list == 0 then
@@ -603,7 +606,7 @@ function Party.lines(world, list, titleOf, mapNameOf)
       if needs < 3 and x.done < x.need and x.done < s.mine.done then
         needs = needs + 1
         local who = #list > 1 and (plainName(x.member.name) .. " ") or ""
-        out[#out + 1] = "They need: " .. title(s.id) .. " (" .. who .. x.done .. "/" .. x.need .. ")"
+        out[#out + 1] = Party.NEED_PREFIX .. title(s.id) .. " (" .. who .. x.done .. "/" .. x.need .. ")"
       end
     end
   end

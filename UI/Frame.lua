@@ -14,36 +14,61 @@ local TOOLTIP_BACKDROP = {
 }
 
 
-local function tooltip(frame, text, detail)
-  frame:SetScript("OnEnter", function(self)
-    if not GameTooltip then
-      return
-    end
-    GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:SetText(text or "", 1, 0.82, 0)
-    if type(detail) == "table" then
-      for i = 1, #detail do
-        if detail[i] and detail[i] ~= "" then
-          GameTooltip:AddLine(detail[i], 0.9, 0.9, 0.9, true)
-        end
+local function showTooltip(owner, text, detail)
+  if not GameTooltip then
+    return
+  end
+  GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+  GameTooltip:SetText(text or "", 1, 0.82, 0)
+  if type(detail) == "table" then
+    for i = 1, #detail do
+      if detail[i] and detail[i] ~= "" then
+        GameTooltip:AddLine(detail[i], 0.9, 0.9, 0.9, true)
       end
-    elseif detail then
-      GameTooltip:AddLine(detail, 0.9, 0.9, 0.9, true)
     end
-    GameTooltip:Show()
-  end)
-  frame:SetScript("OnLeave", function()
-    if GameTooltip then
-      GameTooltip:Hide()
-    end
-  end)
+  elseif detail then
+    GameTooltip:AddLine(detail, 0.9, 0.9, 0.9, true)
+  end
+  GameTooltip:Show()
 end
 
--- 0.10.1 an invisible button over a step line: click shows it on the
--- map, shift-click links the quest.
-local function mapClickArea(parent, fs, getStep)
+local function hideTooltip()
+  if GameTooltip then
+    GameTooltip:Hide()
+  end
+end
+
+local function tooltip(frame, text, detail)
+  frame:SetScript("OnEnter", function(self)
+    showTooltip(self, text, detail)
+  end)
+  frame:SetScript("OnLeave", hideTooltip)
+end
+
+-- 0.17.9 what a click on a window row does, by row key. "map": show the
+-- row's step on the map (0.10.1). "skips": list skips to unskip (0.11.0).
+local ROW_CLICK = {
+  objectives = "map",
+  next = "map",
+  later = "map",
+  skipped = "skips",
+}
+UI.ROW_CLICK = ROW_CLICK
+
+local function rowTip(click)
+  if click == "skips" then
+    return "Skipped", "Click: list skips and unskip one"
+  end
+  return ns.L["SHOW_ON_MAP"] or "Click: show on map", "Shift-click: link the quest in chat"
+end
+
+-- An invisible button over one pooled row (0.10.1 map click, moved onto
+-- the row pool in 0.17.9). w.click and w.step are set on every render, so
+-- one button serves whatever row the slot shows; it is hidden when the
+-- row is not clickable.
+local function rowHitArea(parent, w)
   local b = CreateFrame("Button", nil, parent)
-  b:SetAllPoints(fs)
+  b:SetAllPoints(w.text)
   if b.RegisterForClicks then
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   end
@@ -53,7 +78,7 @@ local function mapClickArea(parent, fs, getStep)
     b:RegisterForDrag("LeftButton")
   end
   b:SetScript("OnClick", function(_, button)
-    UI:overlayClick(button, getStep)
+    UI:rowClick(w, button)
   end)
   b:SetScript("OnDragStart", function()
     UI:overlayDragStart(parent)
@@ -61,7 +86,11 @@ local function mapClickArea(parent, fs, getStep)
   b:SetScript("OnDragStop", function()
     UI:overlayDragStop(parent)
   end)
-  tooltip(b, ns.L["SHOW_ON_MAP"] or "Click: show on map", "Shift-click: link the quest in chat")
+  b:SetScript("OnEnter", function(self)
+    showTooltip(self, rowTip(w.click))
+  end)
+  b:SetScript("OnLeave", hideTooltip)
+  b:Hide()
   return b
 end
 
@@ -73,6 +102,17 @@ function UI:overlayClick(button, getStep)
   end
   UI:onStepClick(getStep())
   return "map"
+end
+
+-- A click on a pooled row: the skip list for Skipped, else the map.
+function UI:rowClick(w, button)
+  if w.click == "skips" and button ~= "RightButton" then
+    UI:toggleSkipList()
+    return "skips"
+  end
+  return UI:overlayClick(button, function()
+    return w.step
+  end)
 end
 
 function UI:overlayDragStart(f)
@@ -189,6 +229,9 @@ function UI:create()
       UI:toggleMenu()
     end
   end)
+  f:SetScript("OnUpdate", function(_, dt)
+    UI:onUpdate(dt)
+  end)
   f:SetScript("OnSizeChanged", function()
     if UI._sizing then
       UI:reflow()
@@ -248,131 +291,23 @@ function UI:create()
   end)
   tooltip(close, ns.L["HIDE"] or "Hide window")
 
-  local meta = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  meta:SetPoint("TOPLEFT", icon, "BOTTOMLEFT", 0, -6)
-  meta:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
-  meta:SetJustifyH("LEFT")
-  meta:SetTextColor(0.78, 0.72, 0.55)
-  self.meta = meta
+  -- 0.17.9 (slice S1 of docs/plans/2026-12-08-guide-window-design.md):
+  -- every row under the title comes from a pool of FontStrings, created on
+  -- demand and reused (UI:acquireRow), laid out by UI:layoutRows. Thin
+  -- divider textures separate the Now, Soon and Info tiers.
+  self.rowPool = {}
+  self.dividers = {}
+  self.rows = {}
 
-  local where = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  where:SetPoint("TOPLEFT", meta, "BOTTOMLEFT", 0, -4)
-  where:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
-  where:SetJustifyH("LEFT")
-  where:SetWordWrap(false)
-  where:SetTextColor(0.95, 0.95, 0.92)
-  self.where = where
-
-  -- 0.9.0: travel legs ("Walk to flight master X > Fly to Y > Turn in Z").
-  local travelLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  travelLine:SetPoint("TOPLEFT", where, "BOTTOMLEFT", 0, -3)
-  travelLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
-  travelLine:SetJustifyH("LEFT")
-  travelLine:SetWordWrap(true)
-  travelLine:SetTextColor(0.55, 0.80, 0.95)
-  self.travelLine = travelLine
-
-  local body = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  body:SetPoint("TOPLEFT", travelLine, "BOTTOMLEFT", 0, -6)
-  body:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
-  body:SetJustifyH("LEFT")
-  body:SetJustifyV("TOP")
-  body:SetTextColor(0.92, 0.90, 0.84)
-  body:SetWordWrap(true)
-  self.body = body
-
-  local objectives = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  objectives:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -4)
-  objectives:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
-  objectives:SetJustifyH("LEFT")
-  objectives:SetJustifyV("TOP")
-  objectives:SetWordWrap(true)
-  self.objectives = objectives
-
-  -- 0.15.0 "Targets: Crystal Spine Basilisk" (result.targets).
-  local targetLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  targetLine:SetPoint("TOPLEFT", objectives, "BOTTOMLEFT", 0, -3)
-  targetLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
-  targetLine:SetJustifyH("LEFT")
-  targetLine:SetWordWrap(false)
-  targetLine:SetTextColor(0.90, 0.45, 0.40)
-  self.targetLine = targetLine
-
-  local nextLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  nextLine:SetPoint("TOPLEFT", targetLine, "BOTTOMLEFT", 0, -3)
-  nextLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
-  nextLine:SetJustifyH("LEFT")
-  nextLine:SetWordWrap(false)
-  nextLine:SetTextColor(0.62, 0.60, 0.55)
-  self.nextLine = nextLine
-
-  local pickupLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  pickupLine:SetPoint("TOPLEFT", nextLine, "BOTTOMLEFT", 0, -3)
-  pickupLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
-  pickupLine:SetJustifyH("LEFT")
-  pickupLine:SetWordWrap(true)
-  pickupLine:SetTextColor(0.85, 0.78, 0.45)
-  self.pickupLine = pickupLine
-
-  local laterLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  laterLine:SetPoint("TOPLEFT", pickupLine, "BOTTOMLEFT", 0, -2)
-  laterLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
-  laterLine:SetJustifyH("LEFT")
-  laterLine:SetWordWrap(false)
-  laterLine:SetTextColor(0.78, 0.55, 0.32)
-  self.laterLine = laterLine
-
-  -- 0.10.1 click a step line to show it on the map (wired here, in code).
-  self.objectivesClick = mapClickArea(f, objectives, function() return UI.currentStep end)
-  self.nextClick = mapClickArea(f, nextLine, function() return UI.nextStep end)
-  self.laterClick = mapClickArea(f, laterLine, function() return UI.laterStep end)
-
-  local awayLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  awayLine:SetPoint("TOPLEFT", laterLine, "BOTTOMLEFT", 0, -2)
-  awayLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
-  awayLine:SetJustifyH("LEFT")
-  awayLine:SetWordWrap(false)
-  awayLine:SetTextColor(0.55, 0.55, 0.52)
-  self.awayLine = awayLine
-
-  -- 0.9.0: trainer reminder ("Train: 3 new spells ..." or the generic line).
-  local trainLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  trainLine:SetPoint("TOPLEFT", awayLine, "BOTTOMLEFT", 0, -2)
-  trainLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
-  trainLine:SetJustifyH("LEFT")
-  trainLine:SetWordWrap(true)
-  trainLine:SetTextColor(0.70, 0.62, 0.95)
-  self.trainLine = trainLine
-
-  -- 0.16.0 Party block (Core/Party.lua): member steps, shared quests,
-  -- "They need". Empty, so zero height, when solo or Party sync is off.
-  local partyLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  partyLine:SetPoint("TOPLEFT", trainLine, "BOTTOMLEFT", 0, -2)
-  partyLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
-  partyLine:SetJustifyH("LEFT")
-  partyLine:SetWordWrap(true)
-  partyLine:SetTextColor(0.55, 0.80, 0.95)
-  self.partyLine = partyLine
-
-  -- 0.11.0 "Skipped (N)": click lists the skips; pick one to unskip it.
-  local skippedLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  skippedLine:SetPoint("TOPLEFT", partyLine, "BOTTOMLEFT", 0, -2)
-  skippedLine:SetJustifyH("LEFT")
-  skippedLine:SetWordWrap(false)
-  skippedLine:SetTextColor(0.60, 0.60, 0.60)
-  self.skippedLine = skippedLine
-  local skippedHit = CreateFrame("Button", nil, f)
-  skippedHit:SetAllPoints(skippedLine)
-  skippedHit:SetScript("OnClick", function()
-    UI:toggleSkipList()
-  end)
-  tooltip(skippedHit, "Skipped", "Click: list skips and unskip one")
-  self.skippedHit = skippedHit
+  -- Shown under the last row when rows do not fit above the button row.
+  local moreLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  moreLine:SetJustifyH("LEFT")
+  moreLine:SetWordWrap(false)
+  moreLine:SetTextColor(0.60, 0.60, 0.58)
+  self.moreLine = moreLine
 
   -- 0.12.0 leveling timer footer: "Lv 34: 41m  |  12.3k XP/h  |  next in 52m".
   local timerLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  timerLine:SetPoint("TOPLEFT", skippedLine, "BOTTOMLEFT", 0, -2)
-  timerLine:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
   timerLine:SetJustifyH("LEFT")
   timerLine:SetWordWrap(false)
   timerLine:SetTextColor(0.55, 0.72, 0.55)
@@ -465,23 +400,12 @@ function UI:create()
   self.grip = grip
 
   self.frame = f
+  -- The fixed FontStrings. Pooled rows take their size from ROW_STYLE
+  -- and the Font scale setting on every layout.
   self.fonts = {
     { fs = title, base = 14 },
-    { fs = meta, base = 12 },
-    { fs = where, base = 13 },
-    { fs = travelLine, base = 11 },
-    { fs = body, base = 13 },
-    { fs = objectives, base = 13 },
-    { fs = targetLine, base = 11 },
-    { fs = nextLine, base = 11 },
-    { fs = pickupLine, base = 11 },
-    { fs = laterLine, base = 11 },
-    { fs = awayLine, base = 11 },
-    -- 0.17.7: these four were missing, so Font scale skipped them.
-    { fs = trainLine, base = 11 },
-    { fs = partyLine, base = 11 },
-    { fs = skippedLine, base = 11 },
     { fs = timerLine, base = 11 },
+    { fs = moreLine, base = 10 },
   }
   self:createMenu()
   self:applyBackdrop()
@@ -534,35 +458,7 @@ function UI:reflow()
   if not f then
     return
   end
-  local wrap = ns.Display.contentWidth(f:GetWidth())
-  if self.body then
-    self.body:SetWidth(wrap)
-  end
-  if self.objectives then
-    self.objectives:SetWidth(wrap)
-  end
-  if self.targetLine then
-    self.targetLine:SetWidth(wrap)
-  end
-  if self.pickupLine then
-    self.pickupLine:SetWidth(wrap)
-  end
-  if self.laterLine then
-    self.laterLine:SetWidth(wrap)
-  end
-  if self.awayLine then
-    self.awayLine:SetWidth(wrap)
-  end
-  if self.travelLine then
-    self.travelLine:SetWidth(wrap)
-  end
-  if self.trainLine then
-    self.trainLine:SetWidth(wrap)
-  end
-  if self.partyLine then
-    self.partyLine:SetWidth(wrap)
-  end
-  self:fitHeight()
+  self:layoutRows()
 end
 
 function UI:resetLayout()
@@ -703,16 +599,17 @@ function UI:syncTimer(noReflow)
 end
 
 -- 0.17.5: redraw the reminder lines between re-plans (PLAYER_MONEY moves
--- the "Mount:" line). Only while a step is shown; refits only on change.
+-- the "Mount:" line). Only while a step is shown; re-renders only when the
+-- reminder text changed since the last render (0.17.9: rows are pooled, so
+-- a re-render is the one way to redraw them).
 function UI:syncReminders()
-  local line, result = self.trainLine, ns.lastResult
-  if not line or not result or not result.current then
+  local last, result = self.lastRender, ns.lastResult
+  if not last or not result or not result.current then
     return
   end
   local text = ns.Display.reminderLines(result) or ""
-  if text ~= (line:GetText() or "") then
-    line:SetText(text)
-    self:fitHeight()
+  if text ~= last.reminders then
+    self:render(last.guide, result, last.world)
   end
 end
 
@@ -881,32 +778,237 @@ local function stringHeight(fs)
   return fs:GetStringHeight() or 12
 end
 
-function UI:fitHeight()
+-- 0.17.9 tiered render (slice S1). Sizes are at Font scale 1. Info rows
+-- are always grey at 10pt; Now and Soon rows may set their own size and
+-- colour in ROW_STYLE; an urgent row lifted into Soon is orange.
+local TIER_STYLE = {
+  now = { size = 13, gap = 4, color = { 0.92, 0.90, 0.84 } },
+  soon = { size = 11, gap = 3, color = { 0.92, 0.90, 0.84 } },
+  info = { size = 10, gap = 2, color = { 0.60, 0.60, 0.58 } },
+}
+local ROW_STYLE = {
+  meta = { size = 12, color = { 0.78, 0.72, 0.55 } },
+  where = { color = { 0.95, 0.95, 0.92 }, noWrap = true },
+  travel = { size = 11, color = { 0.55, 0.80, 0.95 } },
+  objectives = { color = { 1, 1, 1 } },
+  targets = { color = { 0.90, 0.45, 0.40 }, noWrap = true },
+  next = { noWrap = true },
+  pickups = { color = { 0.85, 0.78, 0.45 } },
+}
+local URGENT_COLOR = { 1.0, 0.60, 0.30 }
+local LABEL_COLOR = { 0.55, 0.55, 0.52 }
+UI.TIER_STYLE = TIER_STYLE
+
+-- Window geometry, in pixels from the frame's top edge.
+local HEADER_TOP = 33 -- icon at 11, 16 tall, then 6
+local LABEL_W = 52 -- the Soon label column, text starts after it
+local DIVIDER_ABOVE, DIVIDER_BELOW = 4, 5
+local MORE_H = 14 -- the "+N more" line when rows do not fit
+local BOTTOM = 40 -- button row and progress bar
+UI.BOTTOM = BOTTOM
+
+local function setSize(fs, base, scale)
+  if fs.GetFont then
+    local font, _, flags = fs:GetFont()
+    if font then
+      fs:SetFont(font, base * scale, flags)
+    end
+  end
+end
+
+-- Pool slot i: a label FontString, a text FontString and a click overlay,
+-- created the first time a render needs i rows and reused after that.
+function UI:acquireRow(i)
+  local w = self.rowPool[i]
+  if w then
+    return w
+  end
+  local f = self.frame
+  w = {}
+  w.label = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  w.label:SetJustifyH("LEFT")
+  w.label:SetWordWrap(false)
+  w.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  w.text:SetJustifyH("LEFT")
+  w.text:SetJustifyV("TOP")
+  w.hit = rowHitArea(f, w)
+  self.rowPool[i] = w
+  return w
+end
+
+function UI:acquireDivider(i)
+  local d = self.dividers[i]
+  if not d then
+    d = self.frame:CreateTexture(nil, "ARTWORK")
+    d:SetTexture("Interface\\Buttons\\WHITE8X8")
+    d:SetVertexColor(0.72, 0.58, 0.28, 0.35)
+    self.dividers[i] = d
+  end
+  return d
+end
+
+-- Font, colour and wrap for one row in its slot.
+function UI:styleRow(w, row, scale)
+  local tier = TIER_STYLE[row.tier] or TIER_STYLE.info
+  local own = row.tier ~= "info" and ROW_STYLE[row.key] or nil
+  local color = (row.urgent and URGENT_COLOR) or (own and own.color) or tier.color
+  setSize(w.text, (own and own.size) or tier.size, scale)
+  w.text:SetTextColor(color[1], color[2], color[3])
+  w.text:SetWordWrap(not (own and own.noWrap))
+  setSize(w.label, tier.size, scale)
+  w.label:SetTextColor(LABEL_COLOR[1], LABEL_COLOR[2], LABEL_COLOR[3])
+end
+
+-- Puts the model rows into pool slots (tier order) and the title into the
+-- header; layoutRows positions them. Extra slots are cleared and hidden.
+function UI:fillRows(rows)
+  local titleText, body = "", {}
+  for i = 1, #rows do
+    if rows[i].key == "title" then
+      titleText = rows[i].text
+    else
+      body[#body + 1] = rows[i]
+    end
+  end
+  if self.title then
+    self.title:SetText(titleText)
+  end
+  self.rows = ns.Display.tierOrder(body)
+  for i = 1, #self.rows do
+    local w, row = self:acquireRow(i), self.rows[i]
+    w.click = ROW_CLICK[row.key]
+    w.step = row.step
+    w.label:SetText(row.label or "")
+    w.text:SetText(row.text)
+  end
+  for i = #self.rows + 1, #self.rowPool do
+    local w = self.rowPool[i]
+    w.click, w.step = nil, nil
+    w.label:SetText("")
+    w.text:SetText("")
+  end
+end
+
+--[[
+  Lays the pooled rows out top to bottom, a divider where the tier
+  changes, then the timer footer, and sets the frame height from them.
+  Rows that would reach the button row at the frame's maximum height are
+  hidden and counted on a grey "+N more" line, so nothing spills over the
+  buttons. UI.shownRows and UI.shownDividers record the result.
+]]
+function UI:layoutRows()
   local f = self.frame
   if not f then
     return
   end
-  local h = 14 + 16 + 6
-  h = h + stringHeight(self.meta) + 4
-  h = h + stringHeight(self.where) + 6
-  h = h + stringHeight(self.travelLine) + 3
-  h = h + stringHeight(self.body) + 4
-  h = h + stringHeight(self.objectives) + 3
-  h = h + stringHeight(self.targetLine) + 3
-  h = h + stringHeight(self.nextLine) + 4
-  h = h + stringHeight(self.pickupLine) + 2
-  h = h + stringHeight(self.laterLine) + 2
-  h = h + stringHeight(self.awayLine) + 2
-  h = h + stringHeight(self.trainLine) + 2
-  h = h + stringHeight(self.partyLine) + 2
-  h = h + stringHeight(self.skippedLine) + 2
-  h = h + stringHeight(self.timerLine) + 6
-  h = h + 24 + 10
+  local rows = self.rows or {}
+  local scale = ns.Display.clampFontScale(ns.Settings.get("fontScale"))
+  local wrap = ns.Display.contentWidth(f:GetWidth())
+  local _, minH, _, maxH = ns.Display.frameSizeBounds()
+
+  -- Measure every row and where it would sit with nothing hidden.
+  local tops, bottoms, divs = {}, {}, {}
+  local y = HEADER_TOP
+  for i = 1, #rows do
+    local row, w = rows[i], self.rowPool[i]
+    self:styleRow(w, row, scale)
+    local textX = row.label and LABEL_W or 0
+    w.text:SetWidth(wrap - textX)
+    w.label:SetWidth(LABEL_W - 4)
+    local h = math.max(stringHeight(w.text), stringHeight(w.label))
+    if i > 1 then
+      local prev = rows[i - 1]
+      if prev.tier ~= row.tier then
+        divs[i] = y + DIVIDER_ABOVE
+        y = divs[i] + 1 + DIVIDER_BELOW
+      else
+        y = y + (TIER_STYLE[prev.tier] or TIER_STYLE.info).gap
+      end
+    end
+    tops[i], bottoms[i] = y, y + h
+    y = y + h
+  end
+
+  -- How many rows fit above the timer footer and the button row.
+  local timerH = stringHeight(self.timerLine)
+  local footer = timerH > 0 and (timerH + 4) or 0
+  local limit = maxH - BOTTOM - footer
+  local shown = #rows
+  if shown > 0 and bottoms[shown] > limit then
+    shown = 0
+    for i = 1, #rows do
+      if bottoms[i] + MORE_H <= limit then
+        shown = i
+      end
+    end
+  end
+
+  -- Place the shown rows and their dividers; hide the rest of the pool.
+  local nDiv = 0
+  for i = 1, #self.rowPool do
+    local w = self.rowPool[i]
+    if i <= shown then
+      local row = rows[i]
+      local textX = row.label and LABEL_W or 0
+      w.text:ClearAllPoints()
+      w.text:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + textX, -tops[i])
+      w.text:Show()
+      if row.label then
+        w.label:ClearAllPoints()
+        w.label:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -tops[i])
+        w.label:Show()
+      else
+        w.label:Hide()
+      end
+      if w.click then
+        w.hit:Show()
+      else
+        w.hit:Hide()
+      end
+      if divs[i] then
+        nDiv = nDiv + 1
+        local d = self:acquireDivider(nDiv)
+        d:ClearAllPoints()
+        d:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -divs[i])
+        d:SetSize(wrap, 1)
+        d:Show()
+      end
+    else
+      w.text:Hide()
+      w.label:Hide()
+      w.hit:Hide()
+    end
+  end
+  for i = nDiv + 1, #self.dividers do
+    self.dividers[i]:Hide()
+  end
+  self.shownRows, self.shownDividers = shown, nDiv
+
+  local bottom = shown > 0 and bottoms[shown] or HEADER_TOP
+  local more = self.moreLine
+  if more then
+    if shown < #rows then
+      more:SetText("+" .. (#rows - shown) .. " more")
+      more:ClearAllPoints()
+      more:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -(bottom + 2))
+      more:SetWidth(wrap)
+      bottom = bottom + MORE_H
+    else
+      more:SetText("")
+    end
+  end
+  if self.timerLine then
+    self.timerLine:ClearAllPoints()
+    self.timerLine:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -(bottom + 4))
+    self.timerLine:SetWidth(wrap)
+    bottom = bottom + footer
+  end
+
+  local h = bottom + 6 + BOTTOM
   local _, savedH = ns.Progress.getFrameSize()
   if savedH and savedH > h then
     h = savedH
   end
-  local _, minH, _, maxH = ns.Display.frameSizeBounds()
   if h < minH then
     h = minH
   end
@@ -918,55 +1020,54 @@ function UI:fitHeight()
   end
 end
 
--- 0.17.7 row key -> the named FontString that shows it. Rows that share a
--- FontString (the reminder lines) are joined with line breaks, in model
--- order. Slice S1 replaces the named FontStrings with a row pool.
-local ROW_FIELD = {
-  title = "title",
-  meta = "meta",
-  where = "where",
-  travel = "travelLine",
-  body = "body",
-  objectives = "objectives",
-  targets = "targetLine",
-  next = "nextLine",
-  pickups = "pickupLine",
-  later = "laterLine",
-  away = "awayLine",
-  logFull = "trainLine",
-  crowd = "trainLine",
-  train = "trainLine",
-  bind = "trainLine",
-  vendor = "trainLine",
-  classQuests = "trainLine",
-  mount = "trainLine",
-  party = "partyLine",
-  skipped = "skippedLine",
-}
-UI.ROW_FIELD = ROW_FIELD
+-- Kept for callers that refit after one line changes (syncTimer).
+function UI:fitHeight()
+  self:layoutRows()
+end
 
--- Every FontString the model fills, so a row that is absent clears it.
-local MODEL_FIELDS = {
-  "title", "meta", "where", "travelLine", "body", "objectives", "targetLine",
-  "nextLine", "pickupLine", "laterLine", "awayLine", "trainLine", "partyLine",
-  "skippedLine",
-}
+-- 0.17.9 the player's position now, read exactly as Arrow:tick reads it
+-- (on the step's own map when possible), as { mapID, x, y } in percent.
+function UI.livePosition(step)
+  local targetMap = step and step.where and step.where.mapID
+  local mapID, x, y = ns.Compat.playerXYForStep(targetMap)
+  if not x or not y then
+    return nil
+  end
+  x, y = ns.Util.toPercent(x, y)
+  return { mapID = mapID, x = x, y = y }
+end
 
-function UI:fillRows(rows)
-  local texts = {}
+-- The Where row's yards follow the player between re-plans, on the same
+-- beat as the arrow would notice (the window's OnUpdate, while shown).
+UI.WHERE_REFRESH = 0.25 -- seconds
+
+function UI:onUpdate(dt)
+  self._whereClock = (self._whereClock or 0) + (dt or 0)
+  if self._whereClock < UI.WHERE_REFRESH then
+    return
+  end
+  self._whereClock = 0
+  self:syncWhere()
+end
+
+-- Redraws the Where row from the live position. The row does not wrap,
+-- so its height never changes and no relayout is needed.
+function UI:syncWhere()
+  local step, last, rows = self.currentStep, self.lastRender, self.rows
+  if not step or not last or not rows then
+    return nil
+  end
   for i = 1, #rows do
-    local row = rows[i]
-    local field = ROW_FIELD[row.key]
-    if field then
-      texts[field] = texts[field] and (texts[field] .. "\n" .. row.text) or row.text
+    if rows[i].key == "where" then
+      local text = ns.Display.whereHint(step, last.world, UI.livePosition(step))
+      if text ~= "" and text ~= rows[i].text then
+        rows[i].text = text
+        self.rowPool[i].text:SetText(text)
+      end
+      return rows[i].text
     end
   end
-  for i = 1, #MODEL_FIELDS do
-    local fs = self[MODEL_FIELDS[i]]
-    if fs then
-      fs:SetText(texts[MODEL_FIELDS[i]] or "")
-    end
-  end
+  return nil
 end
 
 function UI:showEmpty(msg)
@@ -974,10 +1075,11 @@ function UI:showEmpty(msg)
     return
   end
   self.currentStep = nil
+  self.lastRender = nil
   self.icon:SetTexture(ns.Display.kindIcon("goto"))
   self:fillRows({
-    { key = "title", text = "TrueLevel" },
-    { key = "body", text = msg or ns.L["NO_GUIDE"] or "No guide loaded." },
+    { key = "title", tier = "now", text = "TrueLevel" },
+    { key = "body", tier = "now", text = msg or ns.L["NO_GUIDE"] or "No guide loaded." },
   })
   self.bar:SetValue(0)
   if self.whyHit then
@@ -994,8 +1096,10 @@ function UI:render(guide, result, world)
     guide = guide,
     showNext = ns.Settings.get("showNext"),
     progress = ns.Progress.forGuide(guide.id),
+    live = result.current and UI.livePosition(result.current) or nil,
   })
   self:fillRows(rows)
+  self.lastRender = { guide = guide, world = world, reminders = ns.Display.reminderLines(result) or "" }
 
   if result.done or not result.current then
     self.currentStep = nil
@@ -1011,8 +1115,6 @@ function UI:render(guide, result, world)
   local step = result.current
   self.currentStep = step
   self.icon:SetTexture(ns.Display.kindIcon(step.kind))
-  self.nextStep = result.next
-  self.laterStep = result.later and result.later[1] or nil
   self:syncUndo()
   self:syncTimer(true)
 

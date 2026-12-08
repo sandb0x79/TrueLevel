@@ -488,7 +488,7 @@ function Vendor.planInfo(world, progress, current)
   end
   local here = zoneOf(world.mapID)
   local there = current and current.where and current.where.mapID and zoneOf(current.where.mapID)
-  local lines = {}
+  local lines, kinds = {}, {}
   local isCurrent = false
   for i = 1, #needs do
     local need = needs[i]
@@ -509,9 +509,11 @@ function Vendor.planInfo(world, progress, current)
         end
       end
       lines[#lines + 1] = VERB[need.kind] .. where .. ": " .. Vendor.needText(need)
+      -- 0.17.9: kinds[i] is lines[i]'s need, so the window can lift repair.
+      kinds[#kinds + 1] = need.kind
     end
   end
-  return { needs = needs, lines = lines, isCurrent = isCurrent }
+  return { needs = needs, lines = lines, kinds = kinds, isCurrent = isCurrent }
 end
 
 -- /tl vendor lines from a state table (see Vendor.readState).

@@ -1,0 +1,352 @@
+-- 0.17.9 slice S1 of docs/plans/2026-12-08-guide-window-design.md: the
+-- window renders model rows from a pool of FontStrings, tier by tier with
+-- dividers, and never lets a row reach the button row. Driven through
+-- UI/Frame.lua with a recording CreateFrame mock (no client).
+-- Also the two 0.17.9 bug fixes: the Where row's yards come from the same
+-- live position and formula as the arrow, and an object giver reads
+-- "Click <name>" under the arrow.
+local H = arg.harness
+local ns = TrueLevel
+local D = ns.Display
+local F = _G.WindowFixtures
+
+local created -- every FontString the mock made, to prove reuse
+
+local function mock(kind)
+  local o = { kind = kind, shown = true, scripts = {} }
+  local m = {}
+  function m.SetText(self, s)
+    self.text = s
+  end
+  function m.GetText(self)
+    return self.text
+  end
+  function m.SetFont(self, _, size)
+    self.size = size
+  end
+  function m.GetFont(self)
+    return "Fonts\\FRIZQT__.TTF", self.size or 12, ""
+  end
+  -- One line is 1.2 x the font size; every "\n" adds a line.
+  function m.GetStringHeight(self)
+    local t = self.text or ""
+    if t == "" then
+      return 0
+    end
+    local n = 1
+    for _ in t:gmatch("\n") do
+      n = n + 1
+    end
+    return math.floor((self.size or 12) * 1.2 + 0.5) * n
+  end
+  function m.SetPoint(self, p, rel, rp, x, y)
+    self.point = { p, rel, rp, x, y }
+  end
+  function m.ClearAllPoints(self)
+    self.point = nil
+  end
+  function m.Show(self)
+    self.shown = true
+  end
+  function m.Hide(self)
+    self.shown = false
+  end
+  function m.IsShown(self)
+    return self.shown
+  end
+  function m.SetHeight(self, h)
+    self.height = h
+  end
+  function m.GetHeight(self)
+    return self.height or 118
+  end
+  function m.SetWidth(self, w)
+    self.width = w
+  end
+  function m.GetWidth(self)
+    return self.width or 300
+  end
+  function m.SetSize(self, w, h)
+    self.width, self.height = w, h
+  end
+  function m.SetScript(self, k, fn)
+    self.scripts[k] = fn
+  end
+  function m.CreateFontString()
+    local fs = mock("fs")
+    created[#created + 1] = fs
+    return fs
+  end
+  function m.CreateTexture()
+    return mock("tex")
+  end
+  return setmetatable(o, {
+    -- Unknown methods (capitalised) are no-ops; unset data fields are nil.
+    __index = function(_, k)
+      if m[k] then
+        return m[k]
+      end
+      if type(k) == "string" and k:match("^%u") then
+        return function() end
+      end
+      return nil
+    end,
+  })
+end
+
+-- Loads UI/Frame.lua against the mock, runs fn(UI), restores globals.
+local function withWindow(fontScale, fn)
+  local prevAccount, prevNs = TrueLevelAccountDB, ns.accountDB
+  local prevCreate, prevParent, prevUI = _G.CreateFrame, _G.UIParent, ns.UI
+  local prevXY = ns.Compat.playerXYForStep
+  TrueLevelAccountDB = ns.Progress.defaultsAccount()
+  ns.accountDB = TrueLevelAccountDB
+  created = {}
+  local ok, err = pcall(function()
+    ns.Settings.set("fontScale", fontScale or 1)
+    _G.CreateFrame = function()
+      return mock("frame")
+    end
+    _G.UIParent = mock("frame")
+    local root = _G.TrueLevelRoot or "."
+    assert(loadfile(root .. "/UI/Frame.lua"))()
+    local UI = ns.UI
+    UI.createMenu = function() end
+    UI.applyVisibility = function() end
+    UI.syncHearth = function() end
+    UI:create()
+    fn(UI)
+  end)
+  _G.CreateFrame, _G.UIParent, ns.UI = prevCreate, prevParent, prevUI
+  ns.Compat.playerXYForStep = prevXY
+  TrueLevelAccountDB, ns.accountDB = prevAccount, prevNs
+  if not ok then
+    error(err, 0)
+  end
+end
+
+local function busyRows()
+  return D.windowModel(F.busyResult(), F.busyWorld(), { guide = F.guide, showNext = true, progress = F.busyProgress() })
+end
+
+local function show(UI, rows, timer)
+  UI.timerLine:SetText(timer or "Lv 35: 41m")
+  UI:fillRows(rows)
+  UI:layoutRows()
+end
+
+-- Every shown row, label and the timer end above the button row.
+local function assertAboveButtons(UI)
+  local limit = UI.frame.height - UI.BOTTOM
+  for i = 1, UI.shownRows do
+    local fs = UI.rowPool[i].text
+    H.isTrue(fs.shown, "row " .. i .. " shown")
+    local bottom = -fs.point[5] + fs:GetStringHeight()
+    H.isTrue(bottom <= limit, string.format("row %d (%s) ends at %d, buttons at %d", i, UI.rows[i].key, bottom, limit))
+  end
+  local t = UI.timerLine
+  H.isTrue(-t.point[5] + t:GetStringHeight() <= limit, "timer above the buttons")
+end
+
+H.describe("0.17.9 tiered window render (S1)", function()
+  H.it("busy level 35: one pooled slot per row, tier order, two dividers, nothing below the buttons", function()
+    withWindow(1, function(UI)
+      local rows = busyRows()
+      show(UI, rows)
+      H.eq(#UI.rowPool, #rows - 1, "every row but the title has a slot")
+      H.eq(UI.title.text, rows[1].text, "the title stays in the header")
+      local rank = { now = 1, soon = 2, info = 3 }
+      for i = 2, #UI.rows do
+        H.isTrue(rank[UI.rows[i - 1].tier] <= rank[UI.rows[i].tier], "tier order at " .. UI.rows[i].key)
+      end
+      H.eq(UI.shownDividers, 2, "Now|Soon and Soon|Info")
+      local shownDiv = 0
+      for i = 1, #UI.dividers do
+        if UI.dividers[i].shown then
+          shownDiv = shownDiv + 1
+        end
+      end
+      H.eq(shownDiv, 2)
+      H.isTrue(UI.frame.height <= select(4, D.frameSizeBounds()), "height within the cap")
+      assertAboveButtons(UI)
+    end)
+  end)
+
+  H.it("Soon rows show a muted label column; Info rows are grey at 10pt", function()
+    withWindow(1, function(UI)
+      show(UI, busyRows())
+      for i = 1, UI.shownRows do
+        local row, w = UI.rows[i], UI.rowPool[i]
+        if row.label then
+          H.eq(w.label.text, row.label)
+          H.isTrue(w.label.shown, row.key .. " label shown")
+          H.isTrue(w.text.point[4] > w.label.point[4], row.key .. " text right of its label")
+        else
+          H.isTrue(not w.label.shown, row.key .. " has no label")
+        end
+        if row.tier == "info" then
+          H.eq(w.text.size, 10, row.key .. " info size")
+        elseif row.tier == "soon" then
+          H.eq(w.text.size, 11, row.key .. " soon size")
+        end
+      end
+    end)
+  end)
+
+  H.it("Font scale resizes pooled rows and the fixed lines", function()
+    withWindow(1.2, function(UI)
+      show(UI, busyRows())
+      local scale = D.clampFontScale(1.2)
+      H.eq(UI.title.size, 14 * scale)
+      H.eq(UI.timerLine.size, 11 * scale)
+      for i = 1, UI.shownRows do
+        if UI.rows[i].tier == "info" then
+          H.eq(UI.rowPool[i].text.size, 10 * scale, UI.rows[i].key)
+        end
+      end
+    end)
+  end)
+
+  H.it("a second render reuses the pooled FontStrings", function()
+    withWindow(1, function(UI)
+      show(UI, busyRows())
+      local made, slots = #created, {}
+      for i = 1, #UI.rowPool do
+        slots[i] = UI.rowPool[i].text
+      end
+      -- A short model hides the extra slots and makes nothing new.
+      show(UI, D.windowModel({ done = true }, {}, { guide = F.guide }))
+      H.eq(#UI.rowPool, #slots)
+      H.eq(UI.shownRows, 1)
+      H.isTrue(not UI.rowPool[2].text.shown, "slot 2 hidden")
+      show(UI, busyRows())
+      H.eq(#created, made, "no new FontStrings")
+      for i = 1, #slots do
+        H.isTrue(UI.rowPool[i].text == slots[i], "slot " .. i .. " reused")
+      end
+    end)
+  end)
+
+  H.it("too many rows: the rest is counted on a +N more line, never drawn over the buttons", function()
+    withWindow(1, function(UI)
+      local result = F.busyResult()
+      local lines = {}
+      for i = 1, 40 do
+        lines[i] = "Class quest available: Q" .. i .. " in Z"
+      end
+      result.classQuests = { lines = lines }
+      local rows = D.windowModel(result, F.busyWorld(), { guide = F.guide, showNext = true, progress = F.busyProgress() })
+      show(UI, rows)
+      local hidden = (#rows - 1) - UI.shownRows
+      H.isTrue(hidden > 0, "some rows hidden")
+      H.eq(UI.moreLine.text, "+" .. hidden .. " more")
+      assertAboveButtons(UI)
+      -- Negative control: a short window has no "+N more".
+      show(UI, D.windowModel({ done = true }, {}, { guide = F.guide }))
+      H.eq(UI.moreLine.text, "")
+    end)
+  end)
+
+  H.it("clicks follow the row into its pooled slot: Next to the map, Skipped to the skip list", function()
+    withWindow(1, function(UI)
+      local result = F.busyResult()
+      result.vendor, result.classQuests, result.train, result.bindHint = nil, nil, nil, nil
+      local rows = D.windowModel(result, F.busyWorld(), { guide = F.guide, showNext = true, progress = F.busyProgress() })
+      show(UI, rows)
+      local mapped, listed
+      UI.onStepClick = function(_, step)
+        mapped = step
+      end
+      UI.toggleSkipList = function()
+        listed = true
+      end
+      local byKey = {}
+      for i = 1, UI.shownRows do
+        byKey[UI.rows[i].key] = UI.rowPool[i]
+      end
+      H.notNil(byKey.next, "next shown")
+      H.notNil(byKey.skipped, "skipped shown")
+      H.isTrue(byKey.next.hit.shown and byKey.skipped.hit.shown and byKey.objectives.hit.shown)
+      H.isTrue(not byKey.meta.hit.shown, "a plain row has no click overlay")
+      H.eq(UI:rowClick(byKey.next, "LeftButton"), "map")
+      H.isTrue(mapped == result.next, "next row maps its step")
+      H.eq(UI:rowClick(byKey.skipped, "LeftButton"), "skips")
+      H.isTrue(listed, "skip list opened")
+      H.eq(UI:rowClick(byKey.objectives, "LeftButton"), "map")
+      H.isTrue(mapped == result.current)
+    end)
+  end)
+end)
+
+H.describe("0.17.9 window yards agree with the arrow", function()
+  -- The Hidden Key: Bookie Herod's Records at 43.7, 9.4 in Stranglethorn.
+  local function keyStep()
+    return {
+      id = "a30-328-a", kind = "accept", quest = 328, title = "The Hidden Key",
+      text = "If you found Bookie Herod's Records, accept The Hidden Key.",
+      where = { mapID = 1434, map = "Stranglethorn Vale", x = 43.7, y = 9.4, npc = "Bookie Herod's Records" },
+    }
+  end
+  -- The resolve-time snapshot: a subzone map, far off in its coordinates.
+  local staleWorld = { mapID = 1429, x = 10.0, y = 80.0, onQuest = {} }
+
+  H.it("whereHint uses the live position the arrow uses, not the stale snapshot", function()
+    local step = keyStep()
+    local live = { mapID = 1434, x = 43.8, y = 9.4 }
+    local arrowYards = D.stepYards(step, live.mapID, live.x, live.y)
+    H.isTrue(arrowYards and arrowYards < 10, "standing on it: " .. tostring(arrowYards))
+    local text = D.whereHint(step, staleWorld, live)
+    H.isTrue(text:find(D.arrowDistance(step, arrowYards, staleWorld), 1, true) ~= nil, text)
+    -- Negative control: without the live position the stale snapshot is far.
+    local stale = D.whereHint(step, staleWorld)
+    H.isTrue(stale ~= text, "stale snapshot differs: " .. stale)
+  end)
+
+  H.it("the window refreshes the Where row from the live position on its beat", function()
+    withWindow(1, function(UI)
+      local step = keyStep()
+      local result = { current = step, doneCount = 1, totalCount = 2 }
+      local rows = D.windowModel(result, staleWorld, { guide = F.guide })
+      show(UI, rows)
+      UI.currentStep = step
+      UI.lastRender = { guide = F.guide, world = staleWorld, reminders = "" }
+      ns.Compat.playerXYForStep = function(mapID)
+        H.eq(mapID, 1434, "asked on the step's own map, as the arrow asks")
+        return 1434, 0.438, 0.094
+      end
+      UI:onUpdate(0.1)
+      local slot
+      for i = 1, #UI.rows do
+        if UI.rows[i].key == "where" then
+          slot = UI.rowPool[i]
+        end
+      end
+      local yards = D.arrowDistance(step, D.stepYards(step, 1434, 43.8, 9.4), staleWorld)
+      local want = "Stranglethorn Vale  ·  43.7, 9.4  ·  " .. yards
+      H.isTrue(slot.text.text ~= want, "not refreshed before the beat: " .. slot.text.text)
+      UI:onUpdate(0.2)
+      H.eq(slot.text.text, want)
+    end)
+  end)
+end)
+
+H.describe("0.17.9 object givers say Click under the arrow", function()
+  H.it("The Hidden Key (object starter) reads Click Bookie Herod's Records", function()
+    local step = {
+      kind = "accept", quest = 328, title = "The Hidden Key",
+      where = { mapID = 1434, x = 43.7, y = 9.4, npc = "Bookie Herod's Records" },
+    }
+    H.eq(D.arrowObjective(step, {}), "Click Bookie Herod's Records")
+    step.kind = "turnin"
+    H.eq(D.arrowObjective(step, {}), "Click Bookie Herod's Records", "its ender is an object too")
+  end)
+
+  H.it("an NPC giver still reads Talk to; where.object overrides the DB both ways", function()
+    local npc = { kind = "accept", quest = 200, title = "Bookie Herod", where = { npc = "Lieutenant Doren" } }
+    H.eq(D.arrowObjective(npc, {}), "Talk to Lieutenant Doren")
+    npc.where.object = true
+    H.eq(D.arrowObjective(npc, {}), "Click Lieutenant Doren")
+    local obj = { kind = "accept", quest = 328, title = "The Hidden Key", where = { npc = "Records", object = false } }
+    H.eq(D.arrowObjective(obj, {}), "Talk to Records")
+  end)
+end)

@@ -54,7 +54,7 @@ local function busyResult()
     crowd = { text = "Crowded here: try the north camp (120 yd)" },
     train = { reminder = { text = "Train: 2 new spells" } },
     bindHint = { step = { text = "Set hearth at Booty Bay" } },
-    vendor = { lines = { "Repair: 40%", "Ammo: 180 left", "Food: 4 left" } },
+    vendor = { lines = { "Repair: 40%", "Ammo: 180 left", "Food: 4 left" }, kinds = { "repair", "ammo", "food" } },
     classQuests = { lines = { "Class quest available: A in B", "Class quest available: C in D" } },
     mount = { show = true, have = 230000, target = 1200000, level = 35, onTrack = true },
     doneCount = 10, totalCount = 40,
@@ -79,8 +79,11 @@ local function busyProgress()
   return { skipped = {}, skippedQuests = { [301] = true }, forceDone = {} }
 end
 
+-- Shared with tests/window_frame_spec.lua (runs after this file).
+_G.WindowFixtures = { guide = guide, busyResult = busyResult, busyWorld = busyWorld, busyProgress = busyProgress }
+
 local BUSY_KEYS = "title,meta,where,travel,body,objectives,targets,next,pickups,later,away,"
-  .. "logFull,crowd,train,bind,vendor,classQuests,mount,skipped"
+  .. "logFull,crowd,train,bind,repair,vendor,classQuests,mount,skipped"
 
 H.describe("0.17.7 window model (S0)", function()
   H.it("idle: a finished guide shows only its title and the done line", function()
@@ -95,11 +98,14 @@ H.describe("0.17.7 window model (S0)", function()
   H.it("busy level 35 solo: keys, order and tiers", function()
     local rows = D.windowModel(busyResult(), busyWorld(), { guide = guide, showNext = true, progress = busyProgress() })
     H.eq(keysOf(rows), BUSY_KEYS)
+    -- 0.17.9: Targets moved to Soon; log full, crowded and repair are
+    -- urgent, so they are lifted from Info into Soon.
     local want = {
       title = "now", meta = "now", where = "now", travel = "now", body = "now",
-      objectives = "now", targets = "now", next = "soon", pickups = "soon",
-      later = "info", away = "info", logFull = "info", crowd = "info", train = "info",
-      bind = "info", vendor = "info", classQuests = "info", mount = "info", skipped = "info",
+      objectives = "now", targets = "soon", next = "soon", pickups = "soon",
+      later = "info", away = "info", logFull = "soon", crowd = "soon", train = "info",
+      bind = "info", repair = "soon", vendor = "info", classQuests = "info", mount = "info",
+      skipped = "info",
     }
     for i = 1, #rows do
       H.eq(rows[i].tier, want[rows[i].key], rows[i].key)
@@ -119,16 +125,22 @@ H.describe("0.17.7 window model (S0)", function()
     local objs = D.objectiveLines(step, world)
     H.eq(#objs, 2)
     H.eq(r.objectives.text, "|cffffffff" .. objs[1].text .. "|r\n|cff888888" .. objs[2].text .. "|r")
-    H.eq(r.targets.text, ns.Targeting.line(result.targets))
-    H.eq(r.next.text, D.nextHint(result.next))
-    H.eq(r.pickups.text, D.pickupHint(result.pickups, 3))
+    -- 0.17.9 labelled Soon rows: label column plus value equals the builder.
+    H.eq(r.targets.label, "Targets")
+    H.eq(r.targets.label .. ": " .. r.targets.text, ns.Targeting.line(result.targets))
+    H.eq(r.next.label, "Next")
+    H.eq(r.next.label .. ": " .. r.next.text, D.nextHint(result.next))
+    H.eq(r.pickups.label, "Pick up")
+    H.eq(r.pickups.label .. ": " .. r.pickups.text, D.pickupHint(result.pickups, 3))
+    H.isNil(r.logFull.label, "urgent rows have no label")
+    H.isNil(r.later.label, "info rows have no label")
     H.eq(r.later.text, D.laterHint(result.later))
     H.eq(r.away.text, D.awayHint(result.away))
     H.eq(r.skipped.text, D.skippedLine(progress, guide))
     -- The reminder rows, joined in model order, are the old reminder block.
     local rows = D.windowModel(result, world, { guide = guide, showNext = true, progress = progress })
     local reminder = { logFull = true, crowd = true, train = true, bind = true,
-      vendor = true, classQuests = true, mount = true }
+      repair = true, vendor = true, classQuests = true, mount = true }
     local bits = {}
     for i = 1, #rows do
       if reminder[rows[i].key] then
@@ -154,7 +166,7 @@ H.describe("0.17.7 window model (S0)", function()
     H.isNil(r.skipped)
   end)
 
-  H.it("full group: the party block is one info row after the reminders", function()
+  H.it("full group: the party block is an info row, They need an urgent Soon row", function()
     local result = busyResult()
     result.logFull, result.crowd, result.train, result.bindHint = nil, nil, nil, nil
     result.vendor, result.classQuests, result.mount = nil, nil, nil
@@ -163,18 +175,71 @@ H.describe("0.17.7 window model (S0)", function()
       "Shared: Raptor Hunting", "They need: Investigate the Camp",
     }
     local rows = D.windowModel(result, busyWorld(), { guide = guide, showNext = true })
-    H.eq(keysOf(rows), "title,meta,where,travel,body,objectives,targets,next,pickups,later,away,party")
-    local last = rows[#rows]
-    H.eq(last.tier, "info")
-    H.eq(last.text, D.partyBlock(result))
+    H.eq(keysOf(rows), "title,meta,where,travel,body,objectives,targets,next,pickups,later,away,party,partyNeed")
+    local r = byKey(rows)
+    H.eq(r.party.tier, "info")
+    H.eq(r.partyNeed.tier, "soon")
+    H.eq(r.partyNeed.home, "info")
+    H.eq(r.partyNeed.text, "They need: Investigate the Camp")
+    -- Re-joined, the two rows are today's party block.
+    H.eq(r.party.text .. "\n" .. r.partyNeed.text, D.partyBlock(result))
+  end)
+
+  H.it("a party with no They need line has no urgent row", function()
+    local result = busyResult()
+    result.party = { "Anna: Raptor Hunting" }
+    local r = byKey(D.windowModel(result, busyWorld(), { guide = guide, showNext = true }))
+    H.eq(r.party.text, D.partyBlock(result))
+    H.isNil(r.partyNeed)
+  end)
+
+  H.it("repair below threshold is its own urgent row; ammo and food stay in Info", function()
+    local result = busyResult()
+    local r = byKey(D.windowModel(result, busyWorld(), { guide = guide, showNext = true }))
+    H.eq(r.repair.text, "Repair: 40%")
+    H.eq(r.repair.tier, "soon")
+    H.eq(r.repair.home, "info")
+    H.isTrue(r.repair.urgent == true)
+    H.eq(r.vendor.text, "Ammo: 180 left\nFood: 4 left")
+    H.eq(r.vendor.tier, "info")
+    H.eq(r.repair.text .. "\n" .. r.vendor.text, D.vendorLine(result))
+    -- Negative control: no repair need, no repair row and nothing lifted.
+    result.vendor = { lines = { "Ammo: 180 left" }, kinds = { "ammo" } }
+    local r2 = byKey(D.windowModel(result, busyWorld(), { guide = guide, showNext = true }))
+    H.isNil(r2.repair)
+    H.eq(r2.vendor.tier, "info")
+  end)
+
+  H.it("urgent lift: tierOrder puts log full and repair in Soon, before every Info row", function()
+    local rows = D.tierOrder(D.windowModel(busyResult(), busyWorld(), { guide = guide, showNext = true, progress = busyProgress() }))
+    H.eq(keysOf(rows), "title,meta,where,travel,body,objectives,targets,next,pickups,logFull,crowd,repair,"
+      .. "later,away,train,bind,vendor,classQuests,mount,skipped")
+    local rank = { now = 1, soon = 2, info = 3 }
+    for i = 2, #rows do
+      H.isTrue(rank[rows[i - 1].tier] <= rank[rows[i].tier], "tier order at " .. rows[i].key)
+    end
+  end)
+
+  H.it("Vendor.planInfo lists each line's need kind", function()
+    local V = ns.Vendor
+    local saved = V.needs
+    V.needs = function()
+      return { { kind = "repair", have = 20, threshold = 30 }, { kind = "food", have = 2, threshold = 10 } }
+    end
+    local ok, info = pcall(V.planInfo, { mapID = 1434 }, nil, nil)
+    V.needs = saved
+    H.isTrue(ok, tostring(info))
+    H.eq(#info.lines, 2)
+    H.eq(info.kinds[1], "repair")
+    H.eq(info.kinds[2], "food")
   end)
 
   H.it("every key the model can emit has a tier entry, and only valid tiers", function()
     local valid = { now = true, soon = true, info = true }
     local result = busyResult()
-    result.party = { "Anna: Raptor Hunting" }
+    result.party = { "Anna: Raptor Hunting", "They need: Investigate the Camp" }
     local rows = D.windowModel(result, busyWorld(), { guide = guide, showNext = true, progress = busyProgress() })
-    H.eq(#rows, 20, "busy plus party emits every key")
+    H.eq(#rows, 22, "busy plus party emits every key")
     for i = 1, #rows do
       local entry = D.ROW_TIERS[rows[i].key]
       H.notNil(entry, "tier entry for " .. rows[i].key)
@@ -185,99 +250,19 @@ H.describe("0.17.7 window model (S0)", function()
     end
   end)
 
-  H.it("urgent flag marks log full and crowded only (ruling 4)", function()
-    H.isTrue(D.ROW_TIERS.logFull.urgent == true)
-    H.isTrue(D.ROW_TIERS.crowd.urgent == true)
-    H.isTrue(not D.ROW_TIERS.mount.urgent)
+  H.it("urgent flag marks log full, crowded, repair and They need only (ruling 4)", function()
+    local urgent = {}
+    for key, entry in pairs(D.ROW_TIERS) do
+      if entry.urgent then
+        urgent[#urgent + 1] = key
+      end
+    end
+    table.sort(urgent)
+    H.eq(table.concat(urgent, ","), "crowd,logFull,partyNeed,repair")
     for key, entry in pairs(D.ROW_TIERS) do
       if entry.urgent then
         H.eq(entry.tier, "info", key .. " is urgent, so it must be an info row")
       end
-    end
-  end)
-end)
-
--- Font scale: UI:create's fonts table resizes the four lines that were
--- missing before 0.17.7. A catch-all frame mock: every method is a no-op,
--- CreateFontString records SetFont sizes.
-local function mockObject()
-  return setmetatable({}, {
-    __index = function(_, k)
-      if k == "size" or k == "text" then
-        return nil
-      elseif k == "CreateFontString" or k == "CreateTexture" then
-        return function()
-          return mockObject()
-        end
-      elseif k == "GetFont" then
-        return function()
-          return "Fonts\\FRIZQT__.TTF", 12, ""
-        end
-      elseif k == "SetFont" then
-        return function(self, _, size)
-          self.size = size
-        end
-      elseif k == "GetText" then
-        return function(self)
-          return self.text
-        end
-      elseif k == "SetText" then
-        return function(self, s)
-          self.text = s
-        end
-      end
-      return function() end
-    end,
-  })
-end
-
-H.describe("0.17.7 Font scale covers every window line", function()
-  H.it("travel, reminders, party and skipped scale with fontScale", function()
-    local prevAccount, prevNs = TrueLevelAccountDB, ns.accountDB
-    local prevCreate, prevParent, prevUI = _G.CreateFrame, _G.UIParent, ns.UI
-    TrueLevelAccountDB = ns.Progress.defaultsAccount()
-    ns.accountDB = TrueLevelAccountDB
-    local ok, err = pcall(function()
-      ns.Settings.set("fontScale", 1.2)
-      _G.CreateFrame = function()
-        return mockObject()
-      end
-      _G.UIParent = mockObject()
-      local root = _G.TrueLevelRoot or "."
-      assert(loadfile(root .. "/UI/Frame.lua"))()
-      local UI = ns.UI
-      UI.createMenu = function() end
-      UI.reflow = function() end
-      UI.applyVisibility = function() end
-      UI.syncHearth = function() end
-      UI:create()
-      local scale = ns.Display.clampFontScale(1.2)
-      for _, name in ipairs({ "travelLine", "trainLine", "partyLine", "skippedLine" }) do
-        H.notNil(UI[name], name)
-        H.eq(UI[name].size, 11 * scale, name .. " scaled")
-      end
-      -- Negative control: a FontString outside the fonts table is not scaled.
-      local listed = {}
-      for i = 1, #UI.fonts do
-        listed[UI.fonts[i].fs] = true
-      end
-      for _, name in ipairs({ "title", "meta", "where", "body", "objectives", "targetLine",
-        "nextLine", "pickupLine", "laterLine", "awayLine", "travelLine", "trainLine",
-        "partyLine", "skippedLine", "timerLine" }) do
-        H.isTrue(listed[UI[name]] == true, name .. " is in UI.fonts")
-      end
-
-      -- fillRows puts the busy model on the named FontStrings by key.
-      local rows = ns.Display.windowModel(busyResult(), busyWorld(), { guide = guide, showNext = true, progress = busyProgress() })
-      UI:fillRows(rows)
-      H.eq(UI.trainLine.text, ns.Display.reminderLines(busyResult()))
-      H.eq(UI.nextLine.text, ns.Display.nextHint(busyResult().next))
-      H.eq(UI.partyLine.text, "")
-    end)
-    _G.CreateFrame, _G.UIParent, ns.UI = prevCreate, prevParent, prevUI
-    TrueLevelAccountDB, ns.accountDB = prevAccount, prevNs
-    if not ok then
-      error(err, 0)
     end
   end)
 end)
