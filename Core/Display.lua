@@ -215,6 +215,68 @@ function Display.arrowDistance(step, yards, world)
   return Display.formatYards(yards)
 end
 
+-- 0.16.8 arrival spin. Near the NPC of a "go talk to them" step the arrow
+-- turns to point straight down and spins (Textures/ArrowDown.tga).
+-- Entered at ARRIVE_YARDS, left only past LEAVE_YARDS, so standing on the
+-- edge does not flicker between the two looks.
+Display.ARRIVE_YARDS = 10
+Display.LEAVE_YARDS = 13
+Display.SPIN_PERIOD = 1.5 -- seconds per full turn
+
+-- Step kinds that mean "go talk to this NPC": quest pickup and turn-in,
+-- plus the vendor, trainer and innkeeper stops whose where is that NPC.
+Display.TALK_KINDS = {
+  accept = true,
+  turnin = true,
+  buy = true,
+  vendor = true,
+  train = true,
+  bind = true,
+}
+
+-- True when step can show the arrival look at all. Area, escort,
+-- unverified, cross-continent and travel-leg steps never can: their
+-- where is not an NPC you are about to talk to.
+function Display.isTalkStep(step)
+  if not step or not Display.TALK_KINDS[step.kind] then
+    return false
+  end
+  if not step.where or not step.where.x then
+    return false
+  end
+  if step.inArea or step.area or step.follow then
+    return false
+  end
+  if step.locationUnverified or step.preciseArrow == false then
+    return false
+  end
+  if step.crossContinent or step.travelCaption then
+    return false
+  end
+  return true
+end
+
+-- Arrival with hysteresis: wasArrived is the state from the last tick.
+function Display.arrivalState(step, yards, wasArrived)
+  if yards == nil or not Display.isTalkStep(step) then
+    return false
+  end
+  if wasArrived then
+    return yards <= Display.LEAVE_YARDS
+  end
+  return yards <= Display.ARRIVE_YARDS
+end
+
+-- Spin frame in [0, nFrames) after t seconds of arrival: one turn per period.
+function Display.spinFrame(t, nFrames, period)
+  nFrames = nFrames or 64
+  period = period or Display.SPIN_PERIOD
+  if not t or t < 0 or period <= 0 then
+    return 0
+  end
+  return math.floor((t % period) / period * nFrames) % nFrames
+end
+
 -- One line: "Hillsbrad Foothills  ·  46.0, 31.0  ·  82 yd"
 function Display.whereHint(step, world)
   local w = step and step.where

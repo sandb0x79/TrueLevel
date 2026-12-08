@@ -13,9 +13,18 @@ corners and edge rows/columns are fully transparent (alpha 0).
 Output: Textures/Arrow3D.tga — 1024x1024, 8x8 grid, 64 frames of 128px.
 Optional PNG preview of eight compass headings on a checkerboard.
 
+--down (0.16.8) renders the arrival sheet instead, Textures/ArrowDown.tga:
+the same mesh pitched to point straight down (tip at the bottom, at the
+NPC's feet), spun about the vertical axis across the same 64 frames, same
+gold shading and margins, seen from a lower camera (see DOWN_ELEVATION_DEG).
+Both faces are gold so no half of the
+spin goes dark, and every frame shares one crop box so the spin axis stays
+put instead of jittering with each frame's own bounding box.
+
 Usage:
   python3 tools/build_arrow_sheet.py
   python3 tools/build_arrow_sheet.py --preview /tmp/arrow_headings.png
+  python3 tools/build_arrow_sheet.py --down
 """
 from __future__ import annotations
 
@@ -46,6 +55,14 @@ DIFFUSE = 0.90
 LIGHT = np.array([-0.42, -0.28, 0.86], dtype=np.float64)
 LIGHT = LIGHT / np.linalg.norm(LIGHT)
 OUTLINE = np.array([0.10, 0.05, 0.01, 0.95], dtype=np.float64)
+# Arrival sheet (--down). Seen from the 52 degree ground camera a standing
+# arrow is squashed to about 60% of its height and its faces get almost no
+# light from overhead, so it reads as a dull blob. It uses a lower camera
+# and a light from the viewer's upper left instead; mesh, gold palette,
+# shading model, cell size and margins are shared with the ground sheet.
+DOWN_ELEVATION_DEG = 16.0
+DOWN_LIGHT = np.array([-0.39, -0.39, 0.835], dtype=np.float64)
+DOWN_LIGHT = DOWN_LIGHT / np.linalg.norm(DOWN_LIGHT)
 SS = 2  # supersample
 OPAQUE = 0.04  # alpha treated as solid for bbox / clip checks
 RENDER_SIZE = 320  # overscan; must not clip before we fit into the cell
@@ -87,8 +104,15 @@ def _stack_ring(xy: np.ndarray, z: float) -> np.ndarray:
     return np.column_stack([xy, np.full(len(xy), z)])
 
 
-def build_mesh() -> tuple[np.ndarray, list[tuple[int, int, int, str]]]:
-    """Three rings: bottom, chamfer lip, inset top. Strong extrusion."""
+def build_mesh(
+    two_sided: bool = False,
+) -> tuple[np.ndarray, list[tuple[int, int, int, str]]]:
+    """Three rings: bottom, chamfer lip, inset top. Strong extrusion.
+
+    two_sided shades the bottom face like the top (the spinning arrival
+    arrow shows both faces); the ground arrow keeps its dark underside.
+    """
+    bottom_kind = "top" if two_sided else "bottom"
     bot_xy = arrow_ring(1.12)
     lip_xy = arrow_ring(1.16)
     top_xy = arrow_ring(0.90)
@@ -104,7 +128,7 @@ def build_mesh() -> tuple[np.ndarray, list[tuple[int, int, int, str]]]:
     for a, b, c in TOP_TRIS:
         faces.append((ring(0, a), ring(0, b), ring(0, c), "top"))
     for a, b, c in TOP_TRIS:
-        faces.append((ring(2, c), ring(2, b), ring(2, a), "bottom"))
+        faces.append((ring(2, c), ring(2, b), ring(2, a), bottom_kind))
     for a, b in RING_EDGES:
         # Upper bevel: top → lip (outward chamfer).
         faces.append((ring(0, a), ring(0, b), ring(1, b), "bevel"))
@@ -121,8 +145,23 @@ def yaw_z(verts: np.ndarray, yaw: float) -> np.ndarray:
     return verts @ r.T
 
 
-def camera() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    elev = math.radians(ELEVATION_DEG)
+def pitch_down(verts: np.ndarray) -> np.ndarray:
+    """Stand the arrow on its tip: forward (+Y) becomes down (-Z).
+
+    The slab is first centred on its own thickness so the vertical spin
+    axis runs through the middle of the arrow, not along one face.
+    """
+    z = verts[:, 2]
+    centred = verts.copy()
+    centred[:, 2] = z - (z.min() + z.max()) / 2.0
+    # Rotate -90 degrees about X: (x, y, z) -> (x, z, -y).
+    return np.column_stack([centred[:, 0], centred[:, 2], -centred[:, 1]])
+
+
+def camera(
+    elevation_deg: float = ELEVATION_DEG,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    elev = math.radians(elevation_deg)
     eye = np.array(
         [0.0, -CAM_DIST * math.cos(elev), CAM_DIST * math.sin(elev)],
         dtype=np.float64,
@@ -148,9 +187,9 @@ def project(pts: np.ndarray, eye, right, up, forward, w: int, h: int) -> np.ndar
     return out
 
 
-def shade(normal: np.ndarray, kind: str) -> np.ndarray:
+def shade(normal: np.ndarray, kind: str, light: np.ndarray = LIGHT) -> np.ndarray:
     n = _norm(normal)
-    ndotl = float(max(0.0, n @ LIGHT))
+    ndotl = float(max(0.0, n @ light))
     if kind == "top":
         base = GOLD
         wrap = 0.22
@@ -266,17 +305,29 @@ def downsample(img: np.ndarray, factor: int) -> np.ndarray:
     return img.mean(axis=(1, 3))
 
 
-def render_yaw(verts: np.ndarray, faces, yaw: float, size: int) -> np.ndarray:
+def render_yaw(
+    verts: np.ndarray,
+    faces,
+    yaw: float,
+    size: int,
+    elevation_deg: float = ELEVATION_DEG,
+    light: np.ndarray = LIGHT,
+    two_sided: bool = False,
+) -> np.ndarray:
+    """two_sided turns each face's normal toward the camera before shading,
+    so whichever face of the spinning arrival arrow is in view is lit."""
     ss = size * SS
     world = yaw_z(verts, yaw)
-    eye, right, up, forward = camera()
+    eye, right, up, forward = camera(elevation_deg)
     proj = project(world, eye, right, up, forward, ss, ss)
     color = np.zeros((ss, ss, 4), dtype=np.float64)
     zbuf = np.full((ss, ss), 1e9, dtype=np.float64)
     for i0, i1, i2, kind in faces:
         v0, v1, v2 = world[i0], world[i1], world[i2]
         n = np.cross(v1 - v0, v2 - v0)
-        rgb = shade(n, kind)
+        if two_sided and n @ (eye - v0) < 0:
+            n = -n
+        rgb = shade(n, kind, light)
         raster_triangle(color, zbuf, proj[i0], proj[i1], proj[i2], rgb)
     color = outline(color)
     color = downsample(color, SS)
@@ -309,9 +360,16 @@ def assert_overscan_not_clipped(frames: list[np.ndarray]) -> None:
 
 
 def fit_frames_to_cells(
-    frames: list[np.ndarray], cell: int, margin_frac: float = MARGIN_FRAC
+    frames: list[np.ndarray],
+    cell: int,
+    margin_frac: float = MARGIN_FRAC,
+    common_bbox: bool = False,
 ) -> list[np.ndarray]:
-    """Uniformly scale every heading so the largest bbox fits in the inner 80%."""
+    """Uniformly scale every heading so the largest bbox fits in the inner 80%.
+
+    common_bbox crops every frame to the union of all bboxes, so a spin
+    stays centred on one axis (each frame keeps its offset in that box).
+    """
     from PIL import Image
 
     bboxes = []
@@ -320,6 +378,14 @@ def fit_frames_to_cells(
         if bb is None:
             raise SystemExit("empty arrow frame")
         bboxes.append(bb)
+    if common_bbox:
+        union = (
+            min(b[0] for b in bboxes),
+            max(b[1] for b in bboxes),
+            min(b[2] for b in bboxes),
+            max(b[3] for b in bboxes),
+        )
+        bboxes = [union] * len(bboxes)
     max_w = max(x1 - x0 + 1 for x0, x1, _, _ in bboxes)
     max_h = max(y1 - y0 + 1 for _, _, y0, y1 in bboxes)
     margin = int(math.ceil(margin_frac * cell))
@@ -405,10 +471,12 @@ def composite_rgba(dst: np.ndarray, src: np.ndarray) -> np.ndarray:
     return dst * (1.0 - a) + src * a
 
 
-def write_preview_png(path: Path, frames: list[np.ndarray]) -> None:
+def write_preview_png(
+    path: Path, frames: list[np.ndarray], labels: list[str] | None = None
+) -> None:
     from PIL import Image, ImageDraw, ImageFont
 
-    labels = [
+    labels = labels or [
         "0  fwd",
         "45",
         "90  left",
@@ -455,16 +523,20 @@ def write_preview_png(path: Path, frames: list[np.ndarray]) -> None:
     print(f"wrote preview {path} ({im.size[0]}x{im.size[1]})")
 
 
-def build_sheet(out_tga: Path, preview: Path | None) -> None:
-    verts, faces = build_mesh()
+def build_sheet(out_tga: Path, preview: Path | None, down: bool = False) -> None:
+    verts, faces = build_mesh(two_sided=down)
+    elevation, light = ELEVATION_DEG, LIGHT
+    if down:
+        verts = pitch_down(verts)
+        elevation, light = DOWN_ELEVATION_DEG, DOWN_LIGHT
     raw: list[np.ndarray] = []
     for i in range(N_FRAMES):
         yaw = i * (2.0 * math.pi / N_FRAMES)
-        raw.append(render_yaw(verts, faces, yaw, RENDER_SIZE))
+        raw.append(render_yaw(verts, faces, yaw, RENDER_SIZE, elevation, light, down))
         if (i + 1) % 16 == 0:
             print(f"  rendered {i + 1}/{N_FRAMES}", flush=True)
     assert_overscan_not_clipped(raw)
-    frames = fit_frames_to_cells(raw, CELL, MARGIN_FRAC)
+    frames = fit_frames_to_cells(raw, CELL, MARGIN_FRAC, common_bbox=down)
     assert_cell_margins(frames, CELL, MARGIN_FRAC)
     sheet = np.zeros((SHEET, SHEET, 4), dtype=np.float64)
     for i, fr in enumerate(frames):
@@ -476,7 +548,10 @@ def build_sheet(out_tga: Path, preview: Path | None) -> None:
     write_tga(out_tga, sheet)
     print(f"wrote {out_tga} {SHEET}x{SHEET} {N_FRAMES} frames {COLS}x{ROWS}")
     if preview is not None:
-        write_preview_png(preview, frames)
+        labels = None
+        if down:
+            labels = [f"spin {i * 45}" for i in range(8)]
+        write_preview_png(preview, frames, labels)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -485,8 +560,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--out",
         type=Path,
-        default=root / "Textures" / "Arrow3D.tga",
-        help="TGA path (default: Textures/Arrow3D.tga)",
+        default=None,
+        help="TGA path (default: Textures/Arrow3D.tga, or ArrowDown.tga with --down)",
+    )
+    p.add_argument(
+        "--down",
+        action="store_true",
+        help="Render the arrival sheet: arrow pointing down, spun about the vertical",
     )
     p.add_argument(
         "--preview",
@@ -495,7 +575,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional PNG of 8 sample headings on a checkerboard",
     )
     args = p.parse_args(argv)
-    build_sheet(args.out, args.preview)
+    out = args.out
+    if out is None:
+        name = "ArrowDown.tga" if args.down else "Arrow3D.tga"
+        out = root / "Textures" / name
+    build_sheet(out, args.preview, down=args.down)
     return 0
 
 

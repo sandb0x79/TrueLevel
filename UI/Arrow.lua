@@ -5,6 +5,9 @@ ns.Arrow = Arrow
 local INTERVAL = 0.08
 local TEXTURE_3D = "Interface\\AddOns\\TrueLevel\\Textures\\Arrow3D"
 local TEXTURE_FLAT = "Interface\\AddOns\\TrueLevel\\Textures\\Arrow"
+-- 0.16.8: arrival sheet. Same 8x8 grid; the arrow points straight down and
+-- the 64 cells are one full spin about the vertical axis.
+local TEXTURE_DOWN = "Interface\\AddOns\\TrueLevel\\Textures\\ArrowDown"
 
 local function size()
   return ns.Display.clampArrowSize(ns.Settings.get("arrowSize"))
@@ -95,6 +98,11 @@ function Arrow:create()
 
   local elapsed = 0
   f:SetScript("OnUpdate", function(_, dt)
+    -- Arrival spin runs every frame but costs a SetTexCoord only when the
+    -- cell changes; the distance work stays on the INTERVAL tick below.
+    if self.arrived then
+      self:advanceSpin(dt)
+    end
     elapsed = elapsed + dt
     if elapsed < INTERVAL then
       return
@@ -368,6 +376,67 @@ function Arrow:pointAt(rotation)
   self.tex:SetAlpha(1)
 end
 
+-- 0.17.3 arrival spin. The normal arrow texture: the 3D sheet at cell 0,
+-- or the flat fallback. The next pointAt picks the real heading.
+function Arrow:restoreBaseTexture()
+  local tex = self.tex
+  if self.useSheet then
+    tex:SetTexture(TEXTURE_3D)
+    local u0, u1, v0, v1 = ns.Util.arrowTexCoord(0)
+    tex:SetTexCoord(u0, u1, v0, v1)
+  else
+    tex:SetTexture(TEXTURE_FLAT)
+    tex:SetTexCoord(0, 1, 0, 1)
+  end
+end
+
+-- Switch the arrival look on or off. Does nothing when the state is
+-- unchanged. If ArrowDown.tga does not load, the normal arrow stays and
+-- arrival is not tried again this session.
+function Arrow:setArrival(on)
+  on = (on and not self.downMissing) and true or false
+  if on == (self.arrived == true) or not self.tex then
+    return
+  end
+  local tex = self.tex
+  if not on then
+    self.arrived = false
+    self:restoreBaseTexture()
+    return
+  end
+  tex:SetTexture(TEXTURE_DOWN)
+  if tex.GetTexture and not tex:GetTexture() then
+    self.downMissing = true
+    self:restoreBaseTexture()
+    return
+  end
+  if tex.SetRotation then
+    tex:SetRotation(0)
+  end
+  tex:SetAlpha(1)
+  self.arrived = true
+  self.arrivedStepId = self.step and self.step.id
+  self.spinClock = 0
+  self.spinCell = nil
+  self:advanceSpin(0)
+end
+
+-- Move the spin clock by dt seconds; SetTexCoord only on a new cell.
+function Arrow:advanceSpin(dt)
+  local period = ns.Display.SPIN_PERIOD
+  local clock = (self.spinClock or 0) + (dt or 0)
+  if clock >= period then
+    clock = clock % period
+  end
+  self.spinClock = clock
+  local cell = ns.Display.spinFrame(clock, ns.Util.ARROW_FRAMES)
+  if cell ~= self.spinCell then
+    self.spinCell = cell
+    local u0, u1, v0, v1 = ns.Util.arrowTexCoord(cell)
+    self.tex:SetTexCoord(u0, u1, v0, v1)
+  end
+end
+
 -- The in-area display: nearest unchecked open spawn; when every spot is
 -- checked, the one that comes off cooldown soonest, faded; with no known
 -- spawn, one faded "In area" label.
@@ -411,6 +480,11 @@ function Arrow:update(step, world)
     if untilT <= t then
       VISITED[key] = nil
     end
+  end
+  -- A different step drops the arrival look; a re-plan that keeps the
+  -- same step keeps it, so the hysteresis survives the re-plan.
+  if self.arrived and (step and step.id) ~= self.arrivedStepId then
+    self:setArrival(false)
   end
   -- Area objectives use clustered overlays, not a Blizzard pin. Drop a
   -- leftover waypoint TrueLevel placed so a previous pickup does not stick.
@@ -513,11 +587,14 @@ function Arrow:tick()
     return
   end
   if ns.Compat.isGhost() then
+    -- The corpse arrow points with the normal sheet, never the spin.
+    self:setArrival(false)
     self:showCorpse()
     return
   end
   local step = self.step
   if not step or not step.where or not step.where.x then
+    self:setArrival(false)
     self.tex:SetAlpha(0.2)
     self.dist:SetText("")
     self:setCaption("")
@@ -538,6 +615,10 @@ function Arrow:tick()
     ns.Areas.aimStep(step, live)
   end
   local caption = step.travelCaption or ns.Display.arrowObjective(step, self.world)
+  -- 0.16.8: escort, in-area and off-map never show the arrival spin.
+  if step.follow or step.inArea or not x then
+    self:setArrival(false)
+  end
   if step.follow then
     -- Escort: the target walks with you, so there is nowhere to point.
     local who = step.where.npc and ("Follow " .. step.where.npc) or "Follow the escort"
@@ -560,9 +641,14 @@ function Arrow:tick()
   local facing = ns.Compat.playerFacing()
   local aim = ns.Util.arrowAim(usedMap, x, y, targetMap or usedMap, tx, ty, facing)
   self.lastAim = aim
-  self:pointAt(aim.rotation)
   local yards = ns.Compat.worldDistance(usedMap or targetMap, x, y, targetMap or usedMap, tx, ty)
   local sameMap = not targetMap or not usedMap or targetMap == usedMap
+  -- 0.16.8: next to the NPC the arrow points down and spins (OnUpdate
+  -- turns it); unverified and non-talk steps always get false here.
+  self:setArrival(ns.Display.arrivalState(step, yards, self.arrived))
+  if not self.arrived then
+    self:pointAt(aim.rotation)
+  end
   if step.locationUnverified or step.preciseArrow == false then
     self.tex:SetAlpha(0.22)
     self.dist:SetText((ns.L and ns.L["LOCATION_UNVERIFIED"]) or "location unverified")
