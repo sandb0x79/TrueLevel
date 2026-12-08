@@ -1061,7 +1061,7 @@ ns.Registry.register({
     S("a30-628-a", "accept", 628, "Excelsior",
       "Accept Excelsior from Drizzlik.", DRIZZLIK, Vq(31, { optional = true, requiresQuest = { 577 } })),
     S("a30-628-c", "complete", 628, "Excelsior",
-      "Kill an Elder Saltwater Crocolisk on the coast north of Booty Bay.",
+      "Kill an Elder Saltwater Crocolisk on the northwest coast, near the haunted island.",
       loc(STV, "Stranglethorn Vale", 30.0, 25.0), Vq(31, { optional = true })),
     S("a30-628-t", "turnin", 628, "Excelsior",
       "Turn in Excelsior to Drizzlik.", DRIZZLIK, Vq(31, { optional = true })),
