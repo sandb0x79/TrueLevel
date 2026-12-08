@@ -1,0 +1,359 @@
+--[[
+  /tl perf (0.16.3): time ONE resolve in game and say where the time goes.
+
+  The offline benchmark leaves client APIs such as C_Map unset, so it cannot
+  see what they cost. This runs one App:resolve("perf") with timers around:
+    - every function field of ns.Compat,
+    - the public function fields of the planner and UI modules (MODULES),
+    - every client API those functions read from the global environment
+      (C_* namespace functions, Capitalized globals such as UnitLevel or
+      CreateVector2D, and issecretvalue).
+
+  How it wraps, and why this way:
+    - Module functions: the field in OUR table is swapped for a timing
+      wrapper and swapped back afterwards.
+    - Client APIs: Blizzard tables and globals are never written (writing
+      even the same value back would taint them for secure code). Instead
+      each wrapped addon function temporarily gets a proxy environment
+      (setfenv) that hands out timing wrappers when the function reads
+      C_Map, UnitLevel and so on; the original environment is put back.
+    - Functions that are also reachable from _G, a C_ namespace or the Lua
+      libraries are never given a proxy environment: they are not ours.
+    - Restore runs whether the resolve errors or not (pcall).
+    - A closure created inside a wrapped function during the run keeps the
+      proxy environment; after the run every wrapper is a plain
+      pass-through, so it behaves exactly as before.
+  Times are inclusive (a function's time includes what it calls), from
+  debugprofilestop. A recursive function counts its nested calls again.
+]]
+
+local ns = TrueLevel
+local Perf = {}
+ns.Perf = Perf
+
+-- Tables under ns whose function fields are timed. kind "compat" and
+-- "module" pick the report list; "phase" feeds the header line only.
+Perf.MODULES = {
+  { name = "Compat", kind = "compat" },
+  { name = "Engine", kind = "module" },
+  { name = "Planner", kind = "module" },
+  { name = "Areas", kind = "module" },
+  { name = "QuestDB", kind = "module" },
+  { name = "Travel", kind = "module" },
+  { name = "Display", kind = "module" },
+  { name = "Targeting", kind = "module" },
+  { name = "Party", kind = "module" },
+  { name = "UI", kind = "module" },
+  -- The rest of App:resolve, so "rest" can be broken down.
+  { name = "Snapshot", kind = "module" },
+  { name = "Arrow", kind = "module" },
+  { name = "MapOverlay", kind = "module" },
+  { name = "HearthButton", kind = "module" },
+  { name = "TargetButton", kind = "module" },
+}
+
+-- Lowercase client globals worth timing (Capitalized ones are timed by rule).
+Perf.LOWER_API = { issecretvalue = true }
+
+-- Never wrapped: the clock itself.
+Perf.SKIP_API = { debugprofilestop = true }
+
+-- Lua and WoW library tables whose functions are not ours.
+local LIBRARIES = { "math", "string", "table", "bit", "coroutine", "os" }
+
+local function newEntry(run, kind, name)
+  local e = run.entries[name]
+  if not e then
+    e = { kind = kind, name = name, calls = 0, ms = 0 }
+    run.entries[name] = e
+  end
+  return e
+end
+
+local function finish(run, entry, t0, ...)
+  entry.ms = entry.ms + (run.clock() - t0)
+  return ...
+end
+
+-- A timing wrapper. After the run ends it is a plain pass-through, so a
+-- wrapper that was stored somewhere during the resolve stays harmless.
+local function wrap(run, entry, fn)
+  return function(...)
+    if not run.active then
+      return fn(...)
+    end
+    entry.calls = entry.calls + 1
+    run.calls = run.calls + 1
+    local t0 = run.clock()
+    return finish(run, entry, t0, fn(...))
+  end
+end
+
+local function isApiName(k)
+  if type(k) ~= "string" or Perf.SKIP_API[k] then
+    return false
+  end
+  return k:match("^%u") ~= nil or Perf.LOWER_API[k] == true
+end
+
+-- Read-only view of one C_ namespace: function reads get a timing wrapper.
+-- Writes go straight through, exactly as the addon would have written.
+local function namespaceProxy(run, nsName, real)
+  local cache = {}
+  return setmetatable({}, {
+    __index = function(_, k)
+      local v = real[k]
+      if type(v) ~= "function" then
+        return v
+      end
+      local hit = cache[k]
+      if not hit or hit.real ~= v then
+        hit = { real = v, view = wrap(run, newEntry(run, "api", nsName .. "." .. tostring(k)), v) }
+        cache[k] = hit
+      end
+      return hit.view
+    end,
+    __newindex = function(_, k, v)
+      real[k] = v
+    end,
+  })
+end
+
+-- The environment a wrapped addon function sees during the run.
+local function proxyEnv(run, realEnv)
+  local cache = {}
+  return setmetatable({}, {
+    __index = function(_, k)
+      local v = realEnv[k]
+      if not isApiName(k) and not (type(k) == "string" and k:match("^C_")) then
+        return v
+      end
+      local hit = cache[k]
+      if hit and hit.real == v then
+        return hit.view
+      end
+      local view = v
+      if type(v) == "table" and k:match("^C_") then
+        view = namespaceProxy(run, k, v)
+      elseif type(v) == "function" and isApiName(k) then
+        view = wrap(run, newEntry(run, "api", k), v)
+      end
+      cache[k] = { real = v, view = view }
+      return view
+    end,
+    __newindex = function(_, k, v)
+      realEnv[k] = v
+    end,
+  })
+end
+
+-- Functions that belong to the client or Lua, not to TrueLevel.
+function Perf.foreignFunctions(env)
+  local out = {}
+  for _, v in pairs(env) do
+    if type(v) == "function" then
+      out[v] = true
+    end
+  end
+  for k, t in pairs(env) do
+    if type(k) == "string" and k:match("^C_") and type(t) == "table" then
+      for _, v in pairs(t) do
+        if type(v) == "function" then
+          out[v] = true
+        end
+      end
+    end
+  end
+  for i = 1, #LIBRARIES do
+    local t = env[LIBRARIES[i]]
+    if type(t) == "table" then
+      for _, v in pairs(t) do
+        if type(v) == "function" then
+          out[v] = true
+        end
+      end
+    end
+  end
+  return out
+end
+
+function Perf.newRun(clock)
+  return {
+    clock = clock or ns.Compat.profileClock(),
+    entries = {},
+    swaps = {},
+    envs = {},
+    calls = 0,
+    active = false,
+  }
+end
+
+local function swapField(run, tbl, key, entry)
+  local fn = tbl[key]
+  run.swaps[#run.swaps + 1] = { tbl = tbl, key = key, fn = fn }
+  tbl[key] = wrap(run, entry, fn)
+end
+
+local function proxyEnvFor(run, fn, realEnv, env, foreign)
+  if run.envs[fn] or foreign[fn] or getfenv(fn) ~= realEnv then
+    return
+  end
+  run.envs[fn] = realEnv
+  setfenv(fn, env)
+end
+
+-- Swap every target field and environment. Each swap is recorded before
+-- the next one, so Perf.restore undoes exactly what got done even if this
+-- stops half way.
+function Perf.install(run)
+  local realEnv = getfenv(1)
+  local canEnv = type(setfenv) == "function" and type(getfenv) == "function"
+  local foreign = canEnv and Perf.foreignFunctions(realEnv) or {}
+  local env = canEnv and proxyEnv(run, realEnv) or nil
+  for i = 1, #Perf.MODULES do
+    local m = Perf.MODULES[i]
+    local tbl = ns[m.name]
+    if type(tbl) == "table" then
+      local keys = {}
+      for k, v in pairs(tbl) do
+        if type(k) == "string" and type(v) == "function" then
+          keys[#keys + 1] = k
+        end
+      end
+      table.sort(keys)
+      for j = 1, #keys do
+        local fn = tbl[keys[j]]
+        if canEnv then
+          proxyEnvFor(run, fn, realEnv, env, foreign)
+        end
+        swapField(run, tbl, keys[j], newEntry(run, m.kind, m.name .. "." .. keys[j]))
+      end
+    end
+  end
+  if ns.App and type(ns.App.capture) == "function" then
+    swapField(run, ns.App, "capture", newEntry(run, "phase", "App.capture"))
+  end
+  run.active = true
+end
+
+-- Put every field and environment back, newest first.
+function Perf.restore(run)
+  run.active = false
+  for i = #run.swaps, 1, -1 do
+    local s = run.swaps[i]
+    s.tbl[s.key] = s.fn
+  end
+  run.swaps = {}
+  for fn, realEnv in pairs(run.envs) do
+    setfenv(fn, realEnv)
+  end
+  run.envs = {}
+end
+
+-- One instrumented resolve. resolve defaults to App:resolve("perf"); tests
+-- pass their own. Returns the run (with total and ok / err) or nil, reason.
+function Perf.run(resolve, clock)
+  if ns.Compat.inCombatLockdown() or ns.Compat.inCombat() then
+    return nil, "out of combat only"
+  end
+  resolve = resolve or function()
+    return ns.App:resolve("perf")
+  end
+  local run = Perf.newRun(clock)
+  local ok, err = pcall(Perf.install, run)
+  if ok then
+    local t0 = run.clock()
+    ok, err = pcall(resolve)
+    run.total = run.clock() - t0
+  end
+  Perf.restore(run)
+  run.ok, run.err = ok, err
+  return run
+end
+
+-- Cost of one wrapped call, measured on an empty function after the run.
+local function wrapperCostMs(clock)
+  local probe = { active = true, clock = clock, calls = 0, entries = {} }
+  local w = wrap(probe, newEntry(probe, "probe", "probe"), function() end)
+  local n = 2000
+  local t0 = clock()
+  for _ = 1, n do
+    w()
+  end
+  return (clock() - t0) / n
+end
+
+local function msOf(run, name)
+  local e = run.entries[name]
+  return e and e.ms or 0
+end
+
+local function top(run, kind, n)
+  local list = {}
+  for _, e in pairs(run.entries) do
+    if e.kind == kind and e.calls > 0 then
+      list[#list + 1] = e
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.ms ~= b.ms then
+      return a.ms > b.ms
+    end
+    return a.name < b.name
+  end)
+  local out = {}
+  for i = 1, math.min(n, #list) do
+    out[i] = string.format("%s %.1f/%d", list[i].name, list[i].ms, list[i].calls)
+  end
+  return out
+end
+
+-- Five entries per chat line, the label on the first.
+local function listLines(lines, label, items)
+  if #items == 0 then
+    lines[#lines + 1] = label .. " none"
+    return
+  end
+  for i = 1, #items, 5 do
+    local chunk = {}
+    for j = i, math.min(i + 4, #items) do
+      chunk[#chunk + 1] = items[j]
+    end
+    lines[#lines + 1] = (i == 1 and label .. " " or "  ") .. table.concat(chunk, ", ")
+  end
+end
+
+-- Chat lines for one run (at most about 12).
+function Perf.report(run)
+  local lines = {}
+  if not run.ok then
+    lines[1] = "perf: resolve failed, everything restored: " .. tostring(run.err)
+    return lines
+  end
+  local total = run.total or 0
+  local capture = msOf(run, "App.capture")
+  local engine = msOf(run, "Engine.resolve")
+  lines[#lines + 1] = string.format("perf: total %.1f ms = capture %.1f + Engine.resolve %.1f + rest %.1f",
+    total, capture, engine, total - capture - engine)
+  lines[#lines + 1] = string.format("rest: render %.1f, arrow %.1f, overlay %.1f, targeting %.1f, party %.1f",
+    msOf(run, "UI.render"),
+    msOf(run, "Arrow.update") + msOf(run, "Travel.arrowStep"),
+    msOf(run, "MapOverlay.show"),
+    msOf(run, "Targeting.list") + msOf(run, "TargetButton.update"),
+    msOf(run, "Party.windowLines"))
+  lines[#lines + 1] = string.format("%d wrapped calls at about %.4f ms each (inside the numbers); ms/calls, inclusive:",
+    run.calls, wrapperCostMs(run.clock))
+  listLines(lines, "Compat:", top(run, "compat", 10))
+  listLines(lines, "client API:", top(run, "api", 10))
+  listLines(lines, "modules:", top(run, "module", 10))
+  return lines
+end
+
+-- The slash command: chat lines to print.
+function Perf.command()
+  local run, why = Perf.run()
+  if not run then
+    return { why }
+  end
+  return Perf.report(run)
+end

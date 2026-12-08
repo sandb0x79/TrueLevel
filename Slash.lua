@@ -32,6 +32,7 @@ local function printHelp()
   ns.print("  /tl vendor       junk value in bags, durability, ammo, food and water")
   ns.print("  /tl addons       other loaded addons that overlap TrueLevel (off <feature>, on <feature>, mute)")
   ns.print("  /tl why          print the top 5 planner candidates (distance, score, flags)")
+  ns.print("  /tl perf         time one re-plan: capture, planner, client API calls (out of combat)")
   ns.print("  /tl crowd        crowd signals for the current kill / loot area")
   ns.print("  /tl target       quest mobs for this step; /tl target macro writes the TLTarget macro")
   ns.print("  /tl avail        nearby pickups offered vs excluded, with reasons")
@@ -277,6 +278,12 @@ SlashCmdList["TRUELEVEL"] = function(msg)
     end
   elseif cmd == "party" then
     local lines = ns.Party.report()
+    for i = 1, #lines do
+      ns.print(lines[i])
+    end
+  elseif cmd == "perf" then
+    -- 0.16.3: one instrumented resolve; everything is restored afterwards.
+    local lines = ns.Perf.command()
     for i = 1, #lines do
       ns.print(lines[i])
     end

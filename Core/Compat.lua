@@ -1704,6 +1704,22 @@ function Compat.inCombat()
   return false
 end
 
+-- 0.16.3 /tl perf: the millisecond clock (debugprofilestop). Offline it
+-- falls back to os.clock, else a clock that always reads 0.
+function Compat.profileClock()
+  if type(debugprofilestop) == "function" then
+    return debugprofilestop
+  end
+  if type(os) == "table" and type(os.clock) == "function" then
+    return function()
+      return os.clock() * 1000
+    end
+  end
+  return function()
+    return 0
+  end
+end
+
 function Compat.inCombatLockdown()
   if InCombatLockdown then
     return InCombatLockdown() and true or false
