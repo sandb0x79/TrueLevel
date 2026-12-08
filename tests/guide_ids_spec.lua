@@ -123,6 +123,81 @@ local function check(guides)
   return problems
 end
 
+-- 0.17.9: every guide accept step whose DB quest has prerequisites (fields 14
+-- and 15) must be held back by Planner.isActionable while none of them is
+-- done. Returns problem strings plus the list of steps that rely on the
+-- general DB gate alone (no requiresQuest of their own).
+local function DB_PRE(qid)
+  local r = ns._QD.Q[qid]
+  if not r then return nil end
+  local out = {}
+  for _, f in ipairs({ 14, 15 }) do
+    if type(r[f]) == "table" then
+      for _, pq in ipairs(r[f]) do out[#out + 1] = pq end
+    end
+  end
+  return #out > 0 and out or nil
+end
+
+local function checkPrereqGate(guides)
+  local problems, gateOnly = {}, {}
+  for _, guide in ipairs(guides) do
+    for _, st in ipairs(guide.steps) do
+      local pre = st.kind == "accept" and st.quest and DB_PRE(st.quest)
+      if pre then
+        local w = ns.Snapshot.fromTest({ level = 60, faction = "Alliance" })
+        local tag = guide.id .. " " .. tostring(st.id)
+        if ns.Planner.isActionable(st, w, "need-accept") then
+          problems[#problems + 1] = string.format("%s: accept %d offered with DB prereqs {%s} not done",
+            tag, st.quest, table.concat(pre, ","))
+        end
+        if type(st.requiresQuest) ~= "table" or #st.requiresQuest == 0 then
+          gateOnly[#gateOnly + 1] = tag
+        end
+      end
+    end
+  end
+  return problems, gateOnly
+end
+
+H.describe("guide accept steps wait on DB prerequisites", function()
+  H.it("no guide accept step is actionable before its DB prerequisites", function()
+    local problems, gateOnly = checkPrereqGate(ns.Registry.list())
+    H.eq(#problems, 0, "\n" .. table.concat(problems, "\n"))
+    -- Guide data names the prerequisite too, so a /tl skip of it skips this pickup.
+    H.eq(#gateOnly, 0, "accept steps without requiresQuest:\n" .. table.concat(gateOnly, "\n"))
+  end)
+
+  H.it("planner: The Hidden Key is no candidate until Bookie Herod is turned in", function()
+    -- The pre-fix guide row (no requiresQuest), so only the DB gate holds it.
+    local st = { id = "t-328-a", kind = "accept", quest = 328, title = "The Hidden Key",
+      text = "Accept The Hidden Key.", where = { mapID = 1434, x = 43.7, y = 9.4 } }
+    local guide = { id = "t-328", steps = { st } }
+    local function w(completed)
+      return ns.Snapshot.fromTest({ level = 35, faction = "Alliance", race = "Human", class = "WARRIOR",
+        mapID = 1434, zone = "Stranglethorn Vale", x = 43.7, y = 9.4, completed = completed })
+    end
+    local none = ns.Planner.candidates(guide, w({}), ns.Progress.newEmpty())
+    H.eq(#none, 0, "328 offered with 215 and 200 not done")
+    local some = ns.Planner.candidates(guide, w({ [215] = true, [200] = true }), ns.Progress.newEmpty())
+    H.eq(#some, 1, "328 should be offered once 200 is turned in")
+    H.eq(some[1].step.id, "t-328-a")
+  end)
+
+  H.it("negative control: The Hidden Key without requiresQuest is still held by the DB gate", function()
+    local st = { id = "control-328-a", kind = "accept", quest = 328, title = "The Hidden Key" }
+    local problems, gateOnly = checkPrereqGate({ { id = "control", steps = { st } } })
+    H.eq(#problems, 0, "\n" .. table.concat(problems, "\n"))
+    H.eq(#gateOnly, 1)
+    -- Without the gate the same step would be offered: prove the check can fail.
+    local saved = ns.Planner.dbPrereqsMet
+    ns.Planner.dbPrereqsMet = function() return true end
+    local bad = checkPrereqGate({ { id = "control", steps = { st } } })
+    ns.Planner.dbPrereqsMet = saved
+    H.eq(#bad, 1, "removing the DB gate must expose the 328 accept")
+  end)
+end)
+
 H.describe("guide ids vs DB", function()
   H.it("every guide step title and giver matches the quest DB", function()
     local problems = check(ns.Registry.list())

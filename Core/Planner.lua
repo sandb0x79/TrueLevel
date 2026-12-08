@@ -152,6 +152,16 @@ local function prereqsMet(step, world)
   return true
 end
 
+-- True unless the quest DB knows `questID` and lists prerequisites the
+-- player has not completed. A quest the DB does not know is not gated.
+function Planner.dbPrereqsMet(questID, world)
+  local Q = ns.QuestDB
+  if not questID or not Q or not Q.row or not Q.prereqsMet or not Q.row(questID) then
+    return true
+  end
+  return Q.prereqsMet(questID, world)
+end
+
 -- A candidate is an unsatisfied applicable step the player can actually
 -- act on in the focus zone (or, for routing, travel into it).
 function Planner.isActionable(step, world, why)
@@ -168,6 +178,12 @@ function Planner.isActionable(step, world, why)
       return false
     end
     if not prereqsMet(step, world) then
+      return false
+    end
+    -- The quest DB's own prerequisites gate every accept, guide or generated:
+    -- a giver will not offer the quest until its chain is turned in
+    -- (The Hidden Key waits on Bookie Herod, which waits on Jungle Secrets).
+    if not Planner.dbPrereqsMet(q, world) then
       return false
     end
     if ns.Availability and ns.Availability.pickupGone and ns.Availability.pickupGone(q, world) then
