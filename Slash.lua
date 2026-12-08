@@ -45,7 +45,11 @@ local function printHelp()
   ns.print("  /tl export       copyable recorder string (nothing is sent anywhere)")
 end
 
-SlashCmdList["TRUELEVEL"] = function(msg)
+-- 0.17.14: ns.Slash.run is the one dispatcher, so the Settings Tools
+-- buttons and the window menu run "/tl why" etc. without copying it.
+ns.Slash = ns.Slash or {}
+
+function ns.Slash.run(msg)
   msg = ns.Util.trim(msg or "")
   local cmd, rest = msg:match("^(%S+)%s*(.*)$")
   cmd = cmd and string.lower(cmd) or ""
@@ -404,3 +408,5 @@ SlashCmdList["TRUELEVEL"] = function(msg)
     printHelp()
   end
 end
+
+SlashCmdList["TRUELEVEL"] = ns.Slash.run

@@ -1925,6 +1925,11 @@ Compat.API_CHECK = {
   { "GetSkillLineInfo", function() return GetSkillLineInfo end },
   { "riding spell IDs known (RIDING_SPELLS)", function() return Compat.ridingKnown() end },
   { "GetNumSkillLines answers", function() return type(GetNumSkillLines) == "function" and select(2, pcall(GetNumSkillLines)) end },
+  -- 0.17.14 settings sub-pages: which options API this client takes.
+  { "Settings.RegisterCanvasLayoutCategory", function() return type(Settings) == "table" and Settings.RegisterCanvasLayoutCategory end },
+  { "Settings.RegisterCanvasLayoutSubcategory", function() return type(Settings) == "table" and Settings.RegisterCanvasLayoutSubcategory end },
+  { "InterfaceOptions_AddCategory", function() return InterfaceOptions_AddCategory end },
+  { "InterfaceOptionsFrame_OpenToCategory", function() return InterfaceOptionsFrame_OpenToCategory end },
 }
 
 function Compat.apiReport()
@@ -2129,6 +2134,52 @@ function Compat.registerOptionsCategory(panel, title)
     return "interface-options"
   end
   return "standalone"
+end
+
+-- 0.17.14: a child page under the TrueLevel entry (the "+" in Options >
+-- AddOns). Modern clients take a canvas subcategory of the parent's
+-- category; older ones take panel.parent = the parent's name.
+function Compat.registerOptionsSubcategory(parentPanel, panel, title)
+  if not parentPanel or not panel then
+    return "none"
+  end
+  panel.name = title or "Page"
+  panel.parent = parentPanel.name
+  local parentCat = ns.optionsCategory
+  if parentCat and type(Settings) == "table" and Settings.RegisterCanvasLayoutSubcategory then
+    local sub = Settings.RegisterCanvasLayoutSubcategory(parentCat, panel, panel.name)
+    if sub then
+      return "settings"
+    end
+    return "standalone"
+  end
+  if InterfaceOptions_AddCategory then
+    InterfaceOptions_AddCategory(panel)
+    return "interface-options"
+  end
+  return "standalone"
+end
+
+-- 0.17.14: hover help for option rows (GameTooltip).
+function Compat.showTooltip(owner, title, lines)
+  if not GameTooltip or not owner then
+    return false
+  end
+  GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+  GameTooltip:SetText(title or "", 1, 0.82, 0)
+  for i = 1, lines and #lines or 0 do
+    if lines[i] and lines[i] ~= "" then
+      GameTooltip:AddLine(lines[i], 0.9, 0.9, 0.9, true)
+    end
+  end
+  GameTooltip:Show()
+  return true
+end
+
+function Compat.hideTooltip()
+  if GameTooltip then
+    GameTooltip:Hide()
+  end
 end
 
 function Compat.openOptionsCategory(panel)
