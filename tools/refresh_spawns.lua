@@ -13,8 +13,11 @@
       came from the server overlay and no later source (Questie, Forever
       patches, recorded data) edited it;
     - the row exists in DB/Spawns.lua (no rows are added).
-  A row whose DB spawns differ from the old server is left unchanged and
-  listed as "kept", so another source's spawns are never overwritten.
+  A row that already equals the new server spawns is left unchanged and
+  listed as "already current" (so a rerun reports every fixed row there).
+  Any other row whose DB spawns differ from the old server is left
+  unchanged and listed as "kept", so another source's spawns are never
+  overwritten.
   Every other N/O/I row is written back unchanged with the encoders
   build_questdb uses, so the rest of the file does not churn.
 
@@ -108,7 +111,7 @@ local SKIP = {
 }
 
 local function refresh(kind, T)
-  local filled, grew, kept = 0, 0, {}
+  local filled, grew, current, kept = 0, 0, {}, {}
   for _, id in ipairs(sorted_ids(new[kind])) do
     local before = enc_spawns((old[kind][id] or {}).spawns)
     local after = enc_spawns(new[kind][id].spawns)
@@ -116,7 +119,11 @@ local function refresh(kind, T)
     if SKIP[kind] and SKIP[kind][id] then
       print(string.format("refresh_spawns: %s %d skipped (see SKIP)", kind, id))
     elseif row and before ~= after then
-      if enc_spawns(row[2]) == before then
+      local db = enc_spawns(row[2])
+      if db == after then
+        -- Already the fixed output (a rerun, or a source that agrees).
+        current[#current + 1] = id
+      elseif db == before then
         if before == "n" then filled = filled + 1 else grew = grew + 1 end
         row[2] = new[kind][id].spawns
       else
@@ -124,8 +131,10 @@ local function refresh(kind, T)
       end
     end
   end
-  print(string.format("refresh_spawns: %s filled %d (had none), replaced %d (had some), kept %d (DB row from another source): %s",
-    kind, filled, grew, #kept, table.concat(kept, ",")))
+  print(string.format("refresh_spawns: %s filled %d (had none), replaced %d (had some), already current %d: %s",
+    kind, filled, grew, #current, table.concat(current, ",")))
+  print(string.format("refresh_spawns: %s kept %d (DB row from another source): %s",
+    kind, #kept, table.concat(kept, ",")))
 end
 refresh("npcs", N)
 refresh("objects", O)

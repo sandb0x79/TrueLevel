@@ -26,6 +26,7 @@ lua5.1 tools/build_questdb.lua --no-questie --server tools/cache/server.lua --ou
 # Extractor self-check: exits non-zero if gameobject or creature loot,
 # or id-0 creature or gameobject spawns, stop resolving.
 python3 tools/extract_serverdb.py --selfcheck
+python3 tools/spawns.py --selfcheck
 
 # Refresh only item-to-object links (I[] rows) from a new server.lua when
 # the Questie snapshot a full build needs is not at hand, then the areas:
@@ -34,7 +35,8 @@ lua5.1 tools/build_areas.lua --out DB
 
 # Refresh only spawns (N[]/O[] rows) after an extractor fix: --old is the
 # server.lua the previous extractor wrote, --new the fixed one. Only rows
-# that still equal the old server spawns are replaced. Then the areas:
+# that still equal the old server spawns are replaced; rows already equal
+# to the new spawns are reported as "already current". Then the areas:
 lua5.1 tools/refresh_spawns.lua --old server_before.lua --new tools/cache/server.lua --out DB
 lua5.1 tools/build_areas.lua --out DB
 
@@ -80,7 +82,11 @@ Spawns: a `creature` or `gameobject` row with id 0 takes its entries from
 that, from `spawn_group_entry` of each spawn group of its kind (`spawn_group.Type`
 0 creature, 1 gameobject) that holds the guid. The spawn is credited to every
 listed entry. In z2815 that is 2802 creature and 3614 gameobject rows; 2
-creature rows resolve to nothing.
+creature rows resolve to nothing. Every extractor reads spawns through
+`tools/spawns.py` (`SpawnReader`), which applies this rule and exits 2 when
+over 2% of id-0 rows of a kind stay unresolved; `tests/spawn_reader_spec.lua`
+fails if another `tools/*.py` script parses the `creature` or `gameobject`
+INSERTs itself.
 
 cMaNGOS `COPYRIGHT.md` notes that *World of Warcraft* is a Blizzard
 trademark and that the SQL is a fair-use demonstration of the

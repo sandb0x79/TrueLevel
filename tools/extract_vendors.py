@@ -22,10 +22,12 @@ from typing import Dict, List, Optional, Tuple
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from coords import cluster, load_transforms, world_to_pct  # noqa: E402
 from extract_serverdb import i, iter_inserts, lua_escape, parse_sql_tuples  # noqa: E402
+from spawns import SpawnReader  # noqa: E402
 
+# Spawn tables (creature and its side tables) come from SpawnReader().tables,
+# never from this set: id-0 spawns take their entry from those side tables.
 WANTED = {
     "quest_template",
-    "creature",
     "creature_template",
     "creature_loot_template",
     "gameobject_loot_template",
@@ -53,9 +55,10 @@ def main() -> int:
     npc_template: Dict[int, int] = {}
     vendor_npcs: Dict[int, List[int]] = defaultdict(list)
     vendor_templates: Dict[int, List[int]] = defaultdict(list)
-    npc_raw: Dict[int, List[Tuple[int, float, float]]] = defaultdict(list)
+    # Creature spawns, id-0 rows included (tools/spawns.py).
+    spawn_reader = SpawnReader(objects=False)
 
-    for table, stmt in iter_inserts(args.sql, WANTED):
+    for table, stmt in iter_inserts(args.sql, WANTED | spawn_reader.tables):
         vs = stmt.find("VALUES")
         if vs < 0:
             continue
@@ -98,14 +101,15 @@ def main() -> int:
                 tid, item = i(row, 0), i(row, 1)
                 if tid and item:
                     vendor_templates[item].append(tid)
-        elif table == "creature":
-            for row in parse_sql_tuples(body):
-                cid = i(row, 1)
-                mmap = i(row, 2)
-                wx = float(row[4] or 0)
-                wy = float(row[5] or 0)
-                if cid and mmap in (0, 1):
-                    npc_raw[cid].append((mmap, wx, wy))
+        elif table in spawn_reader.tables:
+            spawn_reader.feed(table, parse_sql_tuples(body))
+
+    # Spawn rows -> entries, now that the side tables are read.
+    problem = spawn_reader.resolve()
+    if problem:
+        print("ERROR:", problem, file=sys.stderr)
+        return 2
+    npc_raw = spawn_reader.npc_raw  # entry -> [(map, x, y)]
 
     # Template vendors: creature.VendorTemplateId -> npc_vendor_template.entry
     for item, tids in vendor_templates.items():

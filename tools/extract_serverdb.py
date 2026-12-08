@@ -18,7 +18,8 @@ gameobject or creature loot rows name a loot template that no
 gameobject_template data1 or creature_template LootId uses (see
 check_loot_resolution). It also exits non-zero when more than
 MAX_UNRESOLVED_SPAWNS of the creature or gameobject spawn rows with id 0
-find no entry in *_spawn_entry or spawn_group_entry (check_spawn_resolution).
+find no entry in *_spawn_entry or spawn_group_entry (tools/spawns.py, the
+shared spawn reader every extractor uses).
 --selfcheck runs the pipeline on a tiny built-in dump and proves both
 guards trip.
 """
@@ -36,40 +37,22 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 # Allow `python3 tools/extract_serverdb.py` from repo root.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from coords import cluster, load_transforms, world_to_pct  # noqa: E402
+from spawns import SpawnReader, selfcheck as spawns_selfcheck  # noqa: E402
 
+# Spawn tables (creature, gameobject and their side tables) come from
+# SpawnReader().tables, never from this set.
 WANTED = {
     "quest_template",
-    "creature",
     "creature_template",
     "creature_questrelation",
     "creature_involvedrelation",
-    "gameobject",
     "gameobject_template",
     "gameobject_questrelation",
     "gameobject_involvedrelation",
     "creature_loot_template",
     "gameobject_loot_template",
     "item_loot_template",
-    "creature_spawn_entry",
-    "gameobject_spawn_entry",
-    "spawn_group",
-    "spawn_group_entry",
-    "spawn_group_spawn",
 }
-
-# Largest share of creature / gameobject spawn rows with id 0 that no side
-# table gives an entry. cMaNGOS writes id 0 for a spawn that picks its
-# entry at load time from creature_spawn_entry / gameobject_spawn_entry
-# (guid, entry) or from its spawn group's spawn_group_entry list. Before
-# this fix those rows were dropped, so 2802 creature spawns (Shadowmaw
-# Panther 684: all 77) and 3614 gameobject spawns were lost. ClassicDB
-# z2815 (2026-12-08): 2 of 2802 creature and 0 of 3614 gameobject id-0
-# rows resolve to nothing. Reading the side tables with swapped columns,
-# or not reading them, leaves 100% unresolved; 2% still trips on that.
-MAX_UNRESOLVED_SPAWNS = 0.02
-
-# spawn_group.Type: 0 creature group, 1 gameobject group.
-SPAWN_GROUP_TYPE = {"creature": 0, "gameobject": 1}
 
 # Largest share of loot rows allowed to name a loot id that no template
 # uses. Applies to gameobject_loot_template (resolved through
@@ -262,45 +245,6 @@ def resolve_loot(kind: str, rows: List[tuple], loot_to_ids: Dict[int, List[int]]
     return check_loot_resolution(kind, len(rows), unresolved, len(loot_to_ids))
 
 
-def check_spawn_resolution(kind: str, total: int, unresolved: int) -> Optional[str]:
-    """Return an error message when too many id-0 spawn rows found no entry."""
-    if total and unresolved > total * MAX_UNRESOLVED_SPAWNS:
-        return ("%d of %d %s spawn rows with id 0 (%.1f%%) have no entry in %s_spawn_entry "
-                "or spawn_group_entry, over the %.0f%% bound: check the side table columns"
-                % (unresolved, total, kind, 100.0 * unresolved / total, kind,
-                   100 * MAX_UNRESOLVED_SPAWNS))
-    return None
-
-
-def resolve_spawns(kind: str, rows: List[tuple], spawn_entry: Dict[int, List[int]],
-                   group_type: Dict[int, int], group_entries: Dict[int, List[int]],
-                   group_of_guid: Dict[int, List[int]],
-                   raw: Dict[int, List[Tuple[int, float, float]]]) -> Optional[str]:
-    """Add each (guid, id, map, x, y) spawn row to raw[entry] for every entry
-    the spawn can be: its id when nonzero, every entry the *_spawn_entry
-    table lists for its guid, and, when the id is 0, every entry of each
-    spawn group of this kind that holds the guid. Only maps 0 and 1 are
-    kept. Returns an error message from check_spawn_resolution."""
-    want_type = SPAWN_GROUP_TYPE[kind]
-    zero = unresolved = 0
-    for guid, eid, mmap, wx, wy in rows:
-        entries = set(spawn_entry.get(guid, []))
-        if eid:
-            entries.add(eid)
-        else:
-            zero += 1
-            for gid in group_of_guid.get(guid, []):
-                if group_type.get(gid) == want_type:
-                    entries.update(group_entries.get(gid, []))
-            if not entries:
-                unresolved += 1
-        if mmap in (0, 1):
-            for e in sorted(entries):
-                raw[e].append((mmap, wx, wy))
-    print(kind, "spawn rows", len(rows), "id 0", zero, "unresolved", unresolved, file=sys.stderr)
-    return check_spawn_resolution(kind, zero, unresolved)
-
-
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sql")
@@ -321,8 +265,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     npc_name: Dict[int, str] = {}
     obj_name: Dict[int, str] = {}
     obj_loot_id: Dict[int, int] = {}
-    npc_raw: Dict[int, List[Tuple[int, float, float]]] = defaultdict(list)
-    obj_raw: Dict[int, List[Tuple[int, float, float]]] = defaultdict(list)
     start_npc: Dict[int, List[int]] = defaultdict(list)
     end_npc: Dict[int, List[int]] = defaultdict(list)
     start_obj: Dict[int, List[int]] = defaultdict(list)
@@ -333,18 +275,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     go_loot_rows: List[tuple] = []  # (loot entry, item), resolved after the pass
     npc_loot_to_npc: Dict[int, List[int]] = defaultdict(list)
     npc_loot_rows: List[tuple] = []  # (loot entry, item), resolved after the pass
-    # Spawn rows (guid, id, map, x, y), resolved after the pass because the
-    # side tables that name the entry of an id-0 spawn come later.
-    npc_spawn_rows: List[tuple] = []
-    obj_spawn_rows: List[tuple] = []
-    npc_spawn_entry: Dict[int, List[int]] = defaultdict(list)  # guid -> entries
-    obj_spawn_entry: Dict[int, List[int]] = defaultdict(list)
-    group_type: Dict[int, int] = {}  # spawn group id -> Type
-    group_entries: Dict[int, List[int]] = defaultdict(list)  # group -> entries
-    group_of_guid: Dict[int, List[int]] = defaultdict(list)  # guid -> groups
+    # Creature / gameobject spawns, id-0 rows included (tools/spawns.py).
+    spawn_reader = SpawnReader()
 
     n_inserts = 0
-    for table, stmt in iter_inserts(args.sql, WANTED):
+    for table, stmt in iter_inserts(args.sql, WANTED | spawn_reader.tables):
         n_inserts += 1
         vs = stmt.find("VALUES")
         if vs < 0:
@@ -420,35 +355,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                     if gtype in LOOT_GO_TYPES and data1 > 0:
                         obj_loot_id[eid] = data1
                         go_loot_to_obj[data1].append(eid)
-        elif table in ("creature", "gameobject"):
-            # Columns: guid, id, map, spawnMask, position_x, position_y.
-            # id 0 means the entry comes from a side table (see
-            # MAX_UNRESOLVED_SPAWNS); those tables sort after this one, so
-            # every row is kept and resolved after the pass.
-            dest = npc_spawn_rows if table == "creature" else obj_spawn_rows
-            for row in parse_sql_tuples(body):
-                dest.append((i(row, 0), i(row, 1), i(row, 2),
-                             float(row[4] or 0), float(row[5] or 0)))
-        elif table in ("creature_spawn_entry", "gameobject_spawn_entry"):
-            # Columns: guid, entry. One row per entry the spawn may be.
-            dest_map = npc_spawn_entry if table == "creature_spawn_entry" else obj_spawn_entry
-            for row in parse_sql_tuples(body):
-                guid, entry = i(row, 0), i(row, 1)
-                if guid and entry:
-                    dest_map[guid].append(entry)
-        elif table == "spawn_group":
-            # Columns: Id, Name, Type, ...
-            for row in parse_sql_tuples(body):
-                group_type[i(row, 0)] = i(row, 2)
-        elif table == "spawn_group_entry":
-            # Columns: Id, Entry, MinCount, MaxCount, Chance.
-            for row in parse_sql_tuples(body):
-                if i(row, 1):
-                    group_entries[i(row, 0)].append(i(row, 1))
-        elif table == "spawn_group_spawn":
-            # Columns: Id, Guid, SlotId, Chance.
-            for row in parse_sql_tuples(body):
-                group_of_guid[i(row, 1)].append(i(row, 0))
+        elif table in spawn_reader.tables:
+            spawn_reader.feed(table, parse_sql_tuples(body))
         elif table == "creature_questrelation":
             for row in parse_sql_tuples(body):
                 start_npc[i(row, 1)].append(i(row, 0))
@@ -502,18 +410,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("ERROR:", problem, file=sys.stderr)
             return 2
 
-    # Spawn rows -> entries, now that the side tables are read. A creature
-    # guid and a gameobject guid can share a number, so each kind only
-    # looks at its own *_spawn_entry table and its own group type.
-    for kind, rows, spawn_entry, raw in (
-        ("creature", npc_spawn_rows, npc_spawn_entry, npc_raw),
-        ("gameobject", obj_spawn_rows, obj_spawn_entry, obj_raw),
-    ):
-        problem = resolve_spawns(kind, rows, spawn_entry, group_type, group_entries,
-                                 group_of_guid, raw)
-        if problem:
-            print("ERROR:", problem, file=sys.stderr)
-            return 2
+    # Spawn rows -> entries, now that the side tables are read.
+    problem = spawn_reader.resolve()
+    if problem:
+        print("ERROR:", problem, file=sys.stderr)
+        return 2
+    npc_raw, obj_raw = spawn_reader.npc_raw, spawn_reader.obj_raw  # entry -> [(map, x, y)]
 
     print("parsed inserts", n_inserts, "quests", len(quests), "npc templates", len(npc_name), file=sys.stderr)
 
@@ -771,6 +673,9 @@ def selfcheck(maps: str) -> int:
             rc = main(["--sql", sql, "--maps", maps, "--out", out])
             if rc == 0:
                 failures.append("negative control: unresolved %s did not fail" % label)
+    # The shared reader's own fixture (tools/spawns.py --selfcheck).
+    if spawns_selfcheck() != 0:
+        failures.append("tools/spawns.py selfcheck failed")
     for msg in failures:
         print("SELFCHECK FAIL:", msg, file=sys.stderr)
     print("selfcheck", "FAIL" if failures else "ok", file=sys.stderr)
