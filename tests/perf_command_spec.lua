@@ -300,3 +300,70 @@ H.describe("0.16.3 /tl perf is out of combat only", function()
     end)
   end)
 end)
+
+H.describe("0.16.5 /tl perf saves to the account log", function()
+  local function withDb(fn)
+    local savedDb, savedAcc, savedPrint = TrueLevelAccountDB, ns.accountDB, ns.print
+    TrueLevelAccountDB = { settings = { efficiencyMode = "balanced", overLevel = 2, overMobLevel = 2 } }
+    ns.accountDB = TrueLevelAccountDB
+    local ok, err = pcall(fn)
+    TrueLevelAccountDB, ns.accountDB, ns.print = savedDb, savedAcc, savedPrint
+    if not ok then
+      error(err, 0)
+    end
+  end
+
+  H.it("records n runs in one report and answers with one chat line", function()
+    withProbe(function()
+      withDb(function()
+        local before = snapshot()
+        local lines = ns.Perf.command("4")
+        H.eq(#lines, 1)
+        H.isTrue(lines[1]:find("^perf: 4 runs, total ms .* saved, /reload to write the log$") ~= nil, lines[1])
+        local log = TrueLevelAccountDB.perfLog
+        H.eq(#log, 1)
+        H.eq(#log[1].runs, 4)
+        H.eq(log[1].version, ns.version)
+        H.eq(log[1].efficiencyMode, "balanced")
+        H.eq(type(log[1].runs[1].total), "number")
+        H.isTrue(#log[1].runs[1].compat <= 25)
+        H.eq(changed(before, snapshot()), 0, "functions or environments left changed after several runs")
+        -- Clamp: 0 gives 1 run, 99 gives 10, nothing gives 3.
+        ns.Perf.command("0")
+        ns.Perf.command("99")
+        H.eq(#ns.Perf.command(nil), 1)
+        H.eq(#log[2].runs, 1)
+        H.eq(#log[3].runs, 10)
+        H.eq(#log[4].runs, 3)
+        H.eq(changed(before, snapshot()), 0)
+      end)
+    end)
+  end)
+
+  H.it("keeps at most 20 reports, dropping the oldest, and clear empties the log", function()
+    withProbe(function()
+      withDb(function()
+        for i = 1, 22 do
+          ns.Perf.save({ marker = i })
+        end
+        local log = TrueLevelAccountDB.perfLog
+        H.eq(#log, 20)
+        H.eq(log[1].marker, 3)
+        H.eq(log[20].marker, 22)
+        local lines = ns.Perf.command("clear")
+        H.eq(#lines, 1)
+        H.eq(#TrueLevelAccountDB.perfLog, 0)
+      end)
+    end)
+  end)
+
+  H.it("chat prints the old report for the last run", function()
+    withProbe(function()
+      withDb(function()
+        ns.Perf.command("1")
+        local lines = ns.Perf.command("chat")
+        H.isTrue(#lines > 1 and lines[1]:find("^perf: total") ~= nil, tostring(lines[1]))
+      end)
+    end)
+  end)
+end)

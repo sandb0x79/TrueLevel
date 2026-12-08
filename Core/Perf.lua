@@ -313,7 +313,7 @@ local function msOf(run, name)
   return e and e.ms or 0
 end
 
-local function top(run, kind, n)
+local function topEntries(run, kind, n)
   local list = {}
   for _, e in pairs(run.entries) do
     if e.kind == kind and e.calls > 0 then
@@ -328,6 +328,15 @@ local function top(run, kind, n)
   end)
   local out = {}
   for i = 1, math.min(n, #list) do
+    out[i] = list[i]
+  end
+  return out
+end
+
+local function top(run, kind, n)
+  local list = topEntries(run, kind, n)
+  local out = {}
+  for i = 1, #list do
     out[i] = string.format("%s %.1f/%d", list[i].name, list[i].ms, list[i].calls)
   end
   return out
@@ -374,11 +383,126 @@ function Perf.report(run)
   return lines
 end
 
--- The slash command: chat lines to print.
-function Perf.command()
-  local run, why = Perf.run()
-  if not run then
-    return { why }
+-- 0.16.5: the saved log.
+Perf.MAX_REPORTS = 20
+Perf.DEFAULT_RUNS = 3
+Perf.MAX_RUNS = 10
+Perf.TOP_SAVED = 25
+
+local function plainTop(run, kind)
+  local list = topEntries(run, kind, Perf.TOP_SAVED)
+  local out = {}
+  for i = 1, #list do
+    out[i] = { name = list[i].name, ms = list[i].ms, calls = list[i].calls }
   end
-  return Perf.report(run)
+  return out
+end
+
+-- One run as plain numbers and strings (SavedVariables-safe).
+function Perf.summarize(run)
+  local total = run.total or 0
+  local capture = msOf(run, "App.capture")
+  local engine = msOf(run, "Engine.resolve")
+  return {
+    ok = run.ok and true or false,
+    err = (not run.ok) and tostring(run.err) or nil,
+    total = total,
+    capture = capture,
+    engine = engine,
+    rest = total - capture - engine,
+    render = msOf(run, "UI.render"),
+    arrow = msOf(run, "Arrow.update") + msOf(run, "Travel.arrowStep"),
+    overlay = msOf(run, "MapOverlay.show"),
+    targeting = msOf(run, "Targeting.list") + msOf(run, "TargetButton.update"),
+    party = msOf(run, "Party.windowLines"),
+    calls = run.calls,
+    wrapperMs = wrapperCostMs(run.clock),
+    compat = plainTop(run, "compat"),
+    api = plainTop(run, "api"),
+    modules = plainTop(run, "module"),
+  }
+end
+
+local function stamp()
+  if type(date) == "function" then
+    return date("%Y-%m-%d %H:%M:%S")
+  end
+  return type(time) == "function" and time() or 0
+end
+
+local function newReport(runs)
+  local world = ns.lastWorld or {}
+  local db = ns.accountDB or TrueLevelAccountDB
+  local st = db and db.settings or {}
+  return {
+    when = stamp(),
+    version = ns.version,
+    level = world.level,
+    zone = world.zone or world.mapID,
+    efficiencyMode = st.efficiencyMode,
+    overLevel = st.overLevel,
+    overMobLevel = st.overMobLevel,
+    runs = runs,
+  }
+end
+
+-- Append a report, newest last, dropping the oldest beyond MAX_REPORTS.
+function Perf.save(report)
+  local db = ns.accountDB or TrueLevelAccountDB
+  if type(db) ~= "table" then
+    return false
+  end
+  if type(db.perfLog) ~= "table" then
+    db.perfLog = {}
+  end
+  local log = db.perfLog
+  log[#log + 1] = report
+  while #log > Perf.MAX_REPORTS do
+    table.remove(log, 1)
+  end
+  return true
+end
+
+-- The old chat report for the last run (one run is made if there is none).
+function Perf.chat()
+  if not Perf.lastRun then
+    local run, why = Perf.run()
+    if not run then
+      return { why }
+    end
+    Perf.lastRun = run
+  end
+  return Perf.report(Perf.lastRun)
+end
+
+-- The slash command: chat lines to print. arg is nil or "" (3 runs), a run
+-- count (1 to 10), "chat" or "clear".
+function Perf.command(arg)
+  arg = arg and tostring(arg):lower() or nil
+  if arg == "chat" then
+    return Perf.chat()
+  elseif arg == "clear" then
+    local db = ns.accountDB or TrueLevelAccountDB
+    if type(db) == "table" then
+      db.perfLog = {}
+    end
+    return { "perf: log cleared, /reload to write it" }
+  end
+  local n = math.floor(tonumber(arg) or Perf.DEFAULT_RUNS)
+  n = math.max(1, math.min(Perf.MAX_RUNS, n))
+  local runs, totals = {}, {}
+  for i = 1, n do
+    local run, why = Perf.run()
+    if not run then
+      return { why }
+    end
+    Perf.lastRun = run
+    local sum = Perf.summarize(run)
+    runs[i] = sum
+    totals[i] = string.format("%.1f", sum.total)
+  end
+  if not Perf.save(newReport(runs)) then
+    return { "perf: no account log available, use /tl perf chat" }
+  end
+  return { string.format("perf: %d runs, total ms %s saved, /reload to write the log", n, table.concat(totals, " / ")) }
 end
