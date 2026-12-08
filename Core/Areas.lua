@@ -747,8 +747,43 @@ function Areas.decodeRow(row)
   return out
 end
 
+-- 0.17.14: the item table (DB I) with the quest's finished item
+-- objectives left out, from the live log (Targeting.openWant want.items).
+-- Nil when every item still counts or the log cannot say which is which.
+-- Kurzen's Mystery: with three tablets read, only the fourth's object is
+-- left, so the arrow heads there instead of the ruins already done.
+function Areas.openItemTable(id, world)
+  local T = ns.Targeting
+  local QD = ns._QD
+  local want = T and T.openWant and T.openWant(world, id)
+  if not want or type(want.items) ~= "table" or not QD or not QD.I or not QD.Q then
+    return nil
+  end
+  local q = QD.Q[id]
+  if not q or type(q[19]) ~= "table" then
+    return nil
+  end
+  local I, cut = {}, false
+  for i = 1, #q[19] do
+    local itemId = q[19][i]
+    if want.items[itemId] then
+      I[itemId] = QD.I[itemId]
+    elseif QD.I[itemId] then
+      cut = true
+    end
+  end
+  return cut and I or nil
+end
+
 function Areas.spawnPointsForQuest(id, world)
-  local byMap = Areas.pointsByMapForQuest(id)
+  local openI = Areas.openItemTable(id, world)
+  local byMap
+  if openI then
+    local QD = ns._QD
+    byMap = Areas.pointsByMapForQuest(id, QD.Q, QD.N, QD.O, openI, QD.Lv)
+  else
+    byMap = Areas.pointsByMapForQuest(id)
+  end
   local list = {}
   local prefer = world and world.mapID
   if prefer and byMap[prefer] then
@@ -908,8 +943,11 @@ function Areas.inAreaPoints(step, world, mapID, px, py, cap)
   end
   if (not want or want.drop) and type(q[19]) == "table" and QD.I then
     for i = 1, #q[19] do
-      local drop = QD.I[q[19][i]]
-      addObjects(drop and drop[2])
+      -- 0.17.14: a finished item objective's objects are done (a read tablet).
+      if not (T and T.itemOpen) or T.itemOpen(want, q[19][i]) then
+        local drop = QD.I[q[19][i]]
+        addObjects(drop and drop[2])
+      end
     end
   end
 
@@ -950,6 +988,10 @@ function Areas.isAreaObjective(step, world)
   end
   local kind = step.kind
   if kind ~= "complete" and kind ~= "use" then
+    return false
+  end
+  -- applyToStep aimed it at one spawn (a last open tablet): a pin, not an area.
+  if step.singleSpawn then
     return false
   end
   if step.quest and ns.QuestDB and ns.QuestDB.talkToOtherNpc and ns.QuestDB.talkToOtherNpc(step.quest) then
@@ -1151,7 +1193,10 @@ function Areas.applyToStep(step, world, headingWhere)
   local learned
   pts, learned = Areas.mergeLearned(pts, step.quest, world)
   local allClusters, clusters, levelNote
-  if learned then
+  -- 0.17.14: with finished item objectives left out of pts, the circles
+  -- come from pts too, or the done ruins would still draw the area.
+  local itemsCut = Areas.openItemTable(step.quest, world) ~= nil
+  if learned or itemsCut then
     allClusters = Areas.clustersForPoints(pts, world)
     clusters, levelNote = Areas.fitClusters(allClusters, world, step.quest)
   else

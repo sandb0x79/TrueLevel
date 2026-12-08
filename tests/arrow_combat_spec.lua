@@ -295,8 +295,9 @@ H.describe("0.17.6 arrow: a live objective mob in sight", function()
       withUnits({ target = { name = "Snapjaw Crocolisk" } }, function()
         aimOnce(A)
         H.eq(A.obj.text, "Snapjaw Crocolisk: targeted")
-        H.eq(A.dist.text, "")
-        H.eq(A.tex.alpha, 0.22, "dimmed")
+        -- 0.17.14: the notice rides alongside; heading and yards stay.
+        H.isTrue(A.dist.text:find("yd", 1, true) ~= nil, "yards kept")
+        H.eq(A.tex.alpha, 1, "not dimmed")
       end)
     end)
   end)
@@ -343,9 +344,17 @@ H.describe("0.17.6 arrow: a live objective mob in sight", function()
       ns._QD.N[102] = { "Lashtail Raptor", { { MAP, { { 45, 30 } } } } }
       withUnits({ target = { name = "Lashtail Raptor" } }, function()
         local w = world()
-        w.onQuest[RAPTOR_QUEST] = {}
+        w.onQuest[RAPTOR_QUEST] = {
+          objectives = { { type = "monster", text = "Lashtail Raptor slain: 0/10", numRequired = 10, numFulfilled = 0 } },
+        }
         aimOnce(A, w)
         H.eq(A.obj.text, "Lashtail Raptor: targeted")
+        -- 0.17.14: another log quest whose objectives cannot be read names
+        -- nothing (it used to count every creature of that quest).
+        w = world()
+        w.onQuest[RAPTOR_QUEST] = {}
+        aimOnce(A, w)
+        H.eq(A.obj.text, "Snapjaw Crocolisk", "unknown objectives of another quest do not count")
         aimOnce(A, world())
         H.eq(A.obj.text, "Snapjaw Crocolisk", "negative control: a quest not in the log does not count")
       end)

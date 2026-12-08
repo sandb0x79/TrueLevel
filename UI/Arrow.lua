@@ -461,18 +461,13 @@ end
 -- The in-area display: nearest unchecked open spawn; when every spot is
 -- checked, the one that comes off cooldown soonest, faded; with no known
 -- spawn, one faded "In area" label.
-function Arrow:showInArea(step, usedMap, x, y)
+-- notice (optional, 0.17.14): a mob notice or the Hunting line, shown
+-- alongside the arrow (setTexts); the arrow still aims at the spot.
+function Arrow:showInArea(step, usedMap, x, y, notice)
   local p, yards, pwx, pwy, allChecked = self:nearestInArea(step, usedMap, x, y)
-  local label = ns.L["IN_AREA"] or "In area"
+  local label = notice or ns.L["IN_AREA"] or "In area"
   if not p then
-    self.tex:SetAlpha(0.22)
-    if self:captionEnabled() then
-      self.dist:SetText("")
-      self:setCaption(label)
-    else
-      self.dist:SetText(label)
-      self:setCaption("")
-    end
+    self:showDimLabel(label)
     return
   end
   local facing = ns.Compat.playerFacing()
@@ -485,8 +480,24 @@ function Arrow:showInArea(step, usedMap, x, y)
   if allChecked then
     self.tex:SetAlpha(Arrow.ALL_CHECKED_ALPHA)
   end
-  self.dist:SetText(ns.Display.formatYards(yards))
-  self:setCaption(p.name)
+  self:setTexts(ns.Display.formatYards(yards), p.name, notice)
+end
+
+-- 0.17.14: the distance line and caption, with an optional notice ("<mob>
+-- in view", "Hunting: ...") shown alongside the arrow, never instead of
+-- it. Captions on: the notice takes the caption line. Captions off: it
+-- follows the yards on the distance line.
+function Arrow:setTexts(distText, caption, notice)
+  if notice and notice ~= "" then
+    if self:captionEnabled() then
+      caption = notice
+    else
+      distText = (distText and distText ~= "") and (distText .. "  " .. notice) or notice
+      caption = ""
+    end
+  end
+  self.dist:SetText(distText or "")
+  self:setCaption(caption)
 end
 
 -- 0.17.6: in-area step while in combat (hide in combat off): a faded
@@ -508,7 +519,8 @@ end
 -- mob is right in front of you. When your target, or a visible nameplate,
 -- is a live, attackable, untapped mob named by any open kill objective
 -- (the current step, or any log quest with spawns on this map, the same
--- source as the Targets line), the arrow names it instead of aiming.
+-- source as the Targets line), the arrow names it. 0.17.14: the name is a
+-- notice alongside the arrow, which keeps aiming at the open objective.
 Arrow.PLATE_SECONDS = 0.5
 
 -- Set of mob names, built once per resolve (a new step table).
@@ -519,8 +531,13 @@ function Arrow:objectiveMobNames(step)
   local set = {}
   local T = ns.Targeting
   local world = self.world
+  -- 0.17.14: another log quest counts only with readable, open objectives
+  -- (an unknown log used to count every creature of the quest), and only
+  -- through kills and specific drops: a world drop such as cloth or the
+  -- Green Hills pages names nearly every mob in the zone.
+  local OTHER = { knownLog = true, specificDrops = true }
   local function add(questID, nearOnly)
-    local cands = T.candidatesForQuest(questID, world)
+    local cands = T.candidatesForQuest(questID, world, nearOnly and OTHER or nil)
     for i = 1, #cands do
       if not (nearOnly and cands[i].far) then
         set[cands[i].name] = true
@@ -591,15 +608,16 @@ function Arrow:visibleObjective(step)
   return nil
 end
 
--- Faded arrow and "<name>: targeted" or "<name> in view".
-function Arrow:showVisibleMob(name, how)
+-- "<name>: targeted" or "<name> in view". 0.17.14: a notice shown
+-- alongside the arrow (setTexts), which keeps aiming at the objective.
+function Arrow:mobNotice(name, how)
   local fmt
   if how == "target" then
     fmt = ns.L["MOB_TARGETED"] or "%s: targeted"
   else
     fmt = ns.L["MOB_IN_VIEW"] or "%s in view"
   end
-  self:showDimLabel(string.format(fmt, name))
+  return string.format(fmt, name)
 end
 
 -- A faded arrow with one label: in the caption when captions are on,
@@ -616,7 +634,7 @@ function Arrow:showDimLabel(label)
 end
 
 -- 0.17.7 "quiet, then nudge". Inside the area of a kill / loot step the
--- arrow does not aim: it fades and reads "Hunting: <objective> 3/8". After
+-- arrow reads "Hunting: <objective> 3/8" (0.17.14: while still aiming). After
 -- NUDGE_SECONDS with no objective progress it aims at the nearest
 -- unchecked spot (showInArea) until the next progress quiets it again.
 -- Leaving the area or a new step restarts the clock.
@@ -857,38 +875,44 @@ function Arrow:tick()
     self:setCaption(caption)
     return
   end
+  -- 0.17.14: a visible objective mob or the Hunting line is a notice shown
+  -- alongside the arrow. The arrow keeps its heading and yards to the open
+  -- objective; nothing in sight replaces it (Gregg at Zul'Kunda, the last
+  -- tablet underwater at Vile Reef).
+  local notice
   if not step.inArea then
     -- Leaving the area restarts the quiet clock.
     self:resetQuiet()
     -- 0.17.7: the spawn DB can be thin (one spot where a camp lives), so
-    -- a visible objective mob also wins outside the estimated area.
+    -- a visible objective mob is named outside the estimated area too.
     if self:huntsStep(step) then
       local mob, how = self:visibleObjective(step)
       if mob then
-        self:showVisibleMob(mob, how)
-        return
+        notice = self:mobNotice(mob, how)
       end
     end
   end
   if step.inArea then
-    -- A visible objective mob wins, in combat too.
+    -- A visible objective mob is named, in combat too.
     local mob, how = self:visibleObjective(step)
     if mob then
       -- The nudge clock waits while you deal with the mob.
       self:pauseQuiet()
-      self:showVisibleMob(mob, how)
+      self:showInArea(step, usedMap, x, y, self:mobNotice(mob, how))
       return
     end
     if self:inCombat() then
-      -- 0.17.6: mid-fight the nearest spawn is usually the mob you are
-      -- fighting, so do not aim at another spot; resume after combat.
+      -- Intentional: the arrow keeps aiming at the open objective while a
+      -- mob is in view, and a nearby mob no longer replaces it. Hiding in
+      -- combat is governed by hideInCombat alone.
       self:pauseQuiet()
       self:showInCombat()
       return
     end
     local hunting = self:huntsStep(step) and self:huntCaption(step)
     if hunting and self:quietNow(step) then
-      self:showDimLabel(hunting)
+      -- Quiet: the Hunting line, with the arrow still on the nearest spot.
+      self:showInArea(step, usedMap, x, y, hunting)
       return
     end
     self:showInArea(step, usedMap, x, y)
@@ -896,8 +920,7 @@ function Arrow:tick()
   end
   if not x then
     self.tex:SetAlpha(1)
-    self.dist:SetText(step.crossContinent or step.where.map or ns.L["OTHER_ZONE"] or "other zone")
-    self:setCaption(caption)
+    self:setTexts(step.crossContinent or step.where.map or ns.L["OTHER_ZONE"] or "other zone", caption, notice)
     return
   end
   local tx, ty = ns.Util.toPercent(step.where.x, step.where.y)
@@ -915,22 +938,19 @@ function Arrow:tick()
   end
   if step.locationUnverified or step.preciseArrow == false then
     self.tex:SetAlpha(0.22)
-    self.dist:SetText((ns.L and ns.L["LOCATION_UNVERIFIED"]) or "location unverified")
-    self:setCaption(caption)
+    self:setTexts((ns.L and ns.L["LOCATION_UNVERIFIED"]) or "location unverified", caption, notice)
     return
   end
+  local distText = ""
   if yards then
-    local distText = ns.Display.arrowDistance(step, yards, self.world)
-    self.dist:SetText(distText)
+    distText = ns.Display.arrowDistance(step, yards, self.world)
     if distText and distText:find("/tl skip", 1, true) then
       self.tex:SetAlpha(0.35)
     end
   elseif not sameMap then
-    self.dist:SetText(step.where.map or ns.L["OTHER_ZONE"] or "other zone")
-  else
-    self.dist:SetText("")
+    distText = step.where.map or ns.L["OTHER_ZONE"] or "other zone"
   end
-  self:setCaption(caption)
+  self:setTexts(distText, caption, notice)
 end
 
 function Arrow:debugLines()

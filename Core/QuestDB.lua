@@ -1197,9 +1197,16 @@ function QuestDB.mobLevel(npcId)
   return QuestDB.learnedMobLevel(npcId) or QuestDB.npcMaxLevel(npcId)
 end
 
+-- 0.17.14: an item that drops from this many creatures or more is a world
+-- drop (cloth, Green Hills pages, generic reagents). A mob in sight is no
+-- sign of another quest's objective when every mob in the zone drops it.
+QuestDB.GENERIC_DROP_SOURCES = 25
+
 -- Every creature behind a kill/loot objective: direct kill targets and
 -- the drop sources of each collected item. want (optional) is
--- { kill = bool, drop = bool }; a false field leaves that group out.
+-- { kill = bool, drop = bool, items = set, specificDrops = bool }; a false
+-- group leaves it out, items (Targeting.openWant) keeps only open item
+-- objectives, specificDrops leaves out world drops.
 function QuestDB.objectiveCreatures(id, want)
   local q = QuestDB.row(id)
   local out, seen = {}, {}
@@ -1218,9 +1225,16 @@ function QuestDB.objectiveCreatures(id, want)
     end
   end
   if type(q[19]) == "table" and ns._QD.I and not (want and want.drop == false) then
+    local T = ns.Targeting
     for i = 1, #q[19] do
       local drop = ns._QD.I[q[19][i]]
       local npcs = drop and drop[1]
+      if T and T.itemOpen and not T.itemOpen(want, q[19][i]) then
+        npcs = nil
+      end
+      if want and want.specificDrops and type(npcs) == "table" and #npcs >= QuestDB.GENERIC_DROP_SOURCES then
+        npcs = nil
+      end
       if type(npcs) == "table" then
         for j = 1, #npcs do
           add(npcs[j])
