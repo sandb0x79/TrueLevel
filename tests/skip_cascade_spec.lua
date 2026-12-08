@@ -108,9 +108,11 @@ H.describe("skip cascade", function()
     H.isFalse(ns.Planner.isActionable(st, rebelCamp(), "need-accept", p))
     H.eq(ns.Planner.prereqWaits["t-200-a"], "waits on Jungle Secrets (skipped)")
     ns.Planner.resetPrereqWaits(nil)
-    -- The guide's a30-200-a is hidden by the Engine as prereq-skipped, so
-    -- /tl why reads its requiresQuest directly.
+    -- The guide's a30-200-a waits (it is not hidden), so resolving the guide
+    -- records the wait through the planner's requiresQuest gate.
+    ns.Engine.resolve(guide(), rebelCamp(), p)
     local lines = ns.Planner.formatPrereqWaits(guide(), rebelCamp(), p)
+    ns.Planner.resetPrereqWaits(nil)
     local found = false
     for i = 1, #lines do
       if lines[i] == "Waiting: Bookie Herod waits on Jungle Secrets (skipped)" then found = true end
@@ -118,6 +120,66 @@ H.describe("skip cascade", function()
     H.isTrue(found, table.concat(lines, " | "))
     H.eq(ns.QuestDB.explainAccept(200, rebelCamp(), p.skippedQuests), "prereq (Jungle Secrets (skipped))")
     H.eq(ns.QuestDB.explainAccept(200, rebelCamp()), "prereq (Jungle Secrets)")
+  end)
+end)
+
+-- The whole guide through Engine.resolve and the planner, not a helper:
+-- the Engine once marked a guide accept whose requiresQuest named a skipped
+-- quest as satisfied ("prereq-skipped"), hiding it and counting it as done.
+local FOLLOWERS = { 200, 328, 329, 330, 331 }
+
+local function chainStepsOf(g, q)
+  local out = {}
+  for i = 1, #g.steps do
+    local st = g.steps[i]
+    -- A turn-in of a quest not in the log reads "not-in-log" for every
+    -- quest, skip or not, so only accept and complete steps are checked.
+    if st.quest == q and (st.kind == "accept" or st.kind == "complete") then
+      out[#out + 1] = st
+    end
+  end
+  return out
+end
+
+H.describe("skip cascade through the whole guide", function()
+  H.it("skipping 215 at level 36 in Rebel Camp: no follower is current or counted done", function()
+    local g = guide()
+    for n = 1, #CHAIN - 1 do
+      local p = skipFirst(n)
+      local w = rebelCamp()
+      local r = ns.Engine.resolve(g, w, p)
+      for k = n + 1, #CHAIN do
+        local q = CHAIN[k]
+        H.isFalse(r.current and r.current.quest == q, "current is follower " .. q .. " after skipping " .. n)
+        H.isFalse(r.next and r.next.quest == q, "next is follower " .. q .. " after skipping " .. n)
+        local steps = chainStepsOf(g, q)
+        for i = 1, #steps do
+          local ok, why = ns.Engine.stepSatisfied(steps[i], w, p, g)
+          H.isFalse(ok, steps[i].id .. " counted done (" .. tostring(why) .. ") after skipping " .. n)
+        end
+      end
+      ns.Planner.resetPrereqWaits(nil)
+    end
+  end)
+
+  H.it("the plain guide walk never makes a waiting follower current", function()
+    local g = guide()
+    local p = skipFirst(1)
+    local w = rebelCamp({ mapID = false })
+    w.mapID = nil
+    local r = ns.Engine.resolve(g, w, p)
+    for i = 1, #FOLLOWERS do
+      H.isFalse(r.current and r.current.quest == FOLLOWERS[i], "walk current is " .. FOLLOWERS[i])
+    end
+  end)
+
+  H.it("with 200 offered live, its guide step becomes current", function()
+    local g = guide()
+    local p = skipFirst(1)
+    local w = rebelCamp({ availableQuests = { { questID = 200, title = "Bookie Herod" } } })
+    local r = ns.Engine.resolve(g, w, p)
+    H.eq(r.current and r.current.id, "a30-200-a")
+    ns.Planner.resetPrereqWaits(nil)
   end)
 end)
 

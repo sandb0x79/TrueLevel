@@ -29,33 +29,78 @@ H.describe("snapshot from mock Forever API", function()
     H.isFalse(world.completed[7] == true)
   end)
 
-  H.it("per-id fallback: a second capture asks only the ids not yet known done", function()
+  H.it("per-id fallback: known done is carried, not done is reused for the TTL", function()
     api.reset()
     api.complete(783)
     api.complete(7)
     local guide = ns.Registry.get("alliance-human-1-10")
     local real = C_QuestLog.IsQuestFlaggedCompleted
+    local hadNow = _G.MockNow
+    _G.MockNow = 1000
     local asked = {}
     C_QuestLog.IsQuestFlaggedCompleted = function(id)
       asked[id] = (asked[id] or 0) + 1
       return real(id)
     end
-    local first = ns.Snapshot.capture(guide)
-    local firstAsked = asked
-    asked = {}
-    local second = ns.Snapshot.capture(guide)
-    local secondAsked = asked
+    local function count(t)
+      local n = 0
+      for _ in pairs(t) do n = n + 1 end
+      return n
+    end
+    local ok, err = pcall(function()
+      local first = ns.Snapshot.capture(guide)
+      local firstAsked = asked
+      H.isTrue(first.completed[783] and first.completed[7])
+      H.isTrue(firstAsked[783] == 1 and firstAsked[7] == 1)
+      -- Inside the TTL: nothing is asked again.
+      asked = {}
+      _G.MockNow = 1000 + ns.Snapshot.NOT_DONE_TTL - 1
+      local second = ns.Snapshot.capture(guide)
+      H.isTrue(second.completed[783] and second.completed[7])
+      H.eq(count(asked), 0)
+      -- Past the TTL: only the not-done ids are asked again.
+      asked = {}
+      _G.MockNow = 1000 + ns.Snapshot.NOT_DONE_TTL + 1
+      ns.Snapshot.capture(guide)
+      H.isNil(asked[783])
+      H.isNil(asked[7])
+      H.eq(count(asked), count(firstAsked) - 2)
+      -- A turn-in forgets the not-done answers at once and carries the
+      -- turned-in quest as done even before the client flag catches up.
+      asked = {}
+      ns.Snapshot.forgetNotDone(15)
+      local third = ns.Snapshot.capture(guide)
+      H.isTrue(third.completed[15] == true)
+      H.isNil(asked[15])
+      H.eq(count(asked), count(firstAsked) - 3)
+    end)
     C_QuestLog.IsQuestFlaggedCompleted = real
-    H.isTrue(first.completed[783] and first.completed[7])
-    H.isTrue(firstAsked[783] == 1 and firstAsked[7] == 1)
-    -- Known-done ids are carried, never asked again; unknown ids still are.
-    H.isTrue(second.completed[783] and second.completed[7])
-    H.isNil(secondAsked[783])
-    H.isNil(secondAsked[7])
-    local n1, n2 = 0, 0
-    for _ in pairs(firstAsked) do n1 = n1 + 1 end
-    for _ in pairs(secondAsked) do n2 = n2 + 1 end
-    H.eq(n2, n1 - 2)
+    _G.MockNow = hadNow
+    ns.Snapshot.resetCompletedCache()
+    if not ok then
+      error(err, 0)
+    end
+  end)
+
+  H.it("an empty bulk answer is remembered: the bulk call is not repeated", function()
+    api.reset()
+    local had = C_QuestLog.GetAllCompletedQuestIDs
+    local calls = 0
+    C_QuestLog.GetAllCompletedQuestIDs = function()
+      calls = calls + 1
+      return {}
+    end
+    local guide = ns.Registry.get("alliance-human-1-10")
+    local ok, err = pcall(function()
+      ns.Snapshot.capture(guide)
+      ns.Snapshot.capture(guide)
+      H.eq(calls, 1)
+    end)
+    C_QuestLog.GetAllCompletedQuestIDs = had
+    ns.Snapshot.resetCompletedCache()
+    if not ok then
+      error(err, 0)
+    end
   end)
 
   H.it("per-id fallback: a repeatable quest is re-queried on the next capture", function()

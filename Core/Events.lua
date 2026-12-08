@@ -298,6 +298,10 @@ handlers.QUEST_ACCEPTED = function(a, b)
   return resolveNow("accept")
 end
 handlers.QUEST_TURNED_IN = function(questID)
+  -- A turn-in changes completion: drop the cached per-id "not done" answers.
+  if ns.Snapshot and ns.Snapshot.forgetNotDone then
+    ns.Snapshot.forgetNotDone(questID)
+  end
   if ns.Recorder then
     ns.Recorder.onQuestTurnedIn(questID)
   end
