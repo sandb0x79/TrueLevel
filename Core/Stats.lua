@@ -28,6 +28,8 @@
   xpGained and active (non-AFK seconds) are deltas of the timer session's
   gained / active counters, so no extra UnitXP read is made. Work happens
   only on a top-step change, a quest progress event and a skip.
+  QUEST_WATCH_UPDATE only ever marks hit, never off: Classic may pass a
+  quest-log index there, and a mismatch must not read as off-plan.
 ]]
 
 local ns = TrueLevel
@@ -183,15 +185,17 @@ function Stats.observe(db, result, world, progress, guide, timer, now)
   return Stats.setTop(db, step, ctx, now, timer)
 end
 
--- A quest progress signal (accept, turn-in, objective update).
-function Stats.onProgress(db, questId, now)
+-- A quest progress signal (accept, turn-in, objective update). hitOnly
+-- (QUEST_WATCH_UPDATE: its argument may be a quest-log index on Classic)
+-- can set hit on a match but never off.
+function Stats.onProgress(db, questId, now, hitOnly)
   local r = db.open
   if not r or not isNumber(questId) then
     return
   end
   if r.quest and r.quest == questId then
     r.hit = true
-  else
+  elseif not hitOnly then
     r.off = true
   end
   db.lastAt = now

@@ -243,12 +243,12 @@ end
 -- 0.17.0 suggestion log: a quest progress signal (accept, turn-in,
 -- objective update) marks the open record. Called before the re-plan
 -- the same event triggers, so the record closes with it counted.
-function Events.statsProgress(questID)
+function Events.statsProgress(questID, hitOnly)
   local charDB = ns.charDB
   if not ns.Stats or not charDB or ns.Compat.isSecret(questID) then
     return
   end
-  ns.Stats.onProgress(ns.Stats.db(charDB), tonumber(questID), ns.Compat.epoch())
+  ns.Stats.onProgress(ns.Stats.db(charDB), tonumber(questID), ns.Compat.epoch(), hitOnly)
 end
 
 local function questEvent(reason)
@@ -329,7 +329,7 @@ handlers.QUEST_WATCH_UPDATE = function(questID)
   if ns.Recorder then
     ns.Recorder.onObjective(questID)
   end
-  Events.statsProgress(questID)
+  Events.statsProgress(questID, true)
   return questEvent("watch")()
 end
 handlers.QUEST_LOG_CRITERIA_UPDATE = function(questID)
