@@ -436,8 +436,77 @@ function Arrow:setCaption(text)
   self.obj:SetText(text)
 end
 
+-- 0.16.9: while you are a released ghost the arrow points at your corpse.
+-- The corpse is looked up once per death on the map you stand on (then its
+-- parent); a miss is retried when you change map or after CORPSE_RETRY
+-- seconds. Events.lua drops the cache on PLAYER_DEAD, PLAYER_ALIVE and
+-- PLAYER_UNGHOST. A tick then costs what the step arrow costs.
+Arrow.CORPSE_RETRY = 5
+
+function Arrow:clearCorpse()
+  self.corpse = nil
+  self.corpseMissMap = nil
+  self.corpseMissAt = nil
+end
+
+-- { mapID, x, y } in map percent, or nil while unknown.
+function Arrow:corpsePoint(playerMap)
+  if self.corpse then
+    return self.corpse
+  end
+  local t = now()
+  if self.corpseMissAt and self.corpseMissMap == playerMap and t - self.corpseMissAt < Arrow.CORPSE_RETRY then
+    return nil
+  end
+  local maps = { playerMap, playerMap and ns.Compat.mapParentID(playerMap) }
+  for i = 1, 2 do
+    local cx, cy = ns.Compat.corpseMapPosition(maps[i])
+    if cx and cy then
+      cx, cy = ns.Util.toPercent(cx, cy)
+      self.corpse = { mapID = maps[i], x = cx, y = cy }
+      return self.corpse
+    end
+  end
+  self.corpseMissMap, self.corpseMissAt = playerMap, t
+  return nil
+end
+
+function Arrow:showCorpse()
+  local label = (ns.L and ns.L["YOUR_CORPSE"]) or "Your corpse"
+  local usedMap = ns.Compat.bestMapForPlayer()
+  local x, y = ns.Compat.playerMapXY(usedMap)
+  x, y = ns.Util.toPercent(x, y)
+  local c = self:corpsePoint(usedMap)
+  local yards, aim
+  if c and x and y then
+    local facing = ns.Compat.playerFacing()
+    aim = ns.Util.arrowAim(usedMap, x, y, c.mapID, c.x, c.y, facing)
+    yards = ns.Compat.worldDistance(usedMap, x, y, c.mapID, c.x, c.y)
+  end
+  local distText
+  if yards and aim and aim.rotation ~= nil then
+    self:pointAt(aim.rotation)
+    distText = ns.Display.formatYards(yards)
+  else
+    -- Corpse on another map, or not known yet: faded, no direction.
+    self.tex:SetAlpha(0.22)
+    distText = (ns.L and ns.L["OTHER_ZONE"]) or "other zone"
+  end
+  if self:captionEnabled() then
+    self.dist:SetText(distText)
+    self:setCaption(label)
+  else
+    self.dist:SetText(label .. ": " .. distText)
+    self:setCaption("")
+  end
+end
+
 function Arrow:tick()
   if not self.frame or not self.frame:IsShown() then
+    return
+  end
+  if ns.Compat.isGhost() then
+    self:showCorpse()
     return
   end
   local step = self.step

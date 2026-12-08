@@ -1098,6 +1098,41 @@ function Compat.combatLogKill()
   return Compat.safeString(destName)
 end
 
+-- 0.16.9: true while the player is a released ghost. A corpse that has
+-- not released yet reads false. pcall-guarded, listed in /tl apicheck.
+function Compat.isGhost()
+  if not UnitIsGhost then
+    return false
+  end
+  local ok, ghost = pcall(UnitIsGhost, "player")
+  return ok and ghost == true
+end
+
+-- 0.16.9: the player's corpse on uiMap mapID as map fractions (0..1), or
+-- nil when it is not on that map, the API is missing or it errors.
+function Compat.corpseMapPosition(mapID)
+  if not mapID or not (C_DeathInfo and C_DeathInfo.GetCorpseMapPosition) then
+    return nil, nil
+  end
+  local ok, pos = pcall(C_DeathInfo.GetCorpseMapPosition, mapID)
+  if not ok or not pos then
+    return nil, nil
+  end
+  local x, y
+  if type(pos) == "table" and pos.GetXY then
+    x, y = pos:GetXY()
+  elseif type(pos) == "table" then
+    x, y = pos.x, pos.y
+  end
+  if type(x) ~= "number" or type(y) ~= "number" or Compat.isSecret(x) or Compat.isSecret(y) then
+    return nil, nil
+  end
+  if x == 0 and y == 0 then
+    return nil, nil -- the client's "no corpse here" vector
+  end
+  return x, y
+end
+
 function Compat.playerFacing()
   if GetPlayerFacing then
     local f = GetPlayerFacing()
@@ -1615,6 +1650,9 @@ Compat.API_CHECK = {
   { "UnitGUID", function() return UnitGUID end },
   -- 0.16.8 in-area arrow: a kill marks that mob's spots checked
   { "CombatLogGetCurrentEventInfo", function() return CombatLogGetCurrentEventInfo end },
+  -- 0.16.9 corpse arrow while you are a ghost
+  { "UnitIsGhost", function() return UnitIsGhost end },
+  { "C_DeathInfo.GetCorpseMapPosition", function() return C_DeathInfo and C_DeathInfo.GetCorpseMapPosition end },
   { "GetBindLocation", function() return GetBindLocation end },
   { "C_Container.GetItemCooldown", function() return C_Container and C_Container.GetItemCooldown end },
   { "C_Trainer.GetTrainerServiceInfo", function() return C_Trainer and C_Trainer.GetTrainerServiceInfo end },

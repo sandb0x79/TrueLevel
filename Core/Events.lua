@@ -543,6 +543,18 @@ handlers.COMBAT_LOG_EVENT_UNFILTERED = function()
   end
 end
 
+-- 0.16.9: a new death, a release or a resurrection drops the cached corpse
+-- point. While UnitIsGhost is true the arrow points at the corpse
+-- (UI/Arrow.lua showCorpse); otherwise it shows the step again.
+local function corpseChanged()
+  if ns.Arrow and ns.Arrow.clearCorpse then
+    ns.Arrow:clearCorpse()
+  end
+end
+handlers.PLAYER_DEAD = corpseChanged
+handlers.PLAYER_ALIVE = corpseChanged
+handlers.PLAYER_UNGHOST = corpseChanged
+
 frame:SetScript("OnEvent", function(_, event, ...)
   local fn = handlers[event]
   if fn then
