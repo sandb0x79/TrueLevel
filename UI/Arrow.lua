@@ -114,33 +114,53 @@ function Arrow:create()
   self.frame = f
   self.target = nil
   self:applySize()
-  if ns.Settings.get("showArrow") ~= false then
-    f:Show()
+  self:applyVisibility()
+end
+
+-- 0.17.6: in combat is the event flag (onCombat) or the client's own
+-- answer, so a show that lands mid-fight before or after the event agrees.
+function Arrow:inCombat()
+  return self.fighting == true or ns.Compat.inCombat()
+end
+
+-- 0.17.6: the one place that decides whether the arrow frame is shown.
+-- Hidden when the arrow is off, or in combat with "hide in combat" on.
+-- Every Show or Hide of the frame goes through applyVisibility.
+function Arrow:shouldShow()
+  if ns.Settings.get("showArrow") == false then
+    return false
+  end
+  if ns.Settings.get("hideInCombat") and self:inCombat() then
+    return false
+  end
+  return true
+end
+
+function Arrow:applyVisibility()
+  if not self.frame then
+    return
+  end
+  if self:shouldShow() then
+    self.frame:Show()
   else
-    f:Hide()
+    self.frame:Hide()
   end
 end
 
 function Arrow:onCombat(inCombat)
-  if not self.frame then
-    return
-  end
-  if ns.Settings.get("hideInCombat") and inCombat then
-    self.frame:Hide()
-  elseif ns.Settings.get("showArrow") ~= false then
-    self.frame:Show()
+  self.fighting = inCombat and true or false
+  self:applyVisibility()
+  -- Redraw now so "In combat" appears, or normal aim returns, without
+  -- waiting for the next tick.
+  if self.frame and self.tex then
+    self:tick()
   end
 end
 
-function Arrow:setEnabled(enabled)
-  if not self.frame then
-    return
-  end
-  if enabled then
-    self.frame:Show()
-  else
-    self.frame:Hide()
-  end
+-- Settings calls this when "showArrow" changes; the setting is already
+-- saved, so the shared rule reads the new value.
+function Arrow:setEnabled()
+  self:applyVisibility()
 end
 
 -- 0.16.4: in-area targets. While you stand in a kill / loot / object area
@@ -469,6 +489,20 @@ function Arrow:showInArea(step, usedMap, x, y)
   self:setCaption(p.name)
 end
 
+-- 0.17.6: in-area step while in combat (hide in combat off): a faded
+-- arrow and "In combat" instead of the next spawn.
+function Arrow:showInCombat()
+  local label = ns.L["IN_COMBAT"] or "In combat"
+  self.tex:SetAlpha(0.22)
+  if self:captionEnabled() then
+    self.dist:SetText("")
+    self:setCaption(label)
+  else
+    self.dist:SetText(label)
+    self:setCaption("")
+  end
+end
+
 function Arrow:update(step, world)
   self.step = step
   self.world = world
@@ -497,14 +531,7 @@ function Arrow:update(step, world)
   if step and step.area and ns.Areas and ns.Areas.aimStep then
     ns.Areas.aimStep(step, world)
   end
-  if not self.frame then
-    return
-  end
-  if ns.Settings.get("showArrow") == false then
-    self.frame:Hide()
-    return
-  end
-  self.frame:Show()
+  self:applyVisibility()
 end
 
 function Arrow:setCaption(text)
@@ -627,6 +654,12 @@ function Arrow:tick()
     self.tex:SetAlpha(0.22)
     self.dist:SetText(who)
     self:setCaption(caption)
+    return
+  end
+  if step.inArea and self:inCombat() then
+    -- 0.17.6: mid-fight the nearest spawn is usually the mob you are
+    -- fighting, so do not aim at another spot; resume after combat.
+    self:showInCombat()
     return
   end
   if step.inArea then
