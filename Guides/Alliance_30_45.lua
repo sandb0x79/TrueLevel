@@ -327,7 +327,7 @@ ns.Registry.register({
     S("a30-627-c", "complete", 627, "Favor for Krazek",
       "Gather the Lesser Bloodstone Ore Krazek asked for, then come back to him.",
       loc(STV, "Stranglethorn Vale"),
-      Uq(32, { note = "Ore source location unverified: the quest DB has no drop or node data for it." })),
+      Uq(32, { locationUnverified = true, note = "Ore source location unverified: the quest DB has no drop or node data for it." })),
     S("a30-627-t", "turnin", 627, "Favor for Krazek",
       "Turn in Favor for Krazek (the Lesser Bloodstone Ore) to Krazek.", KRAZEK, Uq(32)),
     S("a30-622-a", "accept", 622, "Return to Corporal Kaleb",

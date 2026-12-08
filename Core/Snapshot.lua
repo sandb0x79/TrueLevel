@@ -144,6 +144,7 @@ function Snapshot.capture(guide)
 
   local allDone = C.getAllCompletedQuestIDs and C.getAllCompletedQuestIDs()
   if type(allDone) == "table" then
+    knownDone = {}
     for i = 1, #allDone do
       world.completed[allDone[i]] = true
     end
@@ -180,7 +181,9 @@ function Snapshot.capture(guide)
     for i = 1, #ids do
       local id = ids[i]
       if not knownDone[id] and C.isQuestCompleted(id) then
-        knownDone[id] = true
+        if not (ns.QuestDB and ns.QuestDB.isRepeatable and ns.QuestDB.isRepeatable(id)) then
+          knownDone[id] = true
+        end
         world.completed[id] = true
       end
     end

@@ -1611,7 +1611,7 @@ function Planner.formatAvail(report)
   return lines
 end
 
-function Planner.availReport(world, result)
+function Planner.availReport(world, result, progress)
   if not ns.QuestDB or not ns.QuestDB.zoneAcceptReport then
     return { offered = {}, excluded = {} }
   end
@@ -1637,7 +1637,10 @@ function Planner.availReport(world, result)
       end
     end
   end
-  return ns.QuestDB.zoneAcceptReport(world, { offered = offered })
+  return ns.QuestDB.zoneAcceptReport(world, {
+    offered = offered,
+    skippedQuests = progress and progress.skippedQuests,
+  })
 end
 
 function Planner.formatWhy(whyList)

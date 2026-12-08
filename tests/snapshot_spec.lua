@@ -57,4 +57,37 @@ H.describe("snapshot from mock Forever API", function()
     for _ in pairs(secondAsked) do n2 = n2 + 1 end
     H.eq(n2, n1 - 2)
   end)
+
+  H.it("per-id fallback: a repeatable quest is re-queried on the next capture", function()
+    api.reset()
+    local rid
+    for id = 1, 30000 do
+      if ns.QuestDB.row(id) and ns.QuestDB.isRepeatable(id) then
+        rid = id
+        break
+      end
+    end
+    H.notNil(rid, "need a repeatable quest in the DB")
+    api.complete(rid)
+    local guide = { id = "t", steps = { { quest = rid } } }
+    ns.Snapshot.resetCompletedCache()
+    local real = C_QuestLog.IsQuestFlaggedCompleted
+    local asked = 0
+    C_QuestLog.IsQuestFlaggedCompleted = function(id)
+      if id == rid then
+        asked = asked + 1
+      end
+      return real(id)
+    end
+    local ok, err = pcall(function()
+      ns.Snapshot.capture(guide)
+      ns.Snapshot.capture(guide)
+    end)
+    C_QuestLog.IsQuestFlaggedCompleted = real
+    ns.Snapshot.resetCompletedCache()
+    if not ok then
+      error(err, 0)
+    end
+    H.eq(asked, 2)
+  end)
 end)

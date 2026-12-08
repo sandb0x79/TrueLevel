@@ -198,7 +198,8 @@ SlashCmdList["TRUELEVEL"] = function(msg)
       ns.print(laterLines[i])
     end
     if ns.Planner and ns.Planner.availReport and ns.lastWorld then
-      local report = ns.Planner.availReport(ns.lastWorld, result)
+      local g = ns.App and ns.App.activeGuide and ns.App:activeGuide(ns.lastWorld)
+      local report = ns.Planner.availReport(ns.lastWorld, result, g and ns.Progress.forGuide(g.id) or nil)
       local n = report and report.excluded and #report.excluded or 0
       if n > 0 then
         ns.print(n .. " nearby pickups excluded. /tl avail for reasons.")
@@ -215,7 +216,8 @@ SlashCmdList["TRUELEVEL"] = function(msg)
       ns.print("Planner is not loaded.")
       return
     end
-    local report = ns.Planner.availReport(world, result)
+    local g = ns.App and ns.App.activeGuide and ns.App:activeGuide(world)
+    local report = ns.Planner.availReport(world, result, g and ns.Progress.forGuide(g.id) or nil)
     local lines = ns.Planner.formatAvail(report)
     for i = 1, #lines do
       ns.print(lines[i])

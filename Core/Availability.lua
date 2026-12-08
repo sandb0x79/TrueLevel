@@ -296,7 +296,9 @@ function Availability.proximityMiss(world, step)
   if Availability.isConfirmed(step.quest) then
     return false
   end
-  if Availability.pickupBlocked(step.quest, world) then
+  local guide = ns.App and ns.App.activeGuide and ns.App:activeGuide(world)
+  local progress = guide and ns.Progress and ns.Progress.forGuide(guide.id) or nil
+  if Availability.pickupBlocked(step.quest, world, progress) then
     return false
   end
   local yards = ns.Planner and ns.Planner.stepYards and ns.Planner.stepYards(step, world) or 4000
