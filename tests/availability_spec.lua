@@ -105,4 +105,24 @@ H.describe("pickup availability", function()
     H.isTrue(p.skipped["jim-a"] == nil)
     H.eq(ns.Availability.getMark(1282), nil)
   end)
+
+  H.it("proximityMiss passes the active guide progress to pickupBlocked", function()
+    resetChar()
+    local savedApp, savedProg, savedBlocked = ns.App, ns.Progress.forGuide, ns.Availability.pickupBlocked
+    local skips = { [5] = true }
+    local got
+    ns.App = { activeGuide = function() return { id = "g" } end }
+    ns.Progress.forGuide = function() return { skippedQuests = skips } end
+    ns.Availability.pickupBlocked = function(_, _, progress)
+      got = progress
+      return nil
+    end
+    local ok, err = pcall(ns.Availability.proximityMiss, { level = 30 }, { kind = "accept", quest = 1204 })
+    ns.App, ns.Progress.forGuide, ns.Availability.pickupBlocked = savedApp, savedProg, savedBlocked
+    if not ok then
+      error(err, 0)
+    end
+    H.notNil(got)
+    H.eq(got.skippedQuests, skips)
+  end)
 end)

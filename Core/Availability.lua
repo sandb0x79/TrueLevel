@@ -127,8 +127,28 @@ function Availability.gossipHasQuest(available, questID, title)
   return false
 end
 
+-- The game is (or was) offering this quest: the open gossip/greeting list
+-- has it, the quest detail dialog shows it, or an earlier offer confirmed
+-- it. An offer beats the quest DB's prerequisite list. Matched by quest id
+-- only, never by title: titles collide on DB chains (People's Militia
+-- 12/13/14), so a title match would release a later part early.
+function Availability.offeredNow(questID, world)
+  if not questID then
+    return false
+  end
+  world = world or {}
+  if world.dialogQuestID and world.dialogQuestID == questID then
+    return true
+  end
+  if Availability.gossipHasQuest(world.availableQuests, questID, nil) then
+    return true
+  end
+  return Availability.isConfirmed(questID)
+end
+
 -- Why this pickup cannot be taken. Nil if it looks takeable (or already in log).
-function Availability.pickupBlocked(questID, world, _progress)
+-- `progress` (optional): /tl skip'd prerequisites count as met.
+function Availability.pickupBlocked(questID, world, progress)
   if not questID then
     return nil
   end
@@ -147,7 +167,8 @@ function Availability.pickupBlocked(questID, world, _progress)
     if world.level and minL > 0 and world.level < minL then
       return "level"
     end
-    if Q.prereqsMet and not Q.prereqsMet(questID, world) then
+    -- One shared gate (QuestDB.prereqsOpen): skips count, a live offer wins.
+    if Q.prereqsOpen and not Q.prereqsOpen(questID, world, progress and progress.skippedQuests) then
       return "prereq"
     end
     if Q.exclusiveBlocked and Q.exclusiveBlocked(questID, world) then
@@ -233,6 +254,15 @@ function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID
   if dialogQuestID then
     Availability.confirm(dialogQuestID)
   end
+  -- A quest the DB holds back on prerequisites but this NPC offers anyway:
+  -- remember the offer so the planner's DB gate stops waiting on it.
+  for i = 1, #available do
+    local q = type(available[i]) == "table" and available[i].questID
+    if q and ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(q) and ns.QuestDB.prereqsMet
+      and not ns.QuestDB.prereqsMet(q, world) then
+      Availability.confirm(q)
+    end
+  end
   local marked = false
   local anyOffered = false
   local canMark = fullList and #available > 0
@@ -266,7 +296,9 @@ function Availability.proximityMiss(world, step)
   if Availability.isConfirmed(step.quest) then
     return false
   end
-  if Availability.pickupBlocked(step.quest, world) then
+  local guide = ns.App and ns.App.activeGuide and ns.App:activeGuide(world)
+  local progress = guide and ns.Progress and ns.Progress.forGuide(guide.id) or nil
+  if Availability.pickupBlocked(step.quest, world, progress) then
     return false
   end
   local yards = ns.Planner and ns.Planner.stepYards and ns.Planner.stepYards(step, world) or 4000

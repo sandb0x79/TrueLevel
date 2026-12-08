@@ -168,4 +168,33 @@ H.describe("0.7.5 North Point: in-range Dustwallow pickups", function()
       H.isTrue(joined:find("Stinky", 1, true) ~= nil or joined:find("offered:", 1, true) ~= nil, joined)
     end)
   end)
+
+  H.it("/tl avail with a skipped prereq does not list it as waiting", function()
+    withSettings(function()
+      ns.accountDB.settings.overLevel = 3
+      local g = ns.Registry.get("alliance-30-45")
+      local w = northPoint()
+      local r = ns.Engine.resolve(g, w, progress())
+      local base = ns.Planner.availReport(w, r)
+      local id
+      for _, q in ipairs({ 1324, 1265, 1266 }) do
+        local reason = excludedReason(base, q)
+        if reason and reason:find("prereq", 1, true) then
+          id = q
+          break
+        end
+      end
+      H.notNil(id, "expected a prereq-excluded diplomat quest")
+      local row = ns.QuestDB.row(id)
+      local skipped = {}
+      for _, f in ipairs({ 14, 15 }) do
+        for _, p in ipairs(type(row[f]) == "table" and row[f] or {}) do
+          skipped[p] = true
+        end
+      end
+      local report = ns.Planner.availReport(w, r, { skippedQuests = skipped })
+      local reason = excludedReason(report, id)
+      H.isTrue(reason == nil or reason:find("prereq", 1, true) == nil, tostring(reason))
+    end)
+  end)
 end)

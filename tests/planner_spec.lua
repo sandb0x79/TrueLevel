@@ -190,6 +190,9 @@ H.describe("zone-aware planner: Theramore screenshot", function()
     })
     w.completed = w.completed or {}
     w.completed[1135] = true
+    -- A skipped prereq counts as done in the DB gate too, so skipping 1206
+    -- releases Jarl Needs a Blade (81570, Dustwallow); mark it done as well.
+    w.completed[81570] = true
     w.completed[1177] = true
     w.completed[1222] = true
     local id, r = current(guide, w, p)

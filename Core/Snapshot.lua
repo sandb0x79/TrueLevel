@@ -111,6 +111,15 @@ function Snapshot.captureIdentity()
   return world
 end
 
+-- Quest ids the per-id fallback has seen completed this session. A
+-- character switch reloads the UI, so this never mixes characters.
+local knownDone = {}
+
+-- Forget the carried completions (tests that reset the mock client).
+function Snapshot.resetCompletedCache()
+  knownDone = {}
+end
+
 function Snapshot.capture(guide)
   local world = Snapshot.captureIdentity()
   local C = ns.Compat
@@ -135,13 +144,47 @@ function Snapshot.capture(guide)
 
   local allDone = C.getAllCompletedQuestIDs and C.getAllCompletedQuestIDs()
   if type(allDone) == "table" then
+    knownDone = {}
     for i = 1, #allDone do
       world.completed[allDone[i]] = true
     end
   else
+    -- Per-id fallback: also check the DB prerequisites of every listed
+    -- quest, or the planner's DB prereq gate would wait on a quest the
+    -- player turned in long ago but this scan never asked about.
+    local Q = ns.QuestDB
+    if Q and Q.row then
+      local seen, n = {}, #ids
+      for i = 1, n do
+        seen[ids[i]] = true
+      end
+      for i = 1, n do
+        local row = Q.row(ids[i])
+        for _, f in ipairs({ 14, 15 }) do
+          local pre = row and row[f]
+          if type(pre) == "table" then
+            for j = 1, #pre do
+              if not seen[pre[j]] then
+                seen[pre[j]] = true
+                ids[#ids + 1] = pre[j]
+              end
+            end
+          end
+        end
+      end
+    end
+    -- Completion is monotonic (a turned-in quest stays turned in), so ids a
+    -- past capture saw done are carried over and only the rest are asked.
+    for id in pairs(knownDone) do
+      world.completed[id] = true
+    end
     for i = 1, #ids do
-      if C.isQuestCompleted(ids[i]) then
-        world.completed[ids[i]] = true
+      local id = ids[i]
+      if not knownDone[id] and C.isQuestCompleted(id) then
+        if not (ns.QuestDB and ns.QuestDB.isRepeatable and ns.QuestDB.isRepeatable(id)) then
+          knownDone[id] = true
+        end
+        world.completed[id] = true
       end
     end
   end
