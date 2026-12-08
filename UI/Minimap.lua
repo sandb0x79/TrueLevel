@@ -101,7 +101,8 @@ function MinimapButton:create()
     if step then
       local line = ns.Display.kindLabel(step) .. "  " .. ns.Util.stepTitle(step)
       GameTooltip:AddLine(line, 1, 1, 1, true)
-      local hint = ns.Display.whereHint(step, ns.lastWorld)
+      local live = ns.UI and ns.UI.livePosition and ns.UI.livePosition(step) or nil
+      local hint = ns.Display.whereHint(step, ns.lastWorld, live, true)
       if hint ~= "" then
         GameTooltip:AddLine(hint, 0.85, 0.85, 0.8, true)
       end

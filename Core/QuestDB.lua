@@ -723,7 +723,7 @@ function QuestDB.objectGiver(id, kind)
   if kind == "accept" then
     return (nonemptyIds(q[10]) and not nonemptyIds(q[9])) and true or false
   end
-  if kind == "turnin" then
+  if kind == "turnin" or kind == "complete" then
     return (nonemptyIds(q[13]) and not nonemptyIds(q[12])) and true or false
   end
   return false

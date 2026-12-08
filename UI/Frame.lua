@@ -38,6 +38,23 @@ local function hideTooltip()
   end
 end
 
+-- 0.17.9: a row's overlay can change or hide while the cursor sits on it
+-- (no OnLeave then), so drop the tooltip if that overlay owns it.
+local function dropTooltipFor(hit)
+  if not GameTooltip or not hit then
+    return
+  end
+  local owned
+  if GameTooltip.IsOwned then
+    owned = GameTooltip:IsOwned(hit)
+  elseif GameTooltip.GetOwner then
+    owned = GameTooltip:GetOwner() == hit
+  end
+  if owned then
+    GameTooltip:Hide()
+  end
+end
+
 local function tooltip(frame, text, detail)
   frame:SetScript("OnEnter", function(self)
     showTooltip(self, text, detail)
@@ -876,13 +893,20 @@ function UI:fillRows(rows)
   self.rows = ns.Display.tierOrder(body)
   for i = 1, #self.rows do
     local w, row = self:acquireRow(i), self.rows[i]
-    w.click = ROW_CLICK[row.key]
+    local click = ROW_CLICK[row.key]
+    if w.click ~= click then
+      dropTooltipFor(w.hit)
+    end
+    w.click = click
     w.step = row.step
     w.label:SetText(row.label or "")
     w.text:SetText(row.text)
   end
   for i = #self.rows + 1, #self.rowPool do
     local w = self.rowPool[i]
+    if w.click then
+      dropTooltipFor(w.hit)
+    end
     w.click, w.step = nil, nil
     w.label:SetText("")
     w.text:SetText("")
@@ -904,6 +928,7 @@ function UI:layoutRows()
   local rows = self.rows or {}
   local scale = ns.Display.clampFontScale(ns.Settings.get("fontScale"))
   local wrap = ns.Display.contentWidth(f:GetWidth())
+  local labelW = LABEL_W * scale -- the label column grows with the font
   local _, minH, _, maxH = ns.Display.frameSizeBounds()
 
   -- Measure every row and where it would sit with nothing hidden.
@@ -912,9 +937,9 @@ function UI:layoutRows()
   for i = 1, #rows do
     local row, w = rows[i], self.rowPool[i]
     self:styleRow(w, row, scale)
-    local textX = row.label and LABEL_W or 0
+    local textX = row.label and labelW or 0
     w.text:SetWidth(wrap - textX)
-    w.label:SetWidth(LABEL_W - 4)
+    w.label:SetWidth(labelW - 4)
     local h = math.max(stringHeight(w.text), stringHeight(w.label))
     if i > 1 then
       local prev = rows[i - 1]
@@ -949,7 +974,7 @@ function UI:layoutRows()
     local w = self.rowPool[i]
     if i <= shown then
       local row = rows[i]
-      local textX = row.label and LABEL_W or 0
+      local textX = row.label and labelW or 0
       w.text:ClearAllPoints()
       w.text:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + textX, -tops[i])
       w.text:Show()
@@ -963,6 +988,7 @@ function UI:layoutRows()
       if w.click then
         w.hit:Show()
       else
+        dropTooltipFor(w.hit)
         w.hit:Hide()
       end
       if divs[i] then
@@ -976,6 +1002,7 @@ function UI:layoutRows()
     else
       w.text:Hide()
       w.label:Hide()
+      dropTooltipFor(w.hit)
       w.hit:Hide()
     end
   end
@@ -1059,7 +1086,13 @@ function UI:syncWhere()
   end
   for i = 1, #rows do
     if rows[i].key == "where" then
-      local text = ns.Display.whereHint(step, last.world, UI.livePosition(step))
+      local live = UI.livePosition(step)
+      local key = live and (tostring(live.mapID) .. ":" .. tostring(live.x) .. ":" .. tostring(live.y)) or "none"
+      if key == self._whereKey then
+        return rows[i].text
+      end
+      self._whereKey = key
+      local text = ns.Display.whereHint(step, last.world, live, true)
       if text ~= "" and text ~= rows[i].text then
         rows[i].text = text
         self.rowPool[i].text:SetText(text)
@@ -1097,7 +1130,9 @@ function UI:render(guide, result, world)
     showNext = ns.Settings.get("showNext"),
     progress = ns.Progress.forGuide(guide.id),
     live = result.current and UI.livePosition(result.current) or nil,
+    liveOnly = true,
   })
+  self._whereKey = nil -- the Where row was rebuilt, so the next beat redraws
   self:fillRows(rows)
   self.lastRender = { guide = guide, world = world, reminders = ns.Display.reminderLines(result) or "" }
 

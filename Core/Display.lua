@@ -302,7 +302,7 @@ function Display.spinFrame(t, nFrames, period)
 end
 
 -- One line: "Hillsbrad Foothills  ·  46.0, 31.0  ·  82 yd"
-function Display.whereHint(step, world, live)
+function Display.whereHint(step, world, live, liveOnly)
   local w = step and step.where
   if not w then
     return ""
@@ -326,10 +326,12 @@ function Display.whereHint(step, world, live)
     and ns.Travel.crossing(world.mapID, step, world.faction, world) then
     -- 0.11.0: never yards between continents; name the crossing instead.
     parts[#parts + 1] = ns.Travel.crossing(world.mapID, step, world.faction, world).caption
-  elseif w.x and ((live and live.x and live.y) or (world and world.x and world.y)) then
+  elseif w.x and ((live and live.x and live.y) or (not liveOnly and world and world.x and world.y)) then
     -- 0.17.9: `live` is the player's position now, read the way the arrow
     -- reads it (UI.livePosition), so the window and the arrow agree. The
-    -- resolve-time world position can be stale or on a subzone map.
+    -- resolve-time world position can be stale or on a subzone map. With
+    -- liveOnly (window, minimap) no live position means no yards, never
+    -- the stale snapshot.
     local yards
     if live and live.x and live.y then
       yards = Display.stepYards(step, live.mapID, live.x, live.y)
@@ -1033,7 +1035,7 @@ function Display.windowModel(result, world, opts)
   local step = result.current
   add("title", ns.Util.stepTitle(step), step)
   add("meta", Display.metaLine(step))
-  add("where", Display.whereHint(step, world, opts.live))
+  add("where", Display.whereHint(step, world, opts.live, opts.liveOnly))
   add("travel", Display.travelLine(result))
   add("body", Display.bodyText(step))
   add("objectives", Display.objectivesText(step, world), step)

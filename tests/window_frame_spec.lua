@@ -349,4 +349,79 @@ H.describe("0.17.9 object givers say Click under the arrow", function()
     local obj = { kind = "accept", quest = 328, title = "The Hidden Key", where = { npc = "Records", object = false } }
     H.eq(D.arrowObjective(obj, {}), "Talk to Records")
   end)
+
+  H.it("a complete step with an object ender reads Click", function()
+    local step = {
+      kind = "complete", quest = 328, title = "The Hidden Key",
+      where = { mapID = 1434, x = 43.7, y = 9.4, npc = "Bookie Herod's Records" },
+    }
+    H.eq(D.arrowObjective(step, {}), "Click Bookie Herod's Records")
+  end)
+end)
+
+H.describe("0.17.9 S1 review fixes", function()
+  local step = {
+    id = "a30-328-a", kind = "accept", quest = 328, title = "The Hidden Key",
+    where = { mapID = 1434, map = "Stranglethorn Vale", x = 43.7, y = 9.4, npc = "Records" },
+  }
+  local staleWorld = { mapID = 1434, x = 10.0, y = 80.0, onQuest = {} }
+
+  H.it("liveOnly with no live position omits the yards; without liveOnly it falls back", function()
+    local text = D.whereHint(step, staleWorld, nil, true)
+    H.eq(text, "Stranglethorn Vale  ·  43.7, 9.4")
+    H.isTrue(D.whereHint(step, staleWorld):find(" yd", 1, true) ~= nil, "negative control: the fallback has yards")
+    local live = { mapID = 1434, x = 43.8, y = 9.4 }
+    H.isTrue(D.whereHint(step, staleWorld, live, true):find(" yd", 1, true) ~= nil, "live gives yards")
+    local rows = D.windowModel({ current = step, doneCount = 1, totalCount = 2 }, staleWorld, { guide = F.guide, liveOnly = true })
+    for i = 1, #rows do
+      if rows[i].key == "where" then
+        H.isTrue(rows[i].text:find(" yd", 1, true) == nil, rows[i].text)
+      end
+    end
+  end)
+
+  H.it("the label column scales with the font", function()
+    local function labelWidth(scale)
+      local width
+      withWindow(scale, function(UI)
+        show(UI, busyRows())
+        for i = 1, #UI.rows do
+          if UI.rows[i].label and not width then
+            width = UI.rowPool[i].label.width
+          end
+        end
+      end)
+      return width
+    end
+    local w1, w15 = labelWidth(1), labelWidth(1.5)
+    H.eq(w1, 48)
+    H.eq(w15, 74)
+  end)
+
+  H.it("an unchanged live position skips whereHint; a move redraws", function()
+    withWindow(1, function(UI)
+      show(UI, D.windowModel({ current = step, doneCount = 1, totalCount = 2 }, staleWorld, { guide = F.guide }))
+      UI.currentStep = step
+      UI.lastRender = { guide = F.guide, world = staleWorld, reminders = "" }
+      local x = 0.438
+      ns.Compat.playerXYForStep = function() return 1434, x, 0.094 end
+      local calls, real = 0, D.whereHint
+      D.whereHint = function(...)
+        calls = calls + 1
+        return real(...)
+      end
+      local ok, err = pcall(function()
+        UI:syncWhere()
+        UI:syncWhere()
+        H.eq(calls, 1, "second tick at the same spot does no work")
+        x = 0.45
+        UI:syncWhere()
+        H.eq(calls, 2, "a move redraws")
+      end)
+      D.whereHint = real
+      if not ok then
+        error(err, 0)
+      end
+    end)
+  end)
 end)
