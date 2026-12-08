@@ -750,6 +750,33 @@ function Compat.greetingShown()
   return false
 end
 
+-- True while any NPC window is up: gossip, quest, vendor, trainer or
+-- flight map. The no-dialogue watch never judges an interaction then.
+function Compat.dialogueOpen()
+  local frames = { GossipFrame, QuestFrame, MerchantFrame, ClassTrainerFrame, TaxiFrame }
+  for i = 1, 5 do
+    local f = frames[i]
+    if type(f) == "table" and type(f.IsShown) == "function" and f:IsShown() then
+      return true
+    end
+  end
+  return false
+end
+
+-- Is the unit within the client's short interact check (index 3, about
+-- 10 yards)? true / false, or nil when the client has no such check or
+-- refuses it (it is restricted in combat on some clients).
+function Compat.interactClose(unit)
+  if type(CheckInteractDistance) ~= "function" then
+    return nil
+  end
+  local ok, v = pcall(CheckInteractDistance, unit, 3)
+  if not ok or Compat.isSecret(v) then
+    return nil
+  end
+  return v and true or false
+end
+
 local function greetingAvailable()
   local out = {}
   if not GetNumAvailableQuests then
@@ -1807,6 +1834,8 @@ Compat.API_CHECK = {
   { "UnitName", function() return UnitName end },
   { "UnitOnTaxi", function() return UnitOnTaxi end },
   { "UnitGUID", function() return UnitGUID end },
+  -- no-dialogue giver watch (Core/Availability.lua watchGiver)
+  { "CheckInteractDistance", function() return CheckInteractDistance end },
   -- 0.16.9 corpse arrow while you are a ghost
   { "UnitIsGhost", function() return UnitIsGhost end },
   { "C_DeathInfo.GetCorpseMapPosition", function() return C_DeathInfo and C_DeathInfo.GetCorpseMapPosition end },

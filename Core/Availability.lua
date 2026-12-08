@@ -85,6 +85,8 @@ function Availability.mark(questID, reason, extra)
     reason = reason or "not-offered",
     level = extra.level,
     npc = extra.npc,
+    npcName = extra.npcName,
+    via = extra.via,
     at = extra.at or (GetTime and GetTime()) or 0,
   }
   if ns.Recorder and ns.Recorder.logNotOffered then
@@ -146,6 +148,15 @@ function Availability.offeredNow(questID, world)
   return Availability.isConfirmed(questID)
 end
 
+-- The quest is in the log or already done.
+function Availability.inLogOrDone(questID, world)
+  world = world or {}
+  if ns.Engine then
+    return (ns.Engine.questOn(world, questID) or ns.Engine.questDone(world, questID)) and true or false
+  end
+  return ((world.onQuest and world.onQuest[questID]) or (world.completed and world.completed[questID])) and true or false
+end
+
 -- Why this pickup cannot be taken. Nil if it looks takeable (or already in log).
 -- `progress` (optional): /tl skip'd prerequisites count as met.
 function Availability.pickupBlocked(questID, world, progress)
@@ -201,6 +212,26 @@ function Availability.pickupGone(questID, world, progress)
   return nil
 end
 
+-- Is this NPC the step's giver? By NPC id (Planner.npcIdsForStep), else by
+-- the step's NPC name. The one matcher for onDialogue, proximityMiss and
+-- the no-dialogue watch.
+local function stepGiverMatches(step, npcId, npcName)
+  if npcId and ns.Planner and ns.Planner.npcIdsForStep then
+    local ids = ns.Planner.npcIdsForStep(step)
+    if type(ids) == "table" then
+      for j = 1, #ids do
+        if ids[j] == npcId then
+          return true
+        end
+      end
+    end
+  end
+  if npcName and step.where and step.where.npc then
+    return string.lower(npcName) == string.lower(step.where.npc)
+  end
+  return false
+end
+
 -- Accepts this NPC should be offering. A quest already marked "not-offered"
 -- is still listed, so a later offer can confirm it and clear the mark.
 local function pendingAcceptsForNpc(npcId, npcName, guide, world, progress)
@@ -212,25 +243,8 @@ local function pendingAcceptsForNpc(npcId, npcName, guide, world, progress)
     local step = guide.steps[i]
     if step.kind == "accept" and step.quest then
       local blocked = Availability.pickupBlocked(step.quest, world, progress)
-      if not blocked or blocked == "not-offered" then
-        local match = false
-        if npcId and ns.Planner and ns.Planner.npcIdsForStep then
-          local ids = ns.Planner.npcIdsForStep(step)
-          if type(ids) == "table" then
-            for j = 1, #ids do
-              if ids[j] == npcId then
-                match = true
-                break
-              end
-            end
-          end
-        end
-        if not match and npcName and step.where and step.where.npc then
-          match = string.lower(npcName) == string.lower(step.where.npc)
-        end
-        if match then
-          out[#out + 1] = step
-        end
+      if (not blocked or blocked == "not-offered") and stepGiverMatches(step, npcId, npcName) then
+        out[#out + 1] = step
       end
     end
   end
@@ -240,14 +254,19 @@ end
 -- Gossip / greeting / detail: confirm offered pickups, mark missing ones.
 -- Returns true if anything was newly marked unavailable.
 --
--- fullList is true only for GOSSIP_SHOW / QUEST_GREETING, where `available`
--- is the NPC's whole offer list. A QUEST_DETAIL view shows one quest, so it
--- can confirm that quest but never mark the others. An empty list is not
+-- fullList is true only when `available` is the NPC's whole offer list:
+-- GOSSIP_SHOW / QUEST_GREETING, or a quest frame (detail, progress,
+-- complete) the right-click opened directly with no list first, where the
+-- one quest shown is the whole offer (Core/Events.lua noteDialogue). A quest
+-- frame reached from a list can confirm its quest but never mark the
+-- others. An empty list is not
 -- evidence either (stale API, or the list had not populated yet): it only
 -- remembers the NPC for proximityMiss.
 function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID, fullList)
   world = world or ns.lastWorld or {}
   available = available or {}
+  -- A window opened, so any no-dialogue watch on this NPC is void.
+  Availability.dialogueSeen()
   local guide = ns.App and ns.App.activeGuide and ns.App:activeGuide(world)
   local progress = guide and ns.Progress and ns.Progress.forGuide(guide.id) or nil
   local pending = pendingAcceptsForNpc(npcId, npcName, guide, world, progress)
@@ -273,7 +292,8 @@ function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID
     if offered then
       Availability.confirm(step.quest)
       anyOffered = true
-    elseif canMark then
+    elseif canMark and not Availability.inLogOrDone(step.quest, world) then
+      -- A quest in the log or turned in is not an offer either way.
       if Availability.mark(step.quest, "not-offered", {
         level = world.level,
         npc = npcId,
@@ -307,20 +327,7 @@ function Availability.proximityMiss(world, step)
   end
   local npcId = world.talkNpcId or world.targetNpcId or world.mouseoverNpcId
   local npcName = world.talkNpcName or world.targetNpcName or world.mouseoverNpcName
-  local ids = ns.Planner and ns.Planner.npcIdsForStep and ns.Planner.npcIdsForStep(step)
-  local match = false
-  if npcId and type(ids) == "table" then
-    for i = 1, #ids do
-      if ids[i] == npcId then
-        match = true
-        break
-      end
-    end
-  end
-  if not match and npcName and step.where and step.where.npc then
-    match = string.lower(npcName) == string.lower(step.where.npc)
-  end
-  if not match then
+  if not stepGiverMatches(step, npcId, npcName) then
     return false
   end
   if npcId and emptyGossip[npcId] then
@@ -330,4 +337,144 @@ function Availability.proximityMiss(world, step)
     })
   end
   return false
+end
+
+--[[
+  Giver with nothing to say (the no-dialogue watch).
+
+  Right-clicking an NPC that has no quest and no gossip opens no window, so
+  no GOSSIP_SHOW / QUEST_GREETING / QUEST_DETAIL ever fires and onDialogue
+  never runs. Classic has no event for "interact that did nothing", so the
+  signal is: the current accept step's giver became the target, the player
+  is within a few yards, and no NPC window opened within GIVER_EMPTY_WAIT
+  seconds. Plain targeting without a right-click looks the same, so a mark
+  can be false; it recovers on the next real dialogue with that NPC, because
+  onDialogue confirms an offered quest and confirm clears the mark.
+]]
+Availability.GIVER_EMPTY_YARDS = 5
+Availability.GIVER_EMPTY_WAIT = 2
+
+-- The open watch: { token, quest, npcId, npcName, level }. A newer watch
+-- or any NPC window bumps the token, which voids the pending timer.
+local giverWatch = nil
+local watchToken = 0
+
+-- Any NPC window opened (gossip, greeting, quest, vendor, trainer, taxi):
+-- the interaction did something, so the open watch is void.
+function Availability.dialogueSeen()
+  watchToken = watchToken + 1
+  giverWatch = nil
+end
+
+-- Safe moment to judge an interaction: out of combat, no NPC window open.
+local function quietMoment()
+  local C = ns.Compat
+  if C and C.inCombat and C.inCombat() then
+    return false
+  end
+  if C and C.dialogueOpen and C.dialogueOpen() then
+    return false
+  end
+  return true
+end
+
+-- Close enough to have right-clicked: the step's spot is within
+-- GIVER_EMPTY_YARDS, and the client's own interact check (when it has one)
+-- does not say the target is out of reach.
+local function closeToGiver(world, step)
+  local yards = ns.Planner and ns.Planner.stepYards and ns.Planner.stepYards(step, world) or 4000
+  if yards > Availability.GIVER_EMPTY_YARDS then
+    return false
+  end
+  local C = ns.Compat
+  if C and C.interactClose and C.interactClose("target") == false then
+    return false
+  end
+  return true
+end
+
+-- PLAYER_TARGET_CHANGED: start a watch when the new target is the current
+-- accept step's giver, up close, at a quiet moment. `onMarked` runs when the
+-- watch ends in a mark (Events re-plans there). Returns true if a watch began.
+function Availability.watchGiver(world, step, onMarked)
+  giverWatch = nil
+  if not world or not step or step.kind ~= "accept" or not step.quest then
+    return false
+  end
+  if Availability.isConfirmed(step.quest) or not quietMoment() then
+    return false
+  end
+  local guide = ns.App and ns.App.activeGuide and ns.App:activeGuide(world)
+  local progress = guide and ns.Progress and ns.Progress.forGuide(guide.id) or nil
+  if Availability.pickupBlocked(step.quest, world, progress) then
+    return false
+  end
+  local npcId, npcName = world.targetNpcId, world.targetNpcName
+  if not stepGiverMatches(step, npcId, npcName) or not closeToGiver(world, step) then
+    return false
+  end
+  watchToken = watchToken + 1
+  local token = watchToken
+  giverWatch = {
+    token = token,
+    quest = step.quest,
+    npcId = npcId,
+    npcName = npcName or (step.where and step.where.npc),
+    level = world.level,
+  }
+  ns.Compat.after(Availability.GIVER_EMPTY_WAIT, function()
+    if Availability.finishGiverWatch(token) and onMarked then
+      onMarked()
+    end
+  end)
+  return true
+end
+
+-- The watch timer: mark the quest "not-offered" when this watch is still
+-- the open one, no window opened, and the same giver is still targeted.
+-- Returns true if it marked.
+function Availability.finishGiverWatch(token)
+  local w = giverWatch
+  if not w or w.token ~= token then
+    return false
+  end
+  giverWatch = nil
+  if not quietMoment() then
+    return false
+  end
+  local C = ns.Compat
+  local nowId = C and C.unitNpcId and C.unitNpcId("target")
+  local nowName = C and C.unitName and C.safeString(C.unitName("target"))
+  local same = (w.npcId and nowId == w.npcId) or (not w.npcId and w.npcName and nowName == w.npcName)
+  if not same then
+    return false
+  end
+  if C and C.interactClose and C.interactClose("target") == false then
+    return false
+  end
+  return Availability.mark(w.quest, "not-offered", {
+    level = w.level,
+    npc = w.npcId,
+    npcName = w.npcName,
+    via = "no-dialogue",
+  })
+end
+
+-- /tl why: one line per pickup the no-dialogue watch set aside.
+function Availability.formatNoDialogue()
+  local db = charDB()
+  local lines = {}
+  if not db then
+    return lines
+  end
+  for _, row in ipairs(Availability.listUnavailable()) do
+    local full = db.unavailable[row.quest]
+    if full and full.via == "no-dialogue" then
+      local title = ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(row.quest)
+      title = title and title[1] or ("quest " .. tostring(row.quest))
+      lines[#lines + 1] = (full.npcName or "The giver") .. " had nothing to offer: "
+        .. title .. " set aside (talk to them again to bring it back)"
+    end
+  end
+  return lines
 end
