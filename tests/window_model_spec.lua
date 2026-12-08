@@ -266,3 +266,110 @@ H.describe("0.17.7 window model (S0)", function()
     end
   end)
 end)
+
+-- 0.17.11 slice S2: the collapsible Info footer.
+H.describe("0.17.11 Info footer summary (S2)", function()
+  local function infoRow(key, count, text)
+    return { key = key, tier = "info", home = "info", text = text or (key .. " line"), count = count }
+  end
+  local function nine()
+    return {
+      infoRow("later", 1), infoRow("away", 1), infoRow("train"), infoRow("bind"), infoRow("vendor"),
+      infoRow("classQuests", 2), infoRow("mount"), infoRow("party", 2), infoRow("skipped", 1),
+    }
+  end
+  local function visible(s)
+    local _, n = s:gsub("[^\128-\191]", "")
+    return n
+  end
+
+  H.it("0 Info rows: no summary lines (Now and Soon rows are ignored)", function()
+    H.eq(#D.infoSummary({}, 238), 0)
+    local rows = { { key = "next", tier = "soon", text = "Turn in X" }, { key = "repair", tier = "soon", home = "info", urgent = true, text = "Repair: 40%" } }
+    H.eq(#D.infoSummary(rows, 238), 0)
+  end)
+
+  H.it("1 Info row: its short word and count", function()
+    local out = D.infoSummary({ infoRow("later", 1) }, 238)
+    H.eq(#out, 1)
+    H.eq(out[1], "Later 1")
+    -- A row with no short word shows its first line.
+    out = D.infoSummary({ infoRow("custom", nil, "First line\nsecond") }, 238)
+    H.eq(out[1], "First line")
+  end)
+
+  H.it("9 Info rows at the default width: two lines, every row named", function()
+    local out = D.infoSummary(nine(), 238)
+    H.eq(#out, 2)
+    H.eq(out[1], "Later 1 · Away 1 · Train · Hearth · Vendor")
+    H.eq(out[2], "Class 2 · Mount · Party 2 · Skipped 1")
+  end)
+
+  H.it("truncates to two lines; line two ends with +N for the rest", function()
+    local width = 110
+    local maxChars = math.floor(width / D.INFO_CHAR_PX)
+    local out = D.infoSummary(nine(), width)
+    H.eq(#out, 2)
+    local left = tonumber(out[2]:match("  %+(%d+)$"))
+    H.notNil(left, "line two ends with +N: " .. out[2])
+    local shown = 0
+    for i = 1, 2 do
+      H.isTrue(visible(out[i]) <= maxChars, "line " .. i .. " fits: " .. out[i])
+      local body = out[i]:gsub("  %+%d+$", "")
+      local _, seps = body:gsub(" · ", "")
+      shown = shown + seps + 1
+    end
+    H.eq(shown + left, 9, "shown plus +N is every row")
+    -- Negative control: wide enough, no +N.
+    H.isNil(D.infoSummary(nine(), 600)[1]:match("%+%d+$"))
+  end)
+
+  H.it("busy level 35 collapsed: at most 14 rows, urgent rows still in Soon", function()
+    local result = busyResult()
+    local rows = D.windowModel(result, busyWorld(), {
+      guide = guide, showNext = true, progress = busyProgress(), infoCollapsed = true, infoWidth = 238,
+    })
+    H.isTrue(#rows <= 14, "rows collapsed: " .. #rows)
+    local r = byKey(rows)
+    for _, key in ipairs({ "logFull", "crowd", "repair" }) do
+      H.notNil(r[key], key .. " kept")
+      H.eq(r[key].tier, "soon", key)
+    end
+    for _, key in ipairs({ "later", "away", "train", "bind", "vendor", "classQuests", "mount", "skipped" }) do
+      H.isNil(r[key], key .. " folded into the summary")
+    end
+    local summary = {}
+    for i = 1, #rows do
+      if rows[i].key == "infoSummary" then
+        summary[#summary + 1] = rows[i]
+      end
+    end
+    H.isTrue(#summary >= 1 and #summary <= 2, "one or two summary rows")
+    H.eq(summary[1].tier, "info")
+    H.isTrue(summary[1].text:find("Later 1", 1, true) == 1, summary[1].text)
+    -- The hover detail holds every Info line in full.
+    local detail = table.concat(summary[1].detail, "\n")
+    H.isTrue(detail:find(D.laterHint(result.later), 1, true) ~= nil, "later in detail")
+    H.isTrue(detail:find(D.awayHint(result.away), 1, true) ~= nil, "away in detail")
+    H.isTrue(detail:find("Food: 4 left", 1, true) ~= nil, "vendor in detail")
+    -- Negative control: expanded, the busy fixture is 20 rows.
+    H.eq(#D.windowModel(result, busyWorld(), { guide = guide, showNext = true, progress = busyProgress() }), 20)
+  end)
+
+  H.it("full group collapsed: Party N in the summary, They need stays in Soon", function()
+    local result = busyResult()
+    result.party = {
+      "Anna: Raptor Hunting", "Bert: Tiger Mastery", "Shared: Raptor Hunting", "They need: Investigate the Camp",
+    }
+    local r = byKey(D.windowModel(result, busyWorld(), { guide = guide, showNext = true, infoCollapsed = true, infoWidth = 238 }))
+    H.eq(r.partyNeed.tier, "soon")
+    H.isNil(r.party)
+    local all = {}
+    for _, row in ipairs(D.windowModel(result, busyWorld(), { guide = guide, showNext = true, infoCollapsed = true, infoWidth = 238 })) do
+      if row.key == "infoSummary" then
+        all[#all + 1] = row.text
+      end
+    end
+    H.isTrue(table.concat(all, " "):find("Party 2", 1, true) ~= nil, table.concat(all, " | "))
+  end)
+end)

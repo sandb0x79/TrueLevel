@@ -857,8 +857,10 @@ end
 -- into Soon (0.17.9, slice S1, Gregg's question 2). `label` is the muted
 -- label column of a Soon row: windowModel strips "<label>: " off the
 -- builder's text, so the text column holds only the value. `labelKey`
--- names the locale string the builder used for that prefix. Adding a
--- window line is one row here plus one add() in Display.windowModel.
+-- names the locale string the builder used for that prefix. `short` is
+-- the row's word in the collapsed Info summary (0.17.11, slice S2); an
+-- info row with no `short` shows its first line there. Adding a window
+-- line is one row here plus one add() in Display.windowModel.
 Display.ROW_TIERS = {
   title = { tier = "now" },
   meta = { tier = "now" },
@@ -869,19 +871,21 @@ Display.ROW_TIERS = {
   targets = { tier = "soon", label = "Targets" },
   next = { tier = "soon", label = "Next", labelKey = "NEXT" },
   pickups = { tier = "soon", label = "Pick up", labelKey = "PICK_UP" },
-  later = { tier = "info" },
-  away = { tier = "info" },
+  later = { tier = "info", short = "Later" },
+  away = { tier = "info", short = "Away" },
   logFull = { tier = "info", urgent = true },
   crowd = { tier = "info", urgent = true },
-  train = { tier = "info" },
-  bind = { tier = "info" },
+  train = { tier = "info", short = "Train" },
+  bind = { tier = "info", short = "Hearth" },
   repair = { tier = "info", urgent = true },
-  vendor = { tier = "info" },
-  classQuests = { tier = "info" },
-  mount = { tier = "info" },
-  party = { tier = "info" },
+  vendor = { tier = "info", short = "Vendor" },
+  classQuests = { tier = "info", short = "Class" },
+  mount = { tier = "info", short = "Mount" },
+  party = { tier = "info", short = "Party" },
   partyNeed = { tier = "info", urgent = true },
-  skipped = { tier = "info" },
+  skipped = { tier = "info", short = "Skipped" },
+  -- 0.17.11: the collapsed Info footer, built by Display.infoSummary.
+  infoSummary = { tier = "info" },
 }
 
 -- Window order of the tiers; rows render grouped in this order.
@@ -948,6 +952,12 @@ local function colorize(hex, text)
   return "|cff" .. hex .. text .. "|r"
 end
 
+-- Lines in a "\n"-joined text.
+local function lineCount(text)
+  local _, n = text:gsub("\n", "")
+  return n + 1
+end
+
 -- Meta line: "Turn in  ·  Optional  ·  <npc>".
 function Display.metaLine(step)
   local bits = { Display.kindLabel(step) }
@@ -996,11 +1006,16 @@ end
   is the builder's text without the "<label>: " prefix. detail stays nil
   until overflow counts (S3). The leveling timer is not a row:
   UI:syncTimer redraws it on its own beat.
+  0.17.11 (slice S2): Later, Away, Class, Party and Skipped rows carry a
+  `count` for the summary. With opts.infoCollapsed the non-urgent Info
+  rows are replaced by one or two "infoSummary" rows (Display.infoSummary
+  at opts.infoWidth pixels); each carries `detail`, the full Info lines,
+  for the hover tooltip. Urgent rows are in Soon, so they stay.
 ]]
 function Display.windowModel(result, world, opts)
   opts = opts or {}
   local rows = {}
-  local function add(key, text, step)
+  local function add(key, text, step, count)
     if type(text) ~= "string" or text == "" then
       return
     end
@@ -1013,6 +1028,7 @@ function Display.windowModel(result, world, opts)
       urgent = entry.urgent or nil,
       text = text,
       step = step,
+      count = count,
     }
     if entry.label then
       local label = (entry.labelKey and ns.L and ns.L[entry.labelKey]) or entry.label
@@ -1044,8 +1060,8 @@ function Display.windowModel(result, world, opts)
     add("next", Display.nextHint(result.next), result.next)
   end
   add("pickups", Display.pickupHint(result.pickups, 3))
-  add("later", Display.laterHint(result.later), result.later and result.later[1] or nil)
-  add("away", Display.awayHint(result.away))
+  add("later", Display.laterHint(result.later), result.later and result.later[1] or nil, result.later and #result.later)
+  add("away", Display.awayHint(result.away), nil, result.away and #result.away)
   -- Same order as Display.reminderLines.
   add("logFull", Display.logFullLine(result))
   add("crowd", Display.crowdLine(result))
@@ -1054,13 +1070,133 @@ function Display.windowModel(result, world, opts)
   local repairText, vendorText = Display.vendorParts(result)
   add("repair", repairText)
   add("vendor", vendorText)
-  add("classQuests", Display.classLine(result))
+  local classText = Display.classLine(result)
+  add("classQuests", classText, nil, classText and lineCount(classText))
   add("mount", Display.mountLine(result))
   local partyText, needText = Display.partyParts(result)
-  add("party", partyText)
+  add("party", partyText, nil, Display.partyMemberCount(result))
   add("partyNeed", needText)
   if opts.progress and guide then
-    add("skipped", Display.skippedLine(opts.progress, guide))
+    local skipText = Display.skippedLine(opts.progress, guide)
+    add("skipped", skipText, nil, skipText and tonumber(skipText:match("%((%d+)%)")))
+  end
+  if opts.infoCollapsed then
+    rows = Display.collapseInfo(rows, opts.infoWidth)
   end
   return rows
+end
+
+-- Party members in the party block: its lines minus "Shared:" and the
+-- "They need" lines (Party.lines order, see Display.partyParts).
+function Display.partyMemberCount(result)
+  local p = result and result.party
+  if type(p) ~= "table" then
+    return nil
+  end
+  local prefix = (ns.Party and ns.Party.NEED_PREFIX) or "They need: "
+  local n = 0
+  for i = 1, #p do
+    local line = p[i]
+    if type(line) == "string" and line:sub(1, #prefix) ~= prefix and line:sub(1, 8) ~= "Shared: " then
+      n = n + 1
+    end
+  end
+  return n
+end
+
+--[[
+  0.17.11 (slice S2 of docs/plans/2026-12-08-guide-window-design.md).
+  Display.infoSummary(rows, width) -> list of 0, 1 or 2 strings.
+  One word per Info row (ROW_TIERS `short`, plus its `count` when it has
+  one), joined with " · " and wrapped to `width` pixels at the Info font.
+  Past two lines the second ends with "+N" for the rows left out. Rows
+  not in the Info tier are ignored. Pure.
+]]
+Display.INFO_CHAR_PX = 5.5 -- average glyph width of the 10pt Info font
+Display.INFO_SEP = " · "
+
+-- Visible characters (UTF-8 aware, so "·" counts as one).
+local function visibleLen(s)
+  local _, n = s:gsub("[^\128-\191]", "")
+  return n
+end
+
+function Display.infoBit(row)
+  local entry = Display.ROW_TIERS[row.key] or {}
+  if entry.short then
+    if row.count and row.count > 0 then
+      return entry.short .. " " .. row.count
+    end
+    return entry.short
+  end
+  return (row.text or ""):match("^[^\n]*")
+end
+
+function Display.infoSummary(rows, width)
+  local bits = {}
+  for i = 1, #(rows or {}) do
+    if rows[i].tier == "info" then
+      bits[#bits + 1] = Display.infoBit(rows[i])
+    end
+  end
+  if #bits == 0 then
+    return {}
+  end
+  local maxChars = math.floor((tonumber(width) or Display.contentWidth()) / Display.INFO_CHAR_PX)
+  if maxChars < 12 then
+    maxChars = 12
+  end
+  -- Greedy wrap: each line is a list of bits that fits maxChars (a lone
+  -- bit always takes its line; the FontString clips it).
+  local lines, cur = {}, {}
+  for i = 1, #bits do
+    local try = #cur > 0 and (table.concat(cur, Display.INFO_SEP) .. Display.INFO_SEP .. bits[i]) or bits[i]
+    if #cur > 0 and visibleLen(try) > maxChars then
+      lines[#lines + 1] = cur
+      cur = {}
+    end
+    cur[#cur + 1] = bits[i]
+  end
+  lines[#lines + 1] = cur
+  if #lines <= 2 then
+    local out = {}
+    for i = 1, #lines do
+      out[i] = table.concat(lines[i], Display.INFO_SEP)
+    end
+    return out
+  end
+  -- Truncate to two lines: line two drops bits until "+N" fits.
+  local second = lines[2]
+  local left = #bits - #lines[1] - #second
+  local function withMore()
+    return table.concat(second, Display.INFO_SEP) .. "  +" .. left
+  end
+  while #second > 1 and visibleLen(withMore()) > maxChars do
+    second[#second] = nil
+    left = left + 1
+  end
+  return { table.concat(lines[1], Display.INFO_SEP), withMore() }
+end
+
+-- Replaces the non-urgent Info rows with the summary rows. Each summary
+-- row's detail is every Info line in full (the hover tooltip).
+function Display.collapseInfo(rows, width)
+  local kept, detail = {}, {}
+  for i = 1, #rows do
+    local row = rows[i]
+    if row.tier == "info" then
+      for line in (row.text .. "\n"):gmatch("([^\n]*)\n") do
+        if line ~= "" then
+          detail[#detail + 1] = line
+        end
+      end
+    else
+      kept[#kept + 1] = row
+    end
+  end
+  local lines = Display.infoSummary(rows, width)
+  for i = 1, #lines do
+    kept[#kept + 1] = { key = "infoSummary", tier = "info", home = "info", text = lines[i], detail = detail }
+  end
+  return kept
 end

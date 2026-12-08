@@ -77,6 +77,9 @@ function Progress.defaultsAccount()
       partyRouting = true,
       -- 0.17.5 mount savings line (Core/Mount.lua)
       showMount = true,
+      -- 0.17.11 guide window: Info footer collapsed to one or two summary
+      -- lines; [+] on the window expands it (docs/plans guide window S2).
+      infoCollapsed = true,
     },
     -- 0.10.1: lowest UnitLevel seen per objective npc id (bounded).
     mobLevels = {},

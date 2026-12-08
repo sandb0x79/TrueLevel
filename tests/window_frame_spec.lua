@@ -425,3 +425,72 @@ H.describe("0.17.9 S1 review fixes", function()
     end)
   end)
 end)
+
+-- 0.17.11 slice S2: the collapsible Info footer, driven through UI:render.
+H.describe("0.17.11 Info footer toggle (S2)", function()
+  local function keysShown(UI)
+    local out = {}
+    for i = 1, UI.shownRows do
+      out[UI.rows[i].key] = UI.rows[i]
+    end
+    return out
+  end
+
+  H.it("collapsed by default: busy level 35 fits the cap with no +N more, urgent rows in Soon", function()
+    withWindow(1, function(UI)
+      H.isTrue(ns.Settings.get("infoCollapsed") == true, "default is collapsed")
+      UI.timerLine:SetText("Lv 35: 41m")
+      UI:render(F.guide, F.busyResult(), F.busyWorld())
+      H.eq(UI.shownRows, #UI.rows, "every row shown")
+      H.eq(UI.moreLine.text, "", "no +N more line")
+      H.isTrue(UI.frame.height <= select(4, D.frameSizeBounds()), "within 420")
+      assertAboveButtons(UI)
+      local k = keysShown(UI)
+      for _, key in ipairs({ "logFull", "crowd", "repair" }) do
+        H.notNil(k[key], key .. " shown")
+        H.eq(k[key].tier, "soon", key)
+      end
+      H.isNil(k.later, "later folded")
+      H.notNil(k.infoSummary, "summary shown")
+      H.isTrue(UI.infoToggle.shown, "toggle shown")
+      H.eq(UI.infoToggle.text, "[+]")
+    end)
+  end)
+
+  H.it("[+] flips the setting and re-lays out; [-] folds it back", function()
+    withWindow(1, function(UI)
+      UI:render(F.guide, F.busyResult(), F.busyWorld())
+      local collapsedRows = #UI.rows
+      H.isTrue(UI:toggleInfo() == false)
+      H.isTrue(ns.Settings.get("infoCollapsed") == false, "setting flipped")
+      local k = keysShown(UI)
+      H.notNil(k.later, "expanded shows Later")
+      H.isNil(k.infoSummary, "no summary when expanded")
+      H.isTrue(#UI.rows > collapsedRows, "more rows expanded")
+      H.eq(UI.infoToggle.text, "[-]")
+      H.eq(k.repair.tier, "soon", "urgent row still in Soon")
+      -- Clicking the summary row does the same as [+].
+      UI:toggleInfo()
+      H.isTrue(ns.Settings.get("infoCollapsed") == true)
+      H.eq(UI.infoToggle.text, "[+]")
+      local slot
+      for i = 1, UI.shownRows do
+        if UI.rows[i].key == "infoSummary" then
+          slot = UI.rowPool[i]
+        end
+      end
+      H.notNil(slot, "summary slot")
+      H.isTrue(slot.hit.shown, "summary is hoverable")
+      H.isTrue(#slot.detail >= 8, "tooltip detail holds the Info lines")
+      H.eq(UI:rowClick(slot, "LeftButton"), "info")
+      H.isTrue(ns.Settings.get("infoCollapsed") == false, "row click expands")
+    end)
+  end)
+
+  H.it("no Info rows: the toggle hides", function()
+    withWindow(1, function(UI)
+      UI:render(F.guide, { done = true }, {})
+      H.isTrue(not UI.infoToggle.shown, "nothing to fold")
+    end)
+  end)
+end)

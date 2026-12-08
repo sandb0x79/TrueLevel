@@ -3,6 +3,8 @@ local UI = {}
 ns.UI = UI
 
 local PAD = 12
+local INFO_TOGGLE_W = 20 -- the Info footer's [+] / [-] (0.17.11)
+UI.INFO_TOGGLE_W = INFO_TOGGLE_W
 
 local TOOLTIP_BACKDROP = {
   bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -69,12 +71,22 @@ local ROW_CLICK = {
   next = "map",
   later = "map",
   skipped = "skips",
+  infoSummary = "info", -- 0.17.11: expands the Info footer
 }
 UI.ROW_CLICK = ROW_CLICK
 
-local function rowTip(click)
+local function rowTip(click, detail)
   if click == "skips" then
     return "Skipped", "Click: list skips and unskip one"
+  end
+  if click == "info" then
+    -- The collapsed footer: every Info line in full, then the hint.
+    local lines = {}
+    for i = 1, #(detail or {}) do
+      lines[i] = detail[i]
+    end
+    lines[#lines + 1] = "Click: show details"
+    return "Details", lines
   end
   return ns.L["SHOW_ON_MAP"] or "Click: show on map", "Shift-click: link the quest in chat"
 end
@@ -104,7 +116,7 @@ local function rowHitArea(parent, w)
     UI:overlayDragStop(parent)
   end)
   b:SetScript("OnEnter", function(self)
-    showTooltip(self, rowTip(w.click))
+    showTooltip(self, rowTip(w.click, w.detail))
   end)
   b:SetScript("OnLeave", hideTooltip)
   b:Hide()
@@ -121,11 +133,16 @@ function UI:overlayClick(button, getStep)
   return "map"
 end
 
--- A click on a pooled row: the skip list for Skipped, else the map.
+-- A click on a pooled row: the skip list for Skipped, the Info footer
+-- for its summary, else the map.
 function UI:rowClick(w, button)
   if w.click == "skips" and button ~= "RightButton" then
     UI:toggleSkipList()
     return "skips"
+  end
+  if w.click == "info" and button ~= "RightButton" then
+    UI:toggleInfo()
+    return "info"
   end
   return UI:overlayClick(button, function()
     return w.step
@@ -322,6 +339,24 @@ function UI:create()
   moreLine:SetWordWrap(false)
   moreLine:SetTextColor(0.60, 0.60, 0.58)
   self.moreLine = moreLine
+
+  -- 0.17.11 (slice S2): [+] / [-] at the right of the first Info row
+  -- collapses or expands the Info footer (setting infoCollapsed).
+  local infoToggle = CreateFrame("Button", nil, f)
+  infoToggle:SetSize(INFO_TOGGLE_W, 14)
+  if infoToggle.SetNormalFontObject then
+    infoToggle:SetNormalFontObject("GameFontHighlightSmall")
+  end
+  infoToggle:SetScript("OnClick", function()
+    UI:toggleInfo()
+  end)
+  infoToggle:SetScript("OnEnter", function(b)
+    local collapsed = ns.Settings.get("infoCollapsed")
+    showTooltip(b, collapsed and "Show details" or "Hide details")
+  end)
+  infoToggle:SetScript("OnLeave", hideTooltip)
+  infoToggle:Hide()
+  self.infoToggle = infoToggle
 
   -- 0.12.0 leveling timer footer: "Lv 34: 41m  |  12.3k XP/h  |  next in 52m".
   local timerLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -871,7 +906,8 @@ function UI:styleRow(w, row, scale)
   local color = (row.urgent and URGENT_COLOR) or (own and own.color) or tier.color
   setSize(w.text, (own and own.size) or tier.size, scale)
   w.text:SetTextColor(color[1], color[2], color[3])
-  w.text:SetWordWrap(not (own and own.noWrap))
+  -- A summary line is already cut to fit (Display.infoSummary).
+  w.text:SetWordWrap(not ((own and own.noWrap) or row.key == "infoSummary"))
   setSize(w.label, tier.size, scale)
   w.label:SetTextColor(LABEL_COLOR[1], LABEL_COLOR[2], LABEL_COLOR[3])
 end
@@ -894,11 +930,13 @@ function UI:fillRows(rows)
   for i = 1, #self.rows do
     local w, row = self:acquireRow(i), self.rows[i]
     local click = ROW_CLICK[row.key]
-    if w.click ~= click then
+    local detailKey = row.detail and table.concat(row.detail, "\n") or nil
+    if w.click ~= click or w.detailKey ~= detailKey then
       dropTooltipFor(w.hit)
     end
     w.click = click
     w.step = row.step
+    w.detail, w.detailKey = row.detail, detailKey
     w.label:SetText(row.label or "")
     w.text:SetText(row.text)
   end
@@ -908,6 +946,7 @@ function UI:fillRows(rows)
       dropTooltipFor(w.hit)
     end
     w.click, w.step = nil, nil
+    w.detail, w.detailKey = nil, nil
     w.label:SetText("")
     w.text:SetText("")
   end
@@ -938,7 +977,9 @@ function UI:layoutRows()
     local row, w = rows[i], self.rowPool[i]
     self:styleRow(w, row, scale)
     local textX = row.label and labelW or 0
-    w.text:SetWidth(wrap - textX)
+    -- Info rows leave room on the right for the [+] / [-] toggle.
+    local toggleW = row.tier == "info" and INFO_TOGGLE_W or 0
+    w.text:SetWidth(wrap - textX - toggleW)
     w.label:SetWidth(labelW - 4)
     local h = math.max(stringHeight(w.text), stringHeight(w.label))
     if i > 1 then
@@ -1010,6 +1051,7 @@ function UI:layoutRows()
     self.dividers[i]:Hide()
   end
   self.shownRows, self.shownDividers = shown, nDiv
+  self:placeInfoToggle(rows, tops, shown, wrap)
 
   local bottom = shown > 0 and bottoms[shown] or HEADER_TOP
   local more = self.moreLine
@@ -1044,6 +1086,50 @@ function UI:layoutRows()
   end
   if not self._sizing then
     f:SetHeight(h)
+  end
+end
+
+-- 0.17.11: the [+] / [-] sits at the right of the first shown Info row;
+-- with no Info row on screen there is nothing to fold, so it hides.
+function UI:placeInfoToggle(rows, tops, shown, wrap)
+  local b = self.infoToggle
+  if not b then
+    return
+  end
+  for i = 1, shown do
+    if rows[i].tier == "info" then
+      b:SetText(ns.Settings.get("infoCollapsed") and "[+]" or "[-]")
+      b:ClearAllPoints()
+      b:SetPoint("TOPRIGHT", self.frame, "TOPLEFT", PAD + wrap, -tops[i] + 2)
+      b:Show()
+      return
+    end
+  end
+  dropTooltipFor(b)
+  b:Hide()
+end
+
+-- Flips the Info footer setting and re-lays out the window. In game
+-- Settings.set already re-renders (UI/Settings.lua apply); the check
+-- below re-renders only if the window still shows the old state.
+function UI:toggleInfo()
+  local collapsed = not ns.Settings.get("infoCollapsed")
+  dropTooltipFor(self.infoToggle)
+  ns.Settings.set("infoCollapsed", collapsed)
+  if self.renderedCollapsed ~= collapsed then
+    self:rerender()
+  end
+  return collapsed
+end
+
+-- Rebuilds the rows from the last render's result (a display setting
+-- changed); with nothing rendered yet, just lays out again.
+function UI:rerender()
+  local last = self.lastRender
+  if last and last.result then
+    self:render(last.guide, last.result, last.world)
+  else
+    self:layoutRows()
   end
 end
 
@@ -1125,16 +1211,20 @@ function UI:render(guide, result, world)
   if not self.frame then
     return
   end
+  local collapsed = ns.Settings.get("infoCollapsed") and true or false
+  self.renderedCollapsed = collapsed
   local rows = ns.Display.windowModel(result, world, {
     guide = guide,
     showNext = ns.Settings.get("showNext"),
     progress = ns.Progress.forGuide(guide.id),
     live = result.current and UI.livePosition(result.current) or nil,
     liveOnly = true,
+    infoCollapsed = collapsed,
+    infoWidth = ns.Display.contentWidth(self.frame:GetWidth()) - INFO_TOGGLE_W,
   })
   self._whereKey = nil -- the Where row was rebuilt, so the next beat redraws
   self:fillRows(rows)
-  self.lastRender = { guide = guide, world = world, reminders = ns.Display.reminderLines(result) or "" }
+  self.lastRender = { guide = guide, result = result, world = world, reminders = ns.Display.reminderLines(result) or "" }
 
   if result.done or not result.current then
     self.currentStep = nil

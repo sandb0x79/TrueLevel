@@ -61,6 +61,8 @@ local function apply(key, value)
     ns.UI:applyLock()
   elseif key == "showTargetButton" and ns.TargetButton then
     ns.TargetButton:sync()
+  elseif key == "infoCollapsed" and ns.UI and ns.UI.rerender then
+    ns.UI:rerender()
   end
 end
 
@@ -323,6 +325,9 @@ function SettingsUI:create()
 
   -- 0.17.5 mount savings (Core/Mount.lua)
   widgets[#widgets + 1] = checkbox(panel, "Mount savings line from level 30 (gold for riding at 40)", "showMount", -1350)
+
+  -- 0.17.11 guide window Info footer ([+] / [-] on the window too)
+  widgets[#widgets + 1] = checkbox(panel, "Collapse the Info footer to a summary line", "infoCollapsed", -1376)
 
   widgets[#widgets + 1] = cycle(panel, "Efficiency", "efficiencyMode", -440, EFFICIENCY_MODES, ns.Display.efficiencyModeLabel)
   widgets[#widgets + 1] = slider(panel, "Max quest level above you", "overLevel", -468, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)
