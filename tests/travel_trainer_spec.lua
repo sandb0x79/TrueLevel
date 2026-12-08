@@ -600,6 +600,40 @@ H.describe("0.9.0 other addons: detection by name, suggestions only", function()
       H.isNil(ns.Coexist.loginLine())
     end)
   end)
+
+  -- 0.17.13 guide window slice S4 (ruling 6): objective counts.
+  H.it("objectives: default on, listed on the Questie row, toggled by showObjectives", function()
+    with({ C_AddOns = loaded({ Questie = true }), IsAddOnLoaded = NIL }, function()
+      freshDBs()
+      H.eq(ns.Settings.get("showObjectives"), true, "default true")
+      H.isTrue(ns.Coexist.featureOn("objectives"))
+      local rows = ns.Coexist.byFeature(ns.Coexist.detect())
+      local row
+      for i = 1, #rows do
+        if rows[i].feature == "objectives" then
+          row = rows[i]
+        end
+      end
+      H.isTrue(row ~= nil, "objectives listed for Questie")
+      H.eq(table.concat(row.addons, ","), "Questie")
+      H.isTrue(row.on)
+      H.isTrue(table.concat(ns.Coexist.report(), "\n"):find("/tl addons off objectives", 1, true) ~= nil)
+      H.isTrue(ns.Coexist.setFeature("objectives", false))
+      H.eq(ns.Settings.get("showObjectives"), false)
+      H.isFalse(ns.Coexist.featureOn("objectives"))
+      ns.Coexist.setFeature("objectives", true)
+      H.eq(ns.Settings.get("showObjectives"), true)
+      H.isTrue(ns.Coexist.featureOn("objectives"))
+    end)
+    -- Negative control: an addon that does not overlap it lists no row.
+    with({ C_AddOns = loaded({ TomTom = true }), IsAddOnLoaded = NIL }, function()
+      freshDBs()
+      local rows = ns.Coexist.byFeature(ns.Coexist.detect())
+      for i = 1, #rows do
+        H.isFalse(rows[i].feature == "objectives", "TomTom does not overlap objectives")
+      end
+    end)
+  end)
 end)
 
 -- Minimap rim -----------------------------------------------------------

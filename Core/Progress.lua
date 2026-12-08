@@ -80,6 +80,9 @@ function Progress.defaultsAccount()
       -- 0.17.11 guide window: Info footer collapsed to one or two summary
       -- lines; [+] on the window expands it (docs/plans guide window S2).
       infoCollapsed = true,
+      -- 0.17.13 guide window S4: objective rows under the current step
+      -- (a Coexist feature, so it can be turned off beside another addon).
+      showObjectives = true,
     },
     -- 0.10.1: lowest UnitLevel seen per objective npc id (bounded).
     mobLevels = {},
