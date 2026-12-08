@@ -844,6 +844,11 @@ function Arrow:tick()
   if not step or not step.where or not step.where.x then
     self:setArrival(false)
     self.tex:SetAlpha(0.2)
+    if step and step.noData then
+      -- No heading: the DB has no place for the objective; say so.
+      self:setTexts(ns.Display.noDataText(step), "")
+      return
+    end
     self.dist:SetText("")
     self:setCaption("")
     return

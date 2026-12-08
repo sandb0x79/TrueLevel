@@ -313,6 +313,16 @@ function Display.spinFrame(t, nFrames, period)
   return math.floor((t % period) / period * nFrames) % nFrames
 end
 
+-- The DB has no place for the step's objective (Areas.applyToStep sets
+-- step.noData): "Drum of Crude Oil: location not in data".
+function Display.noDataText(step)
+  local text = (ns.L and ns.L["LOCATION_NOT_IN_DATA"]) or "location not in data"
+  if step and step.noDataName then
+    return step.noDataName .. ": " .. text
+  end
+  return text
+end
+
 -- One line: "Hillsbrad Foothills  ·  46.0, 31.0  ·  82 yd"
 function Display.whereHint(step, world, live, liveOnly)
   local w = step and step.where
@@ -332,6 +342,8 @@ function Display.whereHint(step, world, live, liveOnly)
   end
   if step.inArea then
     parts[#parts + 1] = (ns.L and ns.L["IN_AREA"]) or "In area"
+  elseif step.noData and (not w.x or not w.y) then
+    parts[#parts + 1] = Display.noDataText(step)
   elseif step.locationUnverified and (not w.x or not w.y) then
     parts[#parts + 1] = (ns.L and ns.L["LOCATION_UNVERIFIED"]) or "location unverified"
   elseif world and w.mapID and ns.Travel and ns.Travel.crossing
