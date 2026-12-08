@@ -2151,6 +2151,7 @@ function Compat.registerOptionsSubcategory(parentPanel, panel, title)
     if sub then
       return "settings"
     end
+    return "standalone"
   end
   if InterfaceOptions_AddCategory then
     InterfaceOptions_AddCategory(panel)

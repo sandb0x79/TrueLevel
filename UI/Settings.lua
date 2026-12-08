@@ -509,10 +509,10 @@ end
 -- A registered page: `host` is what Options shows; it holds a scroll frame
 -- whose child `content` is where rows go. Built at load, out of combat,
 -- nothing protected.
-local function newPage(globalName)
+local function newPage(globalName, scrollName)
   local host = CreateFrame("Frame", globalName)
   host:Hide()
-  local scroll = CreateFrame("ScrollFrame", globalName and (globalName .. "Scroll"), host, "UIPanelScrollFrameTemplate")
+  local scroll = CreateFrame("ScrollFrame", scrollName, host, "UIPanelScrollFrameTemplate")
   scroll:SetPoint("TOPLEFT", 4, -6)
   scroll:SetPoint("BOTTOMRIGHT", -28, 6)
   local content = CreateFrame("Frame", nil, scroll)
@@ -573,6 +573,7 @@ local function buildOther(page, y)
     SettingsUI.widgets[#SettingsUI.widgets + 1] = b
     y = y - ROW_HEIGHT.check
   end
+  content:SetHeight(math.max(400, -y + 40))
 end
 
 -- Lays one page out top to bottom with a running y cursor: header, its
@@ -587,7 +588,7 @@ local function buildPage(page, isFirst)
   if isFirst then
     local sub = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", 16, y)
-    sub:SetText("v" .. tostring(ns.version or "0.3.0") .. "  ·  Forever  ·  drag the guide window, or this panel's sliders")
+    sub:SetText("v" .. tostring(ns.version or "0.3.0") .. "  ·  Forever  ·  drag the guide window, or the Window page's sliders")
     y = y - 22
   end
   y = y - 8
@@ -643,7 +644,7 @@ function SettingsUI:create()
   local parent
   for i = 1, #self.PAGES do
     local def = self.PAGES[i]
-    local host, content = newPage(i == 1 and "TrueLevelOptionsPanel" or nil)
+    local host, content = newPage(i == 1 and "TrueLevelOptionsPanel" or ("TrueLevelOptionsPage" .. i), i == 1 and "TrueLevelOptionsPanelScroll" or ("TrueLevelOptionsScroll" .. i))
     local page = { def = def, host = host, content = content, widgets = {} }
     self.pages[i] = page
     buildPage(page, i == 1)
