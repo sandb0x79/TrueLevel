@@ -34,13 +34,19 @@ Coexist.FEATURES = {
     label = "guide window",
     keys = { { "hidden", true, false } },
   },
+  -- 0.17.13 (guide window slice S4): the objective count rows under the
+  -- current step in the window (Display.windowModel opts.showObjectives).
+  objectives = {
+    label = "quest objective counts",
+    keys = { { "showObjectives", false, true } },
+  },
 }
 
-Coexist.FEATURE_ORDER = { "guide", "autoquest", "arrow", "pins" }
+Coexist.FEATURE_ORDER = { "guide", "autoquest", "arrow", "pins", "objectives" }
 
 -- { folder name, overlapping features }
 Coexist.ADDONS = {
-  { "Questie", { "autoquest", "pins" } },
+  { "Questie", { "autoquest", "pins", "objectives" } },
   { "Leatrix_Plus", { "autoquest" } },
   { "QuickQuest", { "autoquest" } },
   { "AutoTurnIn", { "autoquest" } },

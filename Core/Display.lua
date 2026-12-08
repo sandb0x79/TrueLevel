@@ -1086,6 +1086,7 @@ end
   { key, tier, label, text, detail, step }. Pure: reads only its inputs.
   A row whose text is empty is left out, so the list is what the window
   shows. opts: guide (title when the guide is done), showNext (setting),
+  showObjectives (setting; only false drops the objectives row, 0.17.13 S4),
   progress (for the Skipped line), live (the player's position now,
   { mapID, x, y }, for the yards on the Where row). Rows come in build order; the window
   draws them grouped by Display.tierOrder. An urgent row's `tier` is
@@ -1154,7 +1155,11 @@ function Display.windowModel(result, world, opts)
   add("where", Display.whereHint(step, world, opts.live, opts.liveOnly))
   add("travel", Display.travelLine(result))
   add("body", Display.bodyText(step))
-  add("objectives", Display.objectivesText(step, world), step)
+  -- 0.17.13 (S4, ruling 6): objectives for the current step only, and
+  -- none at all when the player turned them off (opts.showObjectives).
+  if opts.showObjectives ~= false then
+    add("objectives", Display.objectivesText(step, world), step)
+  end
   addList("targets", nil, Display.targetsHint(result.targets))
   if opts.showNext and result.next then
     add("next", Display.nextHint(result.next), result.next)

@@ -532,3 +532,52 @@ H.describe("0.17.12 overflow counts and hover detail (S3)", function()
     H.isNil(old:find("+5", 1, true))
   end)
 end)
+
+-- 0.17.13 slice S4, ruling 6: objectives for the current step only, and a
+-- Coexist toggle (showObjectives) that drops the row from the model.
+H.describe("0.17.13 objectives toggle (S4)", function()
+  local function count(rows, key)
+    local n = 0
+    for i = 1, #rows do
+      if rows[i].key == key then
+        n = n + 1
+      end
+    end
+    return n
+  end
+
+  -- The next step is also an open log quest with objectives of its own.
+  local function busyWithNextOnLog()
+    local result, world = busyResult(), busyWorld()
+    result.next = { id = "n1", kind = "complete", quest = 195, title = "Tiger Mastery" }
+    world.onQuest[195] = {
+      objectives = { { text = "Young Stranglethorn Tiger slain: 2/10", numFulfilled = 2, numRequired = 10, finished = false } },
+    }
+    return result, world
+  end
+
+  H.it("on (and by default): one objectives row, the current step's", function()
+    local result, world = busyWithNextOnLog()
+    for _, flag in ipairs({ true, "unset" }) do
+      local opts = { guide = guide, showNext = true, progress = busyProgress() }
+      if flag ~= "unset" then
+        opts.showObjectives = flag
+      end
+      local rows = D.windowModel(result, world, opts)
+      H.eq(count(rows, "objectives"), 1, tostring(flag))
+      local r = byKey(rows)
+      H.isTrue(r.objectives.step == result.current, "current step's row")
+      H.eq(r.objectives.text, D.objectivesText(result.current, world))
+      H.isNil(r.objectives.text:find("Tiger", 1, true), "no objectives for the next step")
+    end
+  end)
+
+  H.it("off: the objectives row is gone and every other row stays", function()
+    local result, world = busyWithNextOnLog()
+    local on = D.windowModel(result, world, { guide = guide, showNext = true, progress = busyProgress() })
+    local off = D.windowModel(result, world, { guide = guide, showNext = true, progress = busyProgress(), showObjectives = false })
+    H.eq(count(off, "objectives"), 0)
+    H.eq(#off, #on - 1)
+    H.eq(keysOf(off), (keysOf(on):gsub("objectives,", "")))
+  end)
+end)

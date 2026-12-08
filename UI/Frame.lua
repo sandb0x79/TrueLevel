@@ -1270,6 +1270,7 @@ function UI:renderBody(guide, result, world)
   local rows = ns.Display.windowModel(result, world, {
     guide = guide,
     showNext = ns.Settings.get("showNext"),
+    showObjectives = ns.Settings.get("showObjectives"),
     progress = ns.Progress.forGuide(guide.id),
     live = result.current and UI.livePosition(result.current) or nil,
     liveOnly = true,
