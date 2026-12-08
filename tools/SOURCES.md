@@ -150,7 +150,7 @@ delta-base (quest, npc, object, item), generated traces, then authored
 per-faction Dynamic traces. Each file is evaluated in an empty sandbox
 (no io, os or loaders), the raw DBs one row at a time.
 
-The QuestieDB Forever download the 0.17.20 Forever rows came from
+The QuestieDB Forever download the current Forever rows came from
 (2026-12-08), upstream commit
 [`f6192072275b54a910ce0d50873fd17e0356e0aa`](https://github.com/Questie/QuestieDB/commit/f6192072275b54a910ce0d50873fd17e0356e0aa)
 (master, after tag v1.1.11 `3544060832c89501431f34cad50f08a036cb137c`;
@@ -168,7 +168,11 @@ the installed addon's `QuestieDB_Forever.toc` reads 1.1.11). Files are
 | `src/corrections/Forever/generated/foreverBaseNpc.lua` | `3a63d7b214417745bd2d5189b1ac95285dcd2537699cafece64ac1a5782c8b64` |
 | `src/corrections/Forever/generated/foreverBaseObject.lua` | `ac3f587d5443f3a894a245a695eba3dcad8672769682ba9c6e09bb8860935218` |
 | `src/corrections/Forever/generated/foreverBaseItem.lua` | `0901232641800ed8aa31008176f5bfd6877bd00af938af661274258b1b29643b` |
-| `src/corrections/Forever/traces/foreverQuestTraces.lua` | see report |
+| `src/corrections/Forever/traces/foreverQuestTraces.lua` | `4be47a0ad6fdd70063c2f25fc1f7ceb224178fbbf2f85eed5479ece2852098bd` |
+| `src/corrections/Forever/traces/foreverQuestRelationTraces.lua` | `a8e3302f49267496b7033bc231f6a9297cc80ef0bbcc99e376b144258c7f080a` |
+| `src/corrections/Forever/traces/foreverNpcTraces.lua` | `2eed5bf32bea31da4387ea5e42927902dcb5f47f664e73a2aa3c649df91e1aa1` |
+| `src/corrections/Forever/traces/foreverObjectTraces.lua` | `d62b54e2afb21b627feff760f7da150ce8c39ffe731f3e424adb98dc5da08887` |
+| `src/corrections/Forever/traces/foreverItemTraces.lua` | `9b37eac9f1522ac9a605c4193eda84306dc0f87cd34642ff1cbf93c92b491777` |
 | `src/corrections/Forever/foreverQuestFixes.lua` | `52c6865afdbf2c8190404ec2f0f9ace67df98a8c10ffccd0ed69277ad7afc373` |
 | `src/corrections/Forever/foreverNPCFixes.lua` | `65b3708c8437940ef48e4e707c5b33abbb37154d6b81c26ed5288e1212a2f090` |
 | `src/corrections/Forever/foreverObjectFixes.lua` | `1d096911a04b408cd290b69174ba512920b1e8116c541d624b48f081f3eb1ed9` |

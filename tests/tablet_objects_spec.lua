@@ -83,6 +83,17 @@ local VERIFIED_OFF_MAP = {
   16745, 22094, 22201, 22338, 22434,
 }
 
+-- Forever item rows added by tools/refresh_forever.lua from QuestieDB
+-- (2026-12-08). Cross-zone fetches like the list above: library books for
+-- 81947..81956 and 84395..84402, the pylon shards for 96010, a hammer,
+-- a helm and two stashes. Object names match the item; not checked in
+-- game. Shrink only.
+local QUESTIE_OFF_MAP = {
+  220345, 220346, 220347, 220348, 220349, 220350, 220352, 220353, 227686,
+  228132, 228133, 228134, 228135, 228136, 228138, 228140, 228141, 254392,
+  255656, 255657, 275709, 275882,
+}
+
 local function newMismatches(QD)
   local known = {}
   for i = 1, #KNOWN_UNPROVEN do
@@ -90,6 +101,9 @@ local function newMismatches(QD)
   end
   for i = 1, #VERIFIED_OFF_MAP do
     known[VERIFIED_OFF_MAP[i]] = true
+  end
+  for i = 1, #QUESTIE_OFF_MAP do
+    known[QUESTIE_OFF_MAP[i]] = true
   end
   local out = {}
   local bad = guard(QD.Q, QD.N, QD.O, QD.I)
@@ -118,12 +132,15 @@ H.describe("0.17.14 guard: item-to-object links lie on a quest map", function()
     H.eq(fresh[1], 2006)
   end)
 
-  H.it("KNOWN_UNPROVEN and VERIFIED_OFF_MAP only shrink", function()
+  H.it("KNOWN_UNPROVEN, VERIFIED_OFF_MAP and QUESTIE_OFF_MAP only shrink", function()
     local LIMIT = 2 -- may only shrink: lower this when you remove ids
     H.isTrue(#KNOWN_UNPROVEN <= LIMIT, "KNOWN_UNPROVEN has " .. #KNOWN_UNPROVEN .. " ids, limit is " .. LIMIT)
     local OFF_MAP_LIMIT = 63 -- may only shrink
     H.isTrue(#VERIFIED_OFF_MAP <= OFF_MAP_LIMIT,
       "VERIFIED_OFF_MAP has " .. #VERIFIED_OFF_MAP .. " ids, limit is " .. OFF_MAP_LIMIT)
+    local QUESTIE_LIMIT = 22 -- may only shrink
+    H.isTrue(#QUESTIE_OFF_MAP <= QUESTIE_LIMIT,
+      "QUESTIE_OFF_MAP has " .. #QUESTIE_OFF_MAP .. " ids, limit is " .. QUESTIE_LIMIT)
   end)
 
   H.it("every listed id is still flagged by the guard", function()
@@ -132,7 +149,8 @@ H.describe("0.17.14 guard: item-to-object links lie on a quest map", function()
     for i = 1, #bad do
       flagged[bad[i]] = true
     end
-    for _, list in ipairs({ { "KNOWN_UNPROVEN", KNOWN_UNPROVEN }, { "VERIFIED_OFF_MAP", VERIFIED_OFF_MAP } }) do
+    for _, list in ipairs({ { "KNOWN_UNPROVEN", KNOWN_UNPROVEN }, { "VERIFIED_OFF_MAP", VERIFIED_OFF_MAP },
+      { "QUESTIE_OFF_MAP", QUESTIE_OFF_MAP } }) do
       for i = 1, #list[2] do
         local id = list[2][i]
         H.isTrue(flagged[id], "remove id " .. id .. " from " .. list[1])
