@@ -151,4 +151,37 @@ H.describe("replan perf (0.16.2 count guards)", function()
     end)
     H.isTrue(calls > 8 * n, string.format("unscoped scan %d calls for %d steps", calls, n))
   end)
+
+  -- A resolve that raises must still close its memo scope.
+  local function raisingResolve(resolveFn)
+    local real = ns.Engine.isApplicable
+    ns.Engine.isApplicable = function()
+      ns.Util.memo("probe").x = true
+      error("boom", 0)
+    end
+    local world = stvWorld()
+    local guide = ns.Registry.pickDefault(world)
+    local ok, err = pcall(resolveFn, guide, world, ns.Progress.newEmpty())
+    ns.Engine.isApplicable = real
+    return ok, err
+  end
+
+  H.it("a resolve that errors rethrows and closes the memo scope", function()
+    local ok, err = raisingResolve(ns.Engine.resolve)
+    H.isTrue(not ok and tostring(err):find("boom", 1, true) ~= nil, "resolve rethrows the error")
+    H.isTrue(ns.Util.memo("probe") == nil, "memo scope closed after the error")
+  end)
+
+  H.it("negative control: a scope opened without pcall stays open after an error", function()
+    -- Engine.resolve minus the pcall: the error skips endMemoScope.
+    local ok = raisingResolve(function(guide, world, progress)
+      ns.Util.beginMemoScope()
+      ns.Engine.isApplicable(guide.steps[1], world, progress, guide)
+      ns.Util.endMemoScope()
+    end)
+    local leaked = ns.Util.memo("probe") ~= nil
+    ns.Util.endMemoScope()
+    H.isTrue(not ok and leaked, "unprotected scope is left open")
+    H.isTrue(ns.Util.memo("probe") == nil, "cleanup closed it")
+  end)
 end)

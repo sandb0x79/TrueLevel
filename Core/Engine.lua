@@ -596,9 +596,12 @@ local resolveInner
 function Engine.resolve(guide, world, progress)
   local U = ns.Util
   U.beginMemoScope()
-  local result = resolveInner(guide, world, progress)
+  local res = { pcall(resolveInner, guide, world, progress) }
   U.endMemoScope()
-  return result
+  if not res[1] then
+    error(res[2], 0)
+  end
+  return unpack(res, 2, #res)
 end
 
 resolveInner = function(guide, world, progress)

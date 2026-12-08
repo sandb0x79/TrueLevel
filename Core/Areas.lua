@@ -638,9 +638,6 @@ function Areas.pointsByMapForQuest(id, Q, N, O, I, Lv)
     return memo[id]
   end
   local byMap = {}
-  if memo then
-    memo[id] = byMap
-  end
   addEntities(q[17], N, byMap, Lv)
   addEntities(q[18], O, byMap)
   if type(q[19]) == "table" and I then
@@ -663,6 +660,9 @@ function Areas.pointsByMapForQuest(id, Q, N, O, I, Lv)
     end
     addEntities(npcIds, N, byMap, Lv)
     addEntities(objIds, O, byMap)
+  end
+  if memo then
+    memo[id] = byMap
   end
   return byMap
 end

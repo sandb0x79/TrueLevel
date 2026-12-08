@@ -8,13 +8,17 @@ ns.Util = Util
 -- world snapshot and the DB are fixed for its duration). Outside a resolve
 -- Util.memo returns nil and every helper computes fresh.
 local memoScope = nil
+local memoStack = {}
 
 function Util.beginMemoScope()
+  memoStack[#memoStack + 1] = memoScope or false
   memoScope = {}
 end
 
 function Util.endMemoScope()
-  memoScope = nil
+  local prev = memoStack[#memoStack]
+  memoStack[#memoStack] = nil
+  memoScope = prev or nil
 end
 
 function Util.memo(name)
