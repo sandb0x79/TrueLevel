@@ -3,7 +3,8 @@
 # Usage: tools/fetch_questdb.sh [dest]
 set -e
 DEST="${1:-/tmp/qdb-src}"
-BASE="https://raw.githubusercontent.com/Questie/QuestieDB/master"
+REF="${QDB_REF:-master}" # a commit sha pins the download; see tools/SOURCES.md
+BASE="https://raw.githubusercontent.com/Questie/QuestieDB/$REF"
 mkdir -p "$DEST"
 fetch() {
   src="$1"
@@ -19,6 +20,14 @@ fetch data/Forever/conversion.json conversion.json
 fetch src/corrections/Forever/generated/foreverBaseQuest.lua foreverBaseQuest.lua
 fetch src/corrections/Forever/generated/foreverBaseNpc.lua foreverBaseNpc.lua
 fetch src/corrections/Forever/generated/foreverBaseObject.lua foreverBaseObject.lua
+# Read by tools/refresh_forever.lua (tools/questie_forever.lua), not by build_questdb.lua:
+fetch src/corrections/Forever/generated/foreverBaseItem.lua foreverBaseItem.lua
+for t in Quest QuestRelation Npc Object Item; do
+  fetch src/corrections/Forever/traces/forever${t}Traces.lua forever${t}Traces.lua
+done
+fetch src/corrections/Forever/foreverNPCFixes.lua foreverNPCFixes.lua
+fetch src/corrections/Forever/foreverObjectFixes.lua foreverObjectFixes.lua
+fetch src/corrections/Forever/foreverItemFixes.lua foreverItemFixes.lua
 fetch src/corrections/Forever/foreverQuestFixes.lua foreverQuestFixes.lua
 fetch src/corrections/enum/zones.lua zones.lua
 fetch src/corrections/enum/expansions.lua expansions.lua
