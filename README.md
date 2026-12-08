@@ -206,7 +206,7 @@ skips dungeon and repeatable quests unless they are already in the log.
 
 This build: **5964** quests (4244 server-db + 1720 Questie gap-fill, of which
 1382 are Forever-only 9xxxx). Alliance 3184 / Horde 1791 / both 989, 5635
-with a starter, 6657 NPCs + 1415 objects + 1590 items, 5576 entities with
+with a starter, 6657 NPCs + 1420 objects + 1590 items, 5576 entities with
 coordinates, 52 outdoor maps. Overlay-disabled: 1 (1132). `--no-questie`
 keeps **4244** quests on 49 maps: you lose the 1720 Questie-only rows
 (~29%), including every 9xxxx Forever-only quest, until recorded/manual
