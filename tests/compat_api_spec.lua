@@ -267,6 +267,8 @@ local GUARDED = {
   "IsInGroup", "IsInRaid", "GetNormalizedRealmName", "SendAddonMessage", "RegisterAddonMessagePrefix",
   -- 0.17.4 log cleanup (abandon on the player's own click)
   "SelectQuestLogEntry", "SetAbandonQuest", "AbandonQuest", "GetQuestLogIndexByID",
+  -- 0.17.6 arrow: a live objective mob targeted or on a nameplate
+  "UnitIsDead", "UnitCanAttack",
 }
 
 local function stripComments(src)

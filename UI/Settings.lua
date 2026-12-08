@@ -27,6 +27,14 @@ local function apply(key, value)
     ns.UI:applyBackdrop()
   elseif key == "showArrow" and ns.Arrow then
     ns.Arrow:setEnabled(value)
+  elseif key == "hideInCombat" then
+    -- 0.17.6: toggled mid-fight, the window and arrow follow at once.
+    if ns.Arrow then
+      ns.Arrow:applyVisibility()
+    end
+    if ns.UI and ns.UI.applyVisibility then
+      ns.UI:applyVisibility()
+    end
   elseif key == "arrowSize" and ns.Arrow then
     ns.Arrow:applySize()
   elseif key == "showArrowObjective" and ns.Arrow then
@@ -43,11 +51,7 @@ local function apply(key, value)
       ns.MapOverlay:refresh()
     end
   elseif key == "hidden" and ns.UI and ns.UI.frame then
-    if value then
-      ns.UI.frame:Hide()
-    else
-      ns.UI.frame:Show()
-    end
+    ns.UI:applyVisibility()
   elseif key == "showTimer" and ns.UI and ns.UI.syncTimer then
     ns.UI:syncTimer()
   elseif key == "showMount" and ns.Mount then

@@ -229,7 +229,24 @@ handlers.PLAYER_LOGIN = function()
   end
 end
 
+-- 0.17.6: the combat flags come from the PLAYER_REGEN pair. A loading
+-- screen or a /reload mid-fight can drop PLAYER_REGEN_ENABLED, and a
+-- hidden arrow stops its own OnUpdate, so resync them from the client.
+function Events.resyncCombat()
+  local fighting = ns.Compat.inCombat()
+  if ns.UI and ns.UI.onCombat then
+    ns.UI:onCombat(fighting)
+  end
+  if ns.Arrow and ns.Arrow.onCombat then
+    ns.Arrow:onCombat(fighting)
+  end
+  if ns.CleanupUI and ns.CleanupUI.onCombat then
+    ns.CleanupUI:onCombat(fighting)
+  end
+end
+
 handlers.PLAYER_ENTERING_WORLD = function()
+  Events.resyncCombat()
   ns.Compat.after(0.4, function()
     if ns.MinimapButton and not ns.MinimapButton.button then
       ns.MinimapButton:create()
@@ -493,6 +510,10 @@ handlers.TAXIMAP_CLOSED = function()
   return questEvent("taxi")()
 end
 handlers.PLAYER_TARGET_CHANGED = function()
+  -- 0.17.6: a targeted objective mob replaces the spawn aim at once.
+  if ns.Arrow and ns.Arrow.tick then
+    ns.Arrow:tick()
+  end
   if ns.Recorder then
     ns.Recorder.onUnit("target")
   end

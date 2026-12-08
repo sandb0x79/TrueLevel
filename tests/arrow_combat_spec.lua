@@ -168,3 +168,187 @@ H.describe("0.17.6 arrow in combat", function()
     end)
   end)
 end)
+
+-- Run the entering-world handler with its deferred block held back and a
+-- stand-in cleanup panel (the real one loads later in the run); returns
+-- the cleanup panel's flag. startFlag is the cleanup flag before the call.
+local function enterWorld(startFlag)
+  local savedTimer, savedCleanup = _G.C_Timer, ns.CleanupUI
+  _G.C_Timer = { After = function() end }
+  local cleanup = { fighting = startFlag }
+  function cleanup:onCombat(f)
+    self.fighting = f and true or false
+  end
+  ns.CleanupUI = cleanup
+  local savedUIFlag = ns.UI and ns.UI.fighting
+  local ok, err = pcall(ns.Events.handlers.PLAYER_ENTERING_WORLD)
+  _G.C_Timer, ns.CleanupUI = savedTimer, savedCleanup
+  if ns.UI then
+    ns.UI.fighting = savedUIFlag
+  end
+  if not ok then
+    error(err, 0)
+  end
+  return cleanup.fighting
+end
+
+-- 0.17.6 resync: PLAYER_REGEN_ENABLED lost to a loading screen or a
+-- /reload mid-fight must not leave the flags stuck on.
+H.describe("0.17.6 combat flags resync on entering world", function()
+  H.it("a stuck flag clears and the hidden arrow shows again", function()
+    with({ hideInCombat = true }, function(A)
+      standAt(41, 41)
+      A:update(areaStep(), world())
+      A:onCombat(true)
+      H.isTrue(not A.frame.shown, "negative control: the stuck flag hides it")
+      local cleanup = enterWorld(true)
+      H.isTrue(A.fighting == false, "arrow flag cleared")
+      H.isTrue(cleanup == false, "cleanup flag cleared")
+      H.isTrue(A.frame.shown, "the arrow shows again")
+    end)
+  end)
+
+  H.it("still in combat on entering world keeps the flags on", function()
+    with({ hideInCombat = true }, function(A)
+      standAt(41, 41, true)
+      local cleanup = enterWorld(false)
+      H.isTrue(A.fighting == true)
+      H.isTrue(cleanup == true, "cleanup flag set too")
+      H.isTrue(not A.frame.shown)
+    end)
+  end)
+end)
+
+-- 0.17.6: a live objective mob in sight beats a far spawn spot (the game
+-- gives no position for hostile mobs). Unit reads are swapped per test;
+-- spec maps a unit token to { name, dead, tapped, friendly }.
+local RAPTOR_QUEST = 901
+local UNIT_GLOBALS = { "UnitExists", "UnitIsPlayer", "UnitIsDead", "UnitCanAttack",
+  "UnitIsTapDenied", "UnitName", "C_NamePlate", "issecretvalue" }
+
+local function withUnits(spec, fn)
+  local saved = {}
+  for i = 1, #UNIT_GLOBALS do
+    saved[i] = _G[UNIT_GLOBALS[i]]
+  end
+  _G.UnitExists = function(u)
+    return spec[u] ~= nil
+  end
+  _G.UnitIsPlayer = function()
+    return false
+  end
+  _G.UnitIsDead = function(u)
+    return spec[u] ~= nil and spec[u].dead or false
+  end
+  _G.UnitCanAttack = function(_, u)
+    return spec[u] ~= nil and not spec[u].friendly
+  end
+  _G.UnitIsTapDenied = function(u)
+    return spec[u] ~= nil and spec[u].tapped or false
+  end
+  _G.UnitName = function(u)
+    return spec[u] and spec[u].name or nil
+  end
+  _G.C_NamePlate = {
+    GetNamePlates = function()
+      local out = {}
+      for u in pairs(spec) do
+        if u:find("^nameplate") then
+          out[#out + 1] = { namePlateUnitToken = u }
+        end
+      end
+      return out
+    end,
+  }
+  _G.issecretvalue = function(v)
+    return v == "SECRET"
+  end
+  local ok, err = pcall(fn)
+  for i = 1, #UNIT_GLOBALS do
+    _G[UNIT_GLOBALS[i]] = saved[i]
+  end
+  if not ok then
+    error(err, 0)
+  end
+end
+
+-- Inside the area but far from both Snapjaw spots (40,40 and 60,60).
+local function aimOnce(A, w)
+  standAt(50, 30)
+  A:update(areaStep(), w or world())
+  A:tick()
+end
+
+H.describe("0.17.6 arrow: a live objective mob in sight", function()
+  H.it("negative control: no target aims at a far spawn spot", function()
+    with({}, function(A)
+      withUnits({}, function()
+        aimOnce(A)
+        H.eq(A.obj.text, "Snapjaw Crocolisk")
+        H.isTrue(A.dist.text:find("yd", 1, true) ~= nil, "yards shown")
+      end)
+    end)
+  end)
+
+  H.it("a live hostile objective target beats the far spot", function()
+    with({}, function(A)
+      withUnits({ target = { name = "Snapjaw Crocolisk" } }, function()
+        aimOnce(A)
+        H.eq(A.obj.text, "Snapjaw Crocolisk: targeted")
+        H.eq(A.dist.text, "")
+        H.eq(A.tex.alpha, 0.22, "dimmed")
+      end)
+    end)
+  end)
+
+  H.it("a dead, tapped, friendly or other-named target falls back to aim", function()
+    local cases = {
+      { name = "Snapjaw Crocolisk", dead = true },
+      { name = "Snapjaw Crocolisk", tapped = true },
+      { name = "Snapjaw Crocolisk", friendly = true },
+      { name = "Murloc Forager" },
+    }
+    for i = 1, #cases do
+      with({}, function(A)
+        withUnits({ target = cases[i] }, function()
+          aimOnce(A)
+          H.eq(A.obj.text, "Snapjaw Crocolisk", "case " .. i .. " aims at the spot")
+          H.isTrue(A.dist.text:find("yd", 1, true) ~= nil, "case " .. i .. " shows yards")
+        end)
+      end)
+    end
+  end)
+
+  H.it("a secret name is no match", function()
+    with({}, function(A)
+      withUnits({ target = { name = "SECRET" } }, function()
+        aimOnce(A)
+        H.eq(A.obj.text, "Snapjaw Crocolisk")
+      end)
+    end)
+  end)
+
+  H.it("an objective mob on a nameplate reads in view", function()
+    with({}, function(A)
+      withUnits({ nameplate3 = { name = "Snapjaw Crocolisk" }, nameplate4 = { name = "Murloc Forager" } }, function()
+        aimOnce(A)
+        H.eq(A.obj.text, "Snapjaw Crocolisk in view")
+      end)
+    end)
+  end)
+
+  H.it("an objective mob of another log quest counts (Raptor Mastery on a Snapjaw step)", function()
+    with({}, function(A)
+      ns._QD.Q[RAPTOR_QUEST] = { [17] = { 102 } }
+      ns._QD.N[102] = { "Lashtail Raptor", { { MAP, { { 45, 30 } } } } }
+      withUnits({ target = { name = "Lashtail Raptor" } }, function()
+        local w = world()
+        w.onQuest[RAPTOR_QUEST] = {}
+        aimOnce(A, w)
+        H.eq(A.obj.text, "Lashtail Raptor: targeted")
+        aimOnce(A, world())
+        H.eq(A.obj.text, "Snapjaw Crocolisk", "negative control: a quest not in the log does not count")
+      end)
+    end)
+  end)
+end)

@@ -366,6 +366,16 @@ function Compat.unitIsTapDenied(unit)
   return unitFlag(UnitIsTapDenied, unit)
 end
 
+-- 0.17.6 arrow "targeted" / "in view": tri-state like the rest (nil when
+-- the client has no answer or the answer is secret).
+function Compat.unitIsDead(unit)
+  return unitFlag(UnitIsDead, unit)
+end
+
+function Compat.unitCanAttack(a, b)
+  return unitFlag(UnitCanAttack, a, b)
+end
+
 -- 0.16.0 party sync (Core/Party.lua). Unverified on Forever; every call
 -- is pcall-guarded and listed in /tl apicheck.
 
@@ -1836,6 +1846,10 @@ Compat.API_CHECK = {
   { "UnitInParty", function() return UnitInParty end },
   { "UnitInRaid", function() return UnitInRaid end },
   { "UnitIsTapDenied", function() return UnitIsTapDenied end },
+  -- 0.17.6 arrow: a live objective mob targeted or on a nameplate
+  { "UnitIsDead", function() return UnitIsDead end },
+  { "UnitCanAttack", function() return UnitCanAttack end },
+  { "C_NamePlate.GetNamePlates", function() return C_NamePlate and C_NamePlate.GetNamePlates end },
   -- 0.12.1 QUEST_GREETING lists and selects
   { "GetNumAvailableQuests", function() return GetNumAvailableQuests end },
   { "GetAvailableTitle", function() return GetAvailableTitle end },

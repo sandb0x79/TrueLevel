@@ -503,6 +503,113 @@ function Arrow:showInCombat()
   end
 end
 
+-- 0.17.6: a live objective mob you can see. The game gives addons no
+-- position for hostile mobs, so a spawn spot 400 yd off can win while the
+-- mob is right in front of you. When your target, or a visible nameplate,
+-- is a live, attackable, untapped mob named by any open kill objective
+-- (the current step, or any log quest with spawns on this map, the same
+-- source as the Targets line), the arrow names it instead of aiming.
+Arrow.PLATE_SECONDS = 0.5
+
+-- Set of mob names, built once per resolve (a new step table).
+function Arrow:objectiveMobNames(step)
+  if self.mobNamesStep == step and self.mobNames then
+    return self.mobNames
+  end
+  local set = {}
+  local T = ns.Targeting
+  local world = self.world
+  local function add(questID, nearOnly)
+    local cands = T.candidatesForQuest(questID, world)
+    for i = 1, #cands do
+      if not (nearOnly and cands[i].far) then
+        set[cands[i].name] = true
+      end
+    end
+  end
+  if T and T.candidatesForQuest then
+    if step and step.quest then
+      add(step.quest, false)
+    end
+    if world and type(world.onQuest) == "table" then
+      for questID in pairs(world.onQuest) do
+        if questID ~= (step and step.quest) then
+          add(questID, true)
+        end
+      end
+    end
+  end
+  self.mobNamesStep, self.mobNames = step, set
+  return set
+end
+
+-- unit's name when it is a live, attackable objective mob not tapped by
+-- someone else; nil otherwise. Every read is tri-state: an unknown or
+-- secret answer is no match.
+function Arrow:liveObjectiveMob(unit, names)
+  local C = ns.Compat
+  if C.unitExists(unit) ~= true or C.unitIsPlayer(unit) == true then
+    return nil
+  end
+  if C.unitIsDead(unit) ~= false or C.unitCanAttack("player", unit) ~= true then
+    return nil
+  end
+  if C.unitIsTapDenied(unit) == true then
+    return nil
+  end
+  local name = C.unitName(unit)
+  if name and names[name] then
+    return name
+  end
+  return nil
+end
+
+-- name, "target" or "plate"; nil when no objective mob is in sight. The
+-- target is read every tick; nameplates at most every PLATE_SECONDS.
+function Arrow:visibleObjective(step)
+  local names = self:objectiveMobNames(step)
+  if next(names) == nil then
+    return nil
+  end
+  local name = self:liveObjectiveMob("target", names)
+  if name then
+    return name, "target"
+  end
+  local t = now()
+  if self.plateAt and t - self.plateAt < Arrow.PLATE_SECONDS and self.plateStep == step then
+    return self.plateName, self.plateName and "plate" or nil
+  end
+  self.plateAt, self.plateStep, self.plateName = t, step, nil
+  local plates = ns.Compat.nameplateUnits()
+  for i = 1, #plates do
+    name = self:liveObjectiveMob(plates[i], names)
+    if name then
+      self.plateName = name
+      return name, "plate"
+    end
+  end
+  return nil
+end
+
+-- Faded arrow and "<name>: targeted" or "<name> in view".
+function Arrow:showVisibleMob(name, how)
+  local fmt
+  if how == "target" then
+    fmt = ns.L["MOB_TARGETED"] or "%s: targeted"
+  else
+    fmt = ns.L["MOB_IN_VIEW"] or "%s in view"
+  end
+  local label = string.format(fmt, name)
+  self.tex:SetAlpha(0.22)
+  if self:captionEnabled() then
+    self.dist:SetText("")
+    self:setCaption(label)
+  else
+    self.dist:SetText(label)
+    self:setCaption("")
+  end
+end
+
 function Arrow:update(step, world)
   self.step = step
   self.world = world
@@ -663,6 +770,11 @@ function Arrow:tick()
     return
   end
   if step.inArea then
+    local mob, how = self:visibleObjective(step)
+    if mob then
+      self:showVisibleMob(mob, how)
+      return
+    end
     self:showInArea(step, usedMap, x, y)
     return
   end

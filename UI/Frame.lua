@@ -486,11 +486,7 @@ function UI:create()
   self:applyFonts()
   self:applyLock()
   self:reflow()
-  if ns.Settings.get("hidden") then
-    f:Hide()
-  else
-    f:Show()
-  end
+  self:applyVisibility()
   self:syncHearth()
 end
 
@@ -807,13 +803,13 @@ function UI:toggle()
     return
   end
   if self.frame:IsShown() then
-    self.frame:Hide()
-    self:syncHearth()
     ns.Settings.set("hidden", true)
-  else
-    self.frame:Show()
+    self:applyVisibility()
     self:syncHearth()
+  else
     ns.Settings.set("hidden", false)
+    self:applyVisibility()
+    self:syncHearth()
     ns.App:resolve("show")
   end
 end
@@ -837,17 +833,38 @@ function UI:setScale(scale)
   self:syncHearth()
 end
 
-function UI:onCombat(inCombat)
+-- 0.17.6: the one rule for whether the window is shown, like
+-- Arrow:applyVisibility. Hidden when the "hidden" setting is on, or in
+-- combat with "hide in combat" on. Combat is the PLAYER_REGEN flag
+-- (onCombat) or the client's own answer.
+function UI:shouldShow()
+  if ns.Settings.get("hidden") then
+    return false
+  end
+  local fighting = self.fighting == true or ns.Compat.inCombat()
+  if ns.Settings.get("hideInCombat") and fighting then
+    return false
+  end
+  return true
+end
+
+function UI:applyVisibility()
   if not self.frame then
     return
   end
-  if ns.Settings.get("hideInCombat") then
-    if inCombat then
-      self.frame:Hide()
-    elseif not ns.Settings.get("hidden") then
-      self.frame:Show()
-    end
+  if self:shouldShow() then
+    self.frame:Show()
+  else
+    self.frame:Hide()
   end
+end
+
+function UI:onCombat(inCombat)
+  self.fighting = inCombat and true or false
+  if not self.frame then
+    return
+  end
+  self:applyVisibility()
   self:syncHearth()
 end
 
