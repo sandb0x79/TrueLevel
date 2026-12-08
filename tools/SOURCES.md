@@ -40,6 +40,19 @@ lua5.1 tools/build_areas.lua --out DB
 lua5.1 tools/refresh_spawns.lua --old server_before.lua --new tools/cache/server.lua --out DB
 lua5.1 tools/build_areas.lua --out DB
 
+# Refresh only Forever objective data (quest ids >= 80000) from a QuestieDB
+# download when server.lua and recorded.lua are not at hand. Rows a quest
+# below 80000 references are never edited. --dry-run prints counts only.
+QDB_REF=<commit sha> tools/fetch_questdb.sh /tmp/qdb-src
+luajit tools/refresh_forever.lua --src /tmp/qdb-src --out DB --dry-run
+luajit tools/refresh_forever.lua --src /tmp/qdb-src --out DB
+luajit tools/build_areas.lua --out DB
+# After any tools/build_questdb.lua run, re-run tools/refresh_forever.lua (then
+# build_areas): build_questdb's Questie loader does not read the Forever item
+# base, traces or fixes.
+# fetch_questdb.sh checks each file's sha256 against the table below when
+# QDB_REF is the commit pinned there, and exits nonzero on a mismatch.
+
 # Vendor-only quest reagents (npc_vendor, no creature/object loot)
 python3 tools/extract_vendors.py \
     --sql /tmp/serverdb/ClassicDB_1_12_1_z2815.sql.gz \
@@ -134,6 +147,43 @@ QuestieDB LICENSE.md also carries an “all rights reserved” disclaimer.
 CurseForge lists the project as GPL-3.0, and the Questie team has
 stated they are fine with GPLv3 forks of the data. TrueLevel is
 GPL-3.0 so the combination is license-compatible.
+
+`tools/questie_forever.lua` (used by `tools/refresh_forever.lua`) applies
+every static layer in QuestieDB's own order: raw base, generated
+delta-base (quest, npc, object, item), generated traces, then authored
+`forever*Fixes.lua`. It skips the legacy `classic*Fixes` and the
+per-faction Dynamic traces. Each file is evaluated in an empty sandbox
+(no io, os or loaders), the raw DBs one row at a time.
+
+The QuestieDB Forever download the current Forever rows came from
+(2026-12-08), upstream commit
+[`f6192072275b54a910ce0d50873fd17e0356e0aa`](https://github.com/Questie/QuestieDB/commit/f6192072275b54a910ce0d50873fd17e0356e0aa)
+(master, after tag v1.1.11 `3544060832c89501431f34cad50f08a036cb137c`;
+the installed addon's `QuestieDB_Forever.toc` reads 1.1.11). Files are
+`https://raw.githubusercontent.com/Questie/QuestieDB/<commit>/<path>`:
+
+| Path | sha256 |
+| --- | --- |
+| `data/Forever/foreverQuestDB.lua` | `621d4a1670232c047e7d171d8f1fdbd31581458935ee59dd70836016838dc942` |
+| `data/Forever/foreverNpcDB.lua` | `a8c4169690726323dac3c6441f74f7a4d9cafcc08ec42231d72ff28c9471f0ee` |
+| `data/Forever/foreverObjectDB.lua` | `af4536c12c5b1da5fd32cb33be5c9c01d2436f97a5b9f60e2cdd238273b2cc09` |
+| `data/Forever/foreverItemDB.lua` | `987d037b6df94d5b0b1dc326a1670581e3abb952736a4ae055fd9f161328b71c` |
+| `data/Forever/conversion.json` | `0229566017126c2577e77d2bcc7c9f995648fb27ed32a7918fa44ace0664fb22` |
+| `src/corrections/Forever/generated/foreverBaseQuest.lua` | `197dff16946293da0cd23722578cb383a498c6e8d046fc49a96a3777883a66c2` |
+| `src/corrections/Forever/generated/foreverBaseNpc.lua` | `3a63d7b214417745bd2d5189b1ac95285dcd2537699cafece64ac1a5782c8b64` |
+| `src/corrections/Forever/generated/foreverBaseObject.lua` | `ac3f587d5443f3a894a245a695eba3dcad8672769682ba9c6e09bb8860935218` |
+| `src/corrections/Forever/generated/foreverBaseItem.lua` | `0901232641800ed8aa31008176f5bfd6877bd00af938af661274258b1b29643b` |
+| `src/corrections/Forever/traces/foreverQuestTraces.lua` | `4be47a0ad6fdd70063c2f25fc1f7ceb224178fbbf2f85eed5479ece2852098bd` |
+| `src/corrections/Forever/traces/foreverQuestRelationTraces.lua` | `a8e3302f49267496b7033bc231f6a9297cc80ef0bbcc99e376b144258c7f080a` |
+| `src/corrections/Forever/traces/foreverNpcTraces.lua` | `2eed5bf32bea31da4387ea5e42927902dcb5f47f664e73a2aa3c649df91e1aa1` |
+| `src/corrections/Forever/traces/foreverObjectTraces.lua` | `d62b54e2afb21b627feff760f7da150ce8c39ffe731f3e424adb98dc5da08887` |
+| `src/corrections/Forever/traces/foreverItemTraces.lua` | `9b37eac9f1522ac9a605c4193eda84306dc0f87cd34642ff1cbf93c92b491777` |
+| `src/corrections/Forever/foreverQuestFixes.lua` | `52c6865afdbf2c8190404ec2f0f9ace67df98a8c10ffccd0ed69277ad7afc373` |
+| `src/corrections/Forever/foreverNPCFixes.lua` | `65b3708c8437940ef48e4e707c5b33abbb37154d6b81c26ed5288e1212a2f090` |
+| `src/corrections/Forever/foreverObjectFixes.lua` | `1d096911a04b408cd290b69174ba512920b1e8116c541d624b48f081f3eb1ed9` |
+| `src/corrections/Forever/foreverItemFixes.lua` | `d0922501a50f1bf88834e972344a46fdd5a6a1faf0a58c5b35cc04649041580a` |
+| `src/corrections/enum/zones.lua` | `bf284c5ffbda077babac5b189a32c571df661c7f763977e5d052a0d76c026b2b` |
+| `src/corrections/enum/expansions.lua` | `33ee6a3592f88883314f6afc3067c17d2d3c8f4d83ba45a10baefdcfa4b364f6` |
 
 ## Recorded (in-game) and manual overlay
 
