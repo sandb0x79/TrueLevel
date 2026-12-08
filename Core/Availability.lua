@@ -127,6 +127,23 @@ function Availability.gossipHasQuest(available, questID, title)
   return false
 end
 
+-- The game is (or was) offering this quest: the open gossip/greeting list
+-- has it, the quest detail dialog shows it, or an earlier offer confirmed
+-- it. An offer beats the quest DB's prerequisite list.
+function Availability.offeredNow(questID, world, title)
+  if not questID then
+    return false
+  end
+  world = world or {}
+  if world.dialogQuestID and world.dialogQuestID == questID then
+    return true
+  end
+  if Availability.gossipHasQuest(world.availableQuests, questID, title) then
+    return true
+  end
+  return Availability.isConfirmed(questID)
+end
+
 -- Why this pickup cannot be taken. Nil if it looks takeable (or already in log).
 function Availability.pickupBlocked(questID, world, _progress)
   if not questID then
@@ -147,7 +164,8 @@ function Availability.pickupBlocked(questID, world, _progress)
     if world.level and minL > 0 and world.level < minL then
       return "level"
     end
-    if Q.prereqsMet and not Q.prereqsMet(questID, world) then
+    if Q.prereqsMet and not Q.prereqsMet(questID, world)
+      and not Availability.offeredNow(questID, world) then
       return "prereq"
     end
     if Q.exclusiveBlocked and Q.exclusiveBlocked(questID, world) then
@@ -232,6 +250,15 @@ function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID
   local pending = pendingAcceptsForNpc(npcId, npcName, guide, world, progress)
   if dialogQuestID then
     Availability.confirm(dialogQuestID)
+  end
+  -- A quest the DB holds back on prerequisites but this NPC offers anyway:
+  -- remember the offer so the planner's DB gate stops waiting on it.
+  for i = 1, #available do
+    local q = type(available[i]) == "table" and available[i].questID
+    if q and ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(q) and ns.QuestDB.prereqsMet
+      and not ns.QuestDB.prereqsMet(q, world) then
+      Availability.confirm(q)
+    end
   end
   local marked = false
   local anyOffered = false

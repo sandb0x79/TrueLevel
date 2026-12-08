@@ -152,19 +152,98 @@ local function prereqsMet(step, world)
   return true
 end
 
+-- Why a guide accept is waiting on the quest DB, keyed by step id:
+-- "waits on <prereq title>". /tl why prints these for the active guide so a
+-- stuck pickup is explainable. Cleared per step as soon as the gate opens.
+Planner.prereqWaits = {}
+
+-- First prerequisite still missing: an all-of (field 15) entry, else the
+-- first any-of (field 14) entry. Only names the wait; prereqsMet decides.
+local function firstMissingPrereq(row, completed)
+  completed = completed or {}
+  if type(row[15]) == "table" then
+    for i = 1, #row[15] do
+      if not completed[row[15][i]] then
+        return row[15][i]
+      end
+    end
+  end
+  if type(row[14]) == "table" then
+    return row[14][1]
+  end
+  return nil
+end
+
 -- True unless the quest DB knows `questID` and lists prerequisites the
 -- player has not completed. A quest the DB does not know is not gated.
-function Planner.dbPrereqsMet(questID, world)
+-- Availability.pickupGone leaves "prereq" out on purpose (world.completed
+-- can miss a quest, and Forever's prereqs can differ from the DB), so this
+-- gate yields to two kinds of evidence:
+--   * a prerequisite the player skipped with /tl skip counts as done;
+--   * a quest the game is offering (open gossip list, quest detail, or a
+--     past offer Availability confirmed) is takeable whatever the DB says.
+-- Returns met, plus the first missing prerequisite id when not met.
+function Planner.dbPrereqsMet(questID, world, progress, title)
   local Q = ns.QuestDB
   if not questID or not Q or not Q.row or not Q.prereqsMet or not Q.row(questID) then
     return true
   end
-  return Q.prereqsMet(questID, world)
+  local A = ns.Availability
+  if A and A.offeredNow and A.offeredNow(questID, world, title) then
+    return true
+  end
+  local skipped = progress and progress.skippedQuests
+  local view = world
+  if skipped and next(skipped) then
+    -- Completed plus skipped, without touching the live snapshot.
+    local done = setmetatable({}, { __index = function(_, id)
+      return (world.completed and world.completed[id]) or (skipped[id] and true) or nil
+    end })
+    view = setmetatable({ completed = done }, { __index = world })
+  end
+  if Q.prereqsMet(questID, view) then
+    return true
+  end
+  return false, firstMissingPrereq(Q.row(questID), view.completed)
+end
+
+local function noteWait(step, met, prereq)
+  if not step or not step.id then
+    return
+  end
+  if met then
+    Planner.prereqWaits[step.id] = nil
+    return
+  end
+  local row = prereq and ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(prereq)
+  local title = (row and row[1]) or (prereq and ("quest " .. tostring(prereq))) or "its quest chain"
+  Planner.prereqWaits[step.id] = "waits on " .. title
+end
+
+-- Lines for /tl why: active-guide accepts the DB gate is holding, in guide order.
+function Planner.formatPrereqWaits(guide, limit)
+  local lines = {}
+  if not guide or not guide.steps then
+    return lines
+  end
+  limit = limit or 5
+  for i = 1, #guide.steps do
+    local st = guide.steps[i]
+    local why = st.id and Planner.prereqWaits[st.id]
+    if why then
+      lines[#lines + 1] = "Waiting: " .. (st.title or tostring(st.quest)) .. " " .. why
+      if #lines >= limit then
+        break
+      end
+    end
+  end
+  return lines
 end
 
 -- A candidate is an unsatisfied applicable step the player can actually
 -- act on in the focus zone (or, for routing, travel into it).
-function Planner.isActionable(step, world, why)
+-- `progress` is optional; when given, /tl skip'd DB prerequisites count as met.
+function Planner.isActionable(step, world, why, progress)
   if not step then
     return false
   end
@@ -183,7 +262,9 @@ function Planner.isActionable(step, world, why)
     -- The quest DB's own prerequisites gate every accept, guide or generated:
     -- a giver will not offer the quest until its chain is turned in
     -- (The Hidden Key waits on Bookie Herod, which waits on Jungle Secrets).
-    if not Planner.dbPrereqsMet(q, world) then
+    local met, missing = Planner.dbPrereqsMet(q, world, progress, step.title)
+    noteWait(step, met, missing)
+    if not met then
       return false
     end
     if ns.Availability and ns.Availability.pickupGone and ns.Availability.pickupGone(q, world) then
@@ -2077,13 +2158,13 @@ function Planner.candidates(guide, world, progress, reasons)
     else
       ok, why = ns.Engine.stepSatisfied(step, world, progress, guide)
     end
-    if not ok and Planner.isActionable(step, world, why) then
+    if not ok and Planner.isActionable(step, world, why, progress) then
       list[#list + 1] = { step = step, index = i, why = why }
     elseif ok and (why == "later-progress" or why == "optional-deferred" or why == "grey") and step.kind == "accept" then
       -- Linear skip says you already moved on (or the quest is grey), but a
       -- zone planner should still see those pickups: Balanced/Max XP
       -- deprioritize them, Complete everything still offers them.
-      if Planner.isActionable(step, world, "need-accept") then
+      if Planner.isActionable(step, world, "need-accept", progress) then
         list[#list + 1] = { step = step, index = i, why = why }
       end
     end
@@ -2181,7 +2262,7 @@ function Planner.mergeDB(cands, world, guide, progress)
             end
           end
         end
-        if allow and Planner.isActionable(step, world, "need-" .. step.kind) then
+        if allow and Planner.isActionable(step, world, "need-" .. step.kind, progress) then
           index = index + 1
           cands[#cands + 1] = { step = step, index = index, why = "db" }
         end
@@ -2800,7 +2881,7 @@ function Planner.classOffers(world, progress, cands, guide)
   for i = 1, #all do
     local st = all[i]
     if not skipped[st.id] and not hasQuestKind(cands, st.quest, "accept")
-      and Planner.isActionable(st, world, "need-accept") then
+      and Planner.isActionable(st, world, "need-accept", progress) then
       out[#out + 1] = st
     end
   end

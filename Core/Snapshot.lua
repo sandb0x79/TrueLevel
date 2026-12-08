@@ -139,6 +139,30 @@ function Snapshot.capture(guide)
       world.completed[allDone[i]] = true
     end
   else
+    -- Per-id fallback: also check the DB prerequisites of every listed
+    -- quest, or the planner's DB prereq gate would wait on a quest the
+    -- player turned in long ago but this scan never asked about.
+    local Q = ns.QuestDB
+    if Q and Q.row then
+      local seen, n = {}, #ids
+      for i = 1, n do
+        seen[ids[i]] = true
+      end
+      for i = 1, n do
+        local row = Q.row(ids[i])
+        for _, f in ipairs({ 14, 15 }) do
+          local pre = row and row[f]
+          if type(pre) == "table" then
+            for j = 1, #pre do
+              if not seen[pre[j]] then
+                seen[pre[j]] = true
+                ids[#ids + 1] = pre[j]
+              end
+            end
+          end
+        end
+      end
+    end
     for i = 1, #ids do
       if C.isQuestCompleted(ids[i]) then
         world.completed[ids[i]] = true

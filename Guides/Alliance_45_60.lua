@@ -766,9 +766,17 @@ ns.Registry.register({
       loc(WPL, "Western Plaguelands", 46.2, 52.5, "Dalson's Tears"), Uq(51)),
     S("a45-5219-t", "turnin", 5219, "Target: Dalson's Tears",
       "Turn in at the cauldron.", loc(WPL, "Western Plaguelands", 46.2, 52.0, "Scourge Cauldron"), Uq(51)),
+    -- DB: Writhing Haunt waits on Return to Chillwind Camp (5220), which the
+    -- same cauldron starts.
+    S("a45-5220-a", "accept", 5220, "Return to Chillwind Camp",
+      "Accept Return to Chillwind Camp at the cauldron.",
+      loc(WPL, "Western Plaguelands", 46.2, 51.9, "Scourge Cauldron"), Uq(51, { requiresQuest = { 5219 } })),
+    S("a45-5220-t", "turnin", 5220, "Return to Chillwind Camp",
+      "Turn in Return to Chillwind Camp to MacDonnell.",
+      loc(WPL, "Western Plaguelands", 42.9, 84.5, "High Priestess MacDonnell"), Uq(51)),
     S("a45-5222-a", "accept", 5222, "Target: Writhing Haunt",
       "After returning Dalson's sample, accept Target: Writhing Haunt.",
-      loc(WPL, "Western Plaguelands", 42.9, 84.5, "High Priestess MacDonnell"), Uq(52, { requiresQuest = { 5219 } })),
+      loc(WPL, "Western Plaguelands", 42.9, 84.5, "High Priestess MacDonnell"), Uq(52, { requiresQuest = { 5219, 5220 } })),
     S("a45-5222-c", "complete", 5222, "Target: Writhing Haunt",
       "Kill Cauldron Lord Razarch and use the Writhing Haunt cauldron.",
       loc(WPL, "Western Plaguelands", 53.0, 66.0, "Writhing Haunt"), Uq(52)),

@@ -139,6 +139,59 @@ local function DB_PRE(qid)
   return #out > 0 and out or nil
 end
 
+-- Every quest the DB says must come before `qid`, direct or further up.
+local function dbAncestors(qid, out, depth)
+  out = out or {}
+  depth = depth or 0
+  local r = ns._QD.Q[qid]
+  if not r or depth > 20 then return out end
+  for _, f in ipairs({ 14, 15 }) do
+    if type(r[f]) == "table" then
+      for _, pq in ipairs(r[f]) do
+        if not out[pq] then
+          out[pq] = true
+          dbAncestors(pq, out, depth + 1)
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- A guide requiresQuest on a step with DB prereqs must agree with the DB:
+-- every entry is a DB prerequisite (or an ancestor of one, which keeps the
+-- /tl skip chain), at least one entry is a direct prerequisite, and an
+-- any-of list (field 14) with several entries never becomes one all-of id.
+local function reqProblems(st)
+  local r = ns._QD.Q[st.quest]
+  local req = st.requiresQuest
+  local out = {}
+  local direct = {}
+  for _, f in ipairs({ 14, 15 }) do
+    if type(r[f]) == "table" then
+      for _, pq in ipairs(r[f]) do direct[pq] = true end
+    end
+  end
+  local anc = dbAncestors(st.quest)
+  local anyDirect = false
+  for _, rq in ipairs(req) do
+    if direct[rq] then
+      anyDirect = true
+    elseif not anc[rq] then
+      out[#out + 1] = string.format("requiresQuest %d is not a DB prerequisite of %d", rq, st.quest)
+    end
+  end
+  if not anyDirect then
+    out[#out + 1] = string.format("requiresQuest {%s} names no direct DB prerequisite of %d",
+      table.concat(req, ","), st.quest)
+  end
+  if type(r[14]) == "table" and #r[14] > 1 and #req == 1 then
+    out[#out + 1] = string.format("DB any-of {%s} for %d narrowed to requiresQuest {%d}",
+      table.concat(r[14], ","), st.quest, req[1])
+  end
+  return out
+end
+
 local function checkPrereqGate(guides)
   local problems, gateOnly = {}, {}
   for _, guide in ipairs(guides) do
@@ -153,6 +206,10 @@ local function checkPrereqGate(guides)
         end
         if type(st.requiresQuest) ~= "table" or #st.requiresQuest == 0 then
           gateOnly[#gateOnly + 1] = tag
+        else
+          for _, p in ipairs(reqProblems(st)) do
+            problems[#problems + 1] = tag .. ": " .. p
+          end
         end
       end
     end
@@ -195,6 +252,62 @@ H.describe("guide accept steps wait on DB prerequisites", function()
     local bad = checkPrereqGate({ { id = "control", steps = { st } } })
     ns.Planner.dbPrereqsMet = saved
     H.eq(#bad, 1, "removing the DB gate must expose the 328 accept")
+  end)
+
+  H.it("negative control: a requiresQuest that disagrees with the DB is reported", function()
+    -- 328's DB prerequisite is 200 (ancestor 215); 4 is neither.
+    H.eq(#reqProblems({ quest = 328, requiresQuest = { 200 } }), 0)
+    H.eq(#reqProblems({ quest = 328, requiresQuest = { 215, 200 } }), 0)
+    H.eq(#reqProblems({ quest = 328, requiresQuest = { 215 } }), 1, "ancestor only, no direct prereq")
+    H.eq(#reqProblems({ quest = 328, requiresQuest = { 4 } }), 2, "not a prereq at all")
+    -- A multi-entry any-of list narrowed to one id is reported.
+    ns._QD.Q[999001] = { "Any-of control", 30, 30, 77, 0, [14] = { 200, 215 } }
+    local p = reqProblems({ quest = 999001, requiresQuest = { 200 } })
+    ns._QD.Q[999001] = nil
+    H.eq(#p, 1, table.concat(p, "\n"))
+    H.isTrue(p[1]:find("any-of", 1, true) ~= nil)
+  end)
+
+  local hk = { id = "t-328-a", kind = "accept", quest = 328, title = "The Hidden Key",
+    text = "Accept The Hidden Key.", where = { mapID = 1434, x = 43.7, y = 9.4 } }
+  local function hkWorld(extra)
+    local f = { level = 35, faction = "Alliance", race = "Human", class = "WARRIOR",
+      mapID = 1434, zone = "Stranglethorn Vale", x = 43.7, y = 9.4, completed = { [215] = true } }
+    for k, v in pairs(extra or {}) do f[k] = v end
+    return ns.Snapshot.fromTest(f)
+  end
+
+  H.it("a /tl skip of the DB prerequisite counts as met", function()
+    local p = ns.Progress.newEmpty()
+    H.isFalse(ns.Planner.isActionable(hk, hkWorld(), "need-accept", p))
+    p.skippedQuests[200] = true
+    H.isTrue(ns.Planner.isActionable(hk, hkWorld(), "need-accept", p))
+    H.eq(#ns.Planner.candidates({ id = "t-328", steps = { hk } }, hkWorld(), p), 1)
+    -- The live snapshot is not changed by the skip view.
+    local w = hkWorld()
+    ns.Planner.isActionable(hk, w, "need-accept", p)
+    H.isTrue(w.completed[200] == nil)
+  end)
+
+  H.it("a quest the game is offering is not held by the DB gate", function()
+    H.isTrue(ns.Planner.isActionable(hk, hkWorld({ availableQuests = { { questID = 328, title = "The Hidden Key" } } }),
+      "need-accept"))
+    H.isTrue(ns.Planner.isActionable(hk, hkWorld({ dialogQuestID = 328 }), "need-accept"))
+    H.isFalse(ns.Planner.isActionable(hk, hkWorld({ availableQuests = { { questID = 215 } } }), "need-accept"))
+    H.isTrue(ns.Availability.pickupBlocked(328, hkWorld({ dialogQuestID = 328 })) == nil)
+  end)
+
+  H.it("a held step records what it waits on for /tl why", function()
+    local guide = { id = "t-328", steps = { hk } }
+    ns.Planner.isActionable(hk, hkWorld(), "need-accept")
+    local title200 = ns._QD.Q[200][1]
+    H.eq(ns.Planner.prereqWaits["t-328-a"], "waits on " .. title200)
+    local lines = ns.Planner.formatPrereqWaits(guide)
+    H.eq(#lines, 1)
+    H.eq(lines[1], "Waiting: The Hidden Key waits on " .. title200)
+    ns.Planner.isActionable(hk, hkWorld({ completed = { [215] = true, [200] = true } }), "need-accept")
+    H.isTrue(ns.Planner.prereqWaits["t-328-a"] == nil, "wait clears once the prereq is done")
+    H.eq(#ns.Planner.formatPrereqWaits(guide), 0)
   end)
 end)
 

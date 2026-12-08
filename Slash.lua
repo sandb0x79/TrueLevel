@@ -185,6 +185,12 @@ SlashCmdList["TRUELEVEL"] = function(msg)
         later = planned and planned.later
       end
     end
+    -- Guide pickups the quest DB's prerequisites are holding back.
+    local waitGuide = ns.App and ns.App:activeGuide()
+    local waitLines = ns.Planner and ns.Planner.formatPrereqWaits and ns.Planner.formatPrereqWaits(waitGuide) or {}
+    for i = 1, #waitLines do
+      ns.print(waitLines[i])
+    end
     local laterLines = ns.Planner and ns.Planner.formatLater and ns.Planner.formatLater(later) or {}
     for i = 1, #laterLines do
       ns.print(laterLines[i])
