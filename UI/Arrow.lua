@@ -599,7 +599,12 @@ function Arrow:showVisibleMob(name, how)
   else
     fmt = ns.L["MOB_IN_VIEW"] or "%s in view"
   end
-  local label = string.format(fmt, name)
+  self:showDimLabel(string.format(fmt, name))
+end
+
+-- A faded arrow with one label: in the caption when captions are on,
+-- else in the distance line.
+function Arrow:showDimLabel(label)
   self.tex:SetAlpha(0.22)
   if self:captionEnabled() then
     self.dist:SetText("")
@@ -608,6 +613,93 @@ function Arrow:showVisibleMob(name, how)
     self.dist:SetText(label)
     self:setCaption("")
   end
+end
+
+-- 0.17.7 "quiet, then nudge". Inside the area of a kill / loot step the
+-- arrow does not aim: it fades and reads "Hunting: <objective> 3/8". After
+-- NUDGE_SECONDS with no objective progress it aims at the nearest
+-- unchecked spot (showInArea) until the next progress quiets it again.
+-- Leaving the area or a new step restarts the clock.
+Arrow.NUDGE_SECONDS = 60
+
+-- A kill or mob-loot objective (the steps the arrow hunts for).
+function Arrow:huntsStep(step)
+  if not step or (step.kind ~= "complete" and step.kind ~= "use") then
+    return false
+  end
+  if step.kill then
+    return true
+  end
+  local QD = ns.QuestDB
+  return step.quest and QD and QD.isKillLootObjective and QD.isKillLootObjective(step.quest) and true or false
+end
+
+-- "Hunting: <name> <have>/<need>" for the step's first open objective;
+-- nil when the quest log has none (then the in-area aim runs as before).
+function Arrow:huntCaption(step)
+  local w = self.world
+  local q = step and step.quest and w and type(w.onQuest) == "table" and w.onQuest[step.quest]
+  local objs = type(q) == "table" and q.objectives
+  if type(objs) ~= "table" then
+    return nil
+  end
+  for i = 1, #objs do
+    local o = objs[i]
+    local need = tonumber(o.numRequired)
+    local have = tonumber(o.numFulfilled) or 0
+    if need and need > 0 and have < need and not o.finished then
+      local name = ns.Display.stripObjectiveCount(o.text)
+      if name == "" then
+        name = "Objective"
+      end
+      local fmt = ns.L["HUNTING"] or "Hunting: %s %d/%d"
+      return string.format(fmt, name, have, need)
+    end
+  end
+  return nil
+end
+
+-- The quiet clock counts hunting time only: quietElapsed grows between
+-- ticks, and quietAt (the last counted tick) is cleared while paused, in
+-- combat or with an objective mob shown, so the pause is not counted.
+-- True while the in-area step should stay quiet; starts the clock on entry.
+function Arrow:quietNow(step)
+  local t = now()
+  if self.quietStepId ~= step.id or not self.quietElapsed then
+    self.quietStepId, self.quietElapsed, self.quietAt = step.id, 0, t
+  end
+  if self.quietAt then
+    self.quietElapsed = self.quietElapsed + (t - self.quietAt)
+  end
+  self.quietAt = t
+  return self.quietElapsed < Arrow.NUDGE_SECONDS
+end
+
+-- Stop counting until the next quietNow (fighting, or a mob in sight).
+function Arrow:pauseQuiet()
+  self.quietAt = nil
+end
+
+-- Leaving the area: the next quietNow starts from zero.
+function Arrow:resetQuiet()
+  self.quietStepId, self.quietElapsed, self.quietAt = nil, nil, nil
+end
+
+-- Quest objective progress (Core/Events.lua) for questID: when it is the
+-- current step's quest, back to quiet and mark the spots near you checked.
+-- Progress on any other quest changes nothing here.
+function Arrow:onProgress(questID)
+  local step = self.step
+  if not questID or not step or step.quest ~= questID then
+    return 0
+  end
+  if self.quietElapsed then
+    self.quietElapsed, self.quietAt = 0, now()
+  end
+  if self.inAreaList then
+    return self:markProgress()
+  end
+  return 0
 end
 
 function Arrow:update(step, world)
@@ -765,17 +857,38 @@ function Arrow:tick()
     self:setCaption(caption)
     return
   end
+  if not step.inArea then
+    -- Leaving the area restarts the quiet clock.
+    self:resetQuiet()
+    -- 0.17.7: the spawn DB can be thin (one spot where a camp lives), so
+    -- a visible objective mob also wins outside the estimated area.
+    if self:huntsStep(step) then
+      local mob, how = self:visibleObjective(step)
+      if mob then
+        self:showVisibleMob(mob, how)
+        return
+      end
+    end
+  end
   if step.inArea then
     -- A visible objective mob wins, in combat too.
     local mob, how = self:visibleObjective(step)
     if mob then
+      -- The nudge clock waits while you deal with the mob.
+      self:pauseQuiet()
       self:showVisibleMob(mob, how)
       return
     end
     if self:inCombat() then
       -- 0.17.6: mid-fight the nearest spawn is usually the mob you are
       -- fighting, so do not aim at another spot; resume after combat.
+      self:pauseQuiet()
       self:showInCombat()
+      return
+    end
+    local hunting = self:huntsStep(step) and self:huntCaption(step)
+    if hunting and self:quietNow(step) then
+      self:showDimLabel(hunting)
       return
     end
     self:showInArea(step, usedMap, x, y)

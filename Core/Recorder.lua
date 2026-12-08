@@ -133,9 +133,11 @@ local function drop(store)
   store.stats.dropped = (store.stats.dropped or 0) + 1
 end
 
-function Recorder.playerPos()
-  local mapID
-  if ns.Compat and ns.Compat.bestMapForPlayer then
+-- The player's map and position in percent. With onMap, the position is
+-- read on that map instead of the best (smallest) one.
+function Recorder.playerPos(onMap)
+  local mapID = onMap
+  if not mapID and ns.Compat and ns.Compat.bestMapForPlayer then
     mapID = ns.Compat.bestMapForPlayer()
   end
   if not mapID then
@@ -247,6 +249,130 @@ local function objKey(questID, kind, entity, ui, x, y)
   return string.format("%d:%s:%d:%d:%.1f:%.1f", questID, kind or "?", entity or 0, ui or 0, x or 0, y or 0)
 end
 
+-- Learned spawn spots: an objective progress sample ("p") is where the
+-- player stood when a kill or loot counted, so near a mob that spawns
+-- there. Core/Areas.lua merges these into the step's spawn points at
+-- resolve. Samples are stored on the zone map (Planner.zoneMapID). Per
+-- quest, a new sample within SPOT_YARDS of a kept one on the same map is
+-- skipped, and each zone map keeps at most SPOT_CAP, the oldest sample
+-- (by time) evicted to make room, so one map never blocks another.
+Recorder.SPOT_YARDS = 25
+Recorder.SPOT_CAP = 8
+
+local function spotYards(ui, ax, ay, bx, by)
+  if ns.Compat and ns.Compat.worldDistance then
+    local d = ns.Compat.worldDistance(ui, ax, ay, ui, bx, by)
+    if d then
+      return d
+    end
+  end
+  -- No map size known: about 25 yd on a typical zone is half a percent.
+  local dx, dy = ax - bx, ay - by
+  return math.sqrt(dx * dx + dy * dy) * (Recorder.SPOT_YARDS / 0.5)
+end
+
+local function nearKept(kept, ui, x, y)
+  for i = 1, #kept do
+    local k = kept[i]
+    if k.mapID == ui and spotYards(ui, k.x, k.y, x, y) <= Recorder.SPOT_YARDS then
+      return true
+    end
+  end
+  return false
+end
+
+local function usableSpot(e)
+  return type(e) == "table" and e.k == "p" and (e.ui or 0) ~= 0 and e.x and e.y
+    and not (e.x == 0 and e.y == 0)
+end
+
+-- The zone map a sample is filed under (a city or subzone ID folds into
+-- its zone, the map the spawn DB uses).
+function Recorder.zoneOf(ui)
+  local P = ns.Planner
+  return P and P.zoneMapID and P.zoneMapID(ui) or ui
+end
+
+-- Newest first: sample time, then the write order, then the key.
+local function newerFirst(a, b)
+  if (a.t or 0) ~= (b.t or 0) then
+    return (a.t or 0) > (b.t or 0)
+  end
+  if (a.n or 0) ~= (b.n or 0) then
+    return (a.n or 0) > (b.n or 0)
+  end
+  return a.key < b.key
+end
+
+-- Per quest index of learned spots, built on first read and dropped by
+-- logObjective (or invalidateSpots), so a resolve never walks store.obj.
+-- Tied to the obj table it was built from.
+local spotCache = { obj = nil, byQuest = {} }
+
+function Recorder.invalidateSpots()
+  spotCache.obj, spotCache.byQuest = nil, {}
+end
+
+local function buildSpots(obj, questID)
+  local rows = {}
+  for key, e in pairs(obj) do
+    if usableSpot(e) and e.q == questID then
+      rows[#rows + 1] = { key = key, t = e.t, n = e.n, ui = e.ui, x = e.x, y = e.y }
+    end
+  end
+  table.sort(rows, newerFirst)
+  local kept, perMap = {}, {}
+  for i = 1, #rows do
+    local r = rows[i]
+    if (perMap[r.ui] or 0) < Recorder.SPOT_CAP and not nearKept(kept, r.ui, r.x, r.y) then
+      perMap[r.ui] = (perMap[r.ui] or 0) + 1
+      kept[#kept + 1] = { mapID = r.ui, x = r.x, y = r.y, t = r.t or 0, key = r.key, learned = true }
+    end
+  end
+  return kept
+end
+
+-- The quest's learned spots, deduped and capped per map, newest first
+-- (older saved data may hold near-duplicates):
+-- { { mapID =, x =, y =, t =, key =, learned = true }, ... }.
+-- Reads only; never creates the store. The list is cached: do not modify.
+function Recorder.learnedSpots(questID)
+  local db = ns.accountDB or TrueLevelAccountDB
+  local obj = questID and db and db.recorder and db.recorder.obj
+  if type(obj) ~= "table" then
+    return {}
+  end
+  if spotCache.obj ~= obj then
+    spotCache.obj, spotCache.byQuest = obj, {}
+  end
+  local list = spotCache.byQuest[questID]
+  if not list then
+    list = buildSpots(obj, questID)
+    spotCache.byQuest[questID] = list
+  end
+  return list
+end
+
+-- Room for one more spot of questID on map ui: when the map is full, the
+-- oldest kept sample there is deleted. False for a near-duplicate.
+local function makeRoom(store, questID, ui, x, y)
+  local spots = Recorder.learnedSpots(questID)
+  if nearKept(spots, ui, x, y) then
+    return false
+  end
+  local onMap, oldest = 0, nil
+  for i = 1, #spots do
+    if spots[i].mapID == ui then
+      onMap = onMap + 1
+      oldest = spots[i] -- newest first, so the last one on ui is the oldest
+    end
+  end
+  if onMap >= Recorder.SPOT_CAP and oldest then
+    store.obj[oldest.key] = nil
+  end
+  return true
+end
+
 function Recorder.logObjective(questID, kind, entity, ui, x, y)
   if not questID then
     return false
@@ -256,11 +382,23 @@ function Recorder.logObjective(questID, kind, entity, ui, x, y)
   if store.obj[key] then
     return false
   end
+  local spot = kind == "p" and ui and ui ~= 0 and x and y and true or false
+  if spot and not makeRoom(store, questID, ui, x, y) then
+    return false
+  end
+  Recorder.invalidateSpots()
   if count(store.obj) >= Recorder.CAPS.obj then
     drop(store)
     return false
   end
-  store.obj[key] = { q = questID, k = kind or "?", e = entity or 0, ui = ui or 0, x = x or 0, y = y or 0 }
+  local row = { q = questID, k = kind or "?", e = entity or 0, ui = ui or 0, x = x or 0, y = y or 0 }
+  if spot then
+    -- Sample time (wall clock) and a write counter for the eviction order.
+    store.spotSeq = (store.spotSeq or 0) + 1
+    row.t = ns.Compat and ns.Compat.epoch and ns.Compat.epoch() or 0
+    row.n = store.spotSeq
+  end
+  store.obj[key] = row
   return true
 end
 
@@ -404,11 +542,32 @@ function Recorder.onQuestTurnedIn(questID)
   Recorder.logTurnin(questID, npc, obj, ui, x, y)
 end
 
+-- True when questID has a kill or mob-loot objective: only those place
+-- the player near a spawn when progress counts. Bag items, mail, bank and
+-- flight progress are not spots.
+function Recorder.killLootQuest(questID)
+  local QD = ns.QuestDB
+  return QD and QD.isKillLootObjective and QD.isKillLootObjective(questID) and true or false
+end
+
 function Recorder.onObjective(questID)
   if not Recorder.enabled() or not questID then
     return
   end
-  local ui, x, y = Recorder.playerPos()
+  local C = ns.Compat
+  if C and ((C.isGhost and C.isGhost()) or (C.onTaxi and C.onTaxi())) then
+    return
+  end
+  if not Recorder.killLootQuest(questID) then
+    return
+  end
+  local ui = Recorder.playerPos()
+  if not ui then
+    return
+  end
+  -- File the sample on the zone map, with the position read on that map.
+  local x, y
+  ui, x, y = Recorder.playerPos(Recorder.zoneOf(ui))
   local npc = Recorder.unitNpcId("target")
   Recorder.logObjective(questID, "p", npc or 0, ui, x, y)
 end

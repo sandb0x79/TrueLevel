@@ -805,6 +805,32 @@ function Areas.allClustersForQuest(id, world)
   return clusters
 end
 
+-- 0.17.7: map IDs of learned spots compare as zones: a city or subzone
+-- ID is its zone (Planner.zoneMapID), the map the spawn DB uses.
+local function zoneOf(m)
+  local P = ns.Planner
+  return m and (P and P.zoneMapID and P.zoneMapID(m) or m)
+end
+
+-- 0.17.7: the first open objective's name from the quest log snapshot
+-- ("Tumbled Crystal" of "Tumbled Crystal: 3/8"), else "Objective".
+function Areas.openObjectiveName(questID, world)
+  local q = questID and world and type(world.onQuest) == "table" and world.onQuest[questID]
+  local objs = type(q) == "table" and q.objectives
+  if type(objs) == "table" then
+    for i = 1, #objs do
+      local o = objs[i]
+      if not o.finished and type(o.text) == "string" then
+        local name = ns.Display and ns.Display.stripObjectiveCount and ns.Display.stripObjectiveCount(o.text) or o.text
+        if name ~= "" then
+          return name
+        end
+      end
+    end
+  end
+  return "Objective"
+end
+
 -- 0.16.4: what the arrow points at while you stand in the objective area.
 -- Every known spawn of the step's still-open objectives on mapID, as
 -- { x =, y =, name =, npc = } map percents (npc is the creature id; objects
@@ -841,10 +867,25 @@ function Areas.inAreaPoints(step, world, mapID, px, py, cap)
   end
 
   local T = ns.Targeting
+  local fitted
   if T and T.candidatesForQuest and T.fitCandidates and QD.N then
     local fit = T.fitCandidates(T.candidatesForQuest(quest, world), Areas.levelCap(world))
+    fitted = fit
     for i = 1, #fit do
       addEntity(QD.N[fit[i].npc], fit[i].name, fit[i].npc)
+    end
+  end
+  -- 0.17.7: spots learned in game, named for the first open creature, else
+  -- for the first open objective (learned spots alone still give targets).
+  local spots = ns.Recorder and ns.Recorder.learnedSpots and ns.Recorder.learnedSpots(quest) or {}
+  if #spots > 0 then
+    local fit1 = fitted and fitted[1]
+    local name = fit1 and fit1.name or Areas.openObjectiveName(quest, world)
+    local zone = zoneOf(mapID)
+    for i = 1, #spots do
+      if zoneOf(spots[i].mapID) == zone then
+        out[#out + 1] = { x = spots[i].x, y = spots[i].y, name = name, npc = fit1 and fit1.npc or nil }
+      end
     end
   end
 
@@ -980,6 +1021,90 @@ end
 -- Hand-entered complete pins are replaced with cMaNGOS creature/object
 -- spawns when those exist. No-spawn completes are marked unverified so
 -- they cannot drive a precise 0-yd arrow.
+-- 0.17.7: the most any objective of questID needs (the "8" of 0/8), from
+-- the quest log snapshot. Nil when the quest is not in the log.
+function Areas.requiredCount(questID, world)
+  local q = questID and world and type(world.onQuest) == "table" and world.onQuest[questID]
+  local objs = type(q) == "table" and q.objectives
+  if type(objs) ~= "table" then
+    return nil
+  end
+  local most
+  for i = 1, #objs do
+    local n = tonumber(objs[i].numRequired)
+    if n and (not most or n > most) then
+      most = n
+    end
+  end
+  return most
+end
+
+-- 0.17.7: merge the quest's learned spots (Recorder.learnedSpots) into the
+-- DB spawn points. Spots on the player's map win: with any there, DB
+-- points on other maps drop out, as in spawnPointsForQuest. Learned points
+-- carry no level, so the level fit keeps them. Returns points, learned.
+function Areas.mergeLearned(pts, questID, world)
+  local spots = ns.Recorder and ns.Recorder.learnedSpots and ns.Recorder.learnedSpots(questID) or {}
+  if #spots == 0 then
+    return pts, false
+  end
+  local here = zoneOf(world and world.mapID)
+  local hereSpots = {}
+  for i = 1, #spots do
+    if here and zoneOf(spots[i].mapID) == here then
+      hereSpots[#hereSpots + 1] = spots[i]
+    end
+  end
+  local out = {}
+  for i = 1, #pts do
+    if #hereSpots == 0 or zoneOf(pts[i].mapID) == here then
+      out[#out + 1] = pts[i]
+    end
+  end
+  if #hereSpots > 0 then
+    spots = hereSpots
+  end
+  for i = 1, #spots do
+    out[#out + 1] = { mapID = spots[i].mapID, x = spots[i].x, y = spots[i].y, learned = true }
+  end
+  return out, true
+end
+
+-- Circles for a merged point list, by the rule allClustersForQuest uses
+-- for DB points, kept to the player's map when it has any.
+function Areas.clustersForPoints(pts, world)
+  local byMap = {}
+  for i = 1, #pts do
+    local ui = pts[i].mapID
+    if ui then
+      byMap[ui] = byMap[ui] or {}
+      byMap[ui][#byMap[ui] + 1] = pts[i]
+    end
+  end
+  local here = zoneOf(world and world.mapID)
+  if here and byMap[here] then
+    byMap = { [here] = byMap[here] }
+  end
+  local clusters = {}
+  for ui, list in pairs(byMap) do
+    local cs = mapClusters(list, ui) or Areas.clusterPoints(list, Areas.MAX_CLUSTERS, ui)
+    for i = 1, #cs do
+      clusters[#clusters + 1] = cs[i]
+    end
+  end
+  return clusters
+end
+
+-- Copies of the circles with the radius raised to at least MIN_AREA_R.
+function Areas.widen(clusters)
+  local out = {}
+  for i = 1, #clusters do
+    local c = clusters[i]
+    out[i] = Areas.packCluster(c.mapID, c.x, c.y, math.max(c.r or 0, Areas.MIN_AREA_R), c.minL, c.maxL)
+  end
+  return out
+end
+
 function Areas.applyToStep(step, world, headingWhere)
   if not step then
     return step
@@ -1021,8 +1146,21 @@ function Areas.applyToStep(step, world, headingWhere)
   local pts = Areas.spawnPointsForQuest(step.quest, world)
   local pointNote
   pts, pointNote = Areas.fitPoints(pts, world)
-  local allClusters = Areas.allClustersForQuest(step.quest, world)
-  local clusters, levelNote = Areas.clustersForQuest(step.quest, world)
+  -- 0.17.7: spots learned in game (Recorder.learnedSpots) join the DB
+  -- points; with any, the circles are built from the merged set.
+  local learned
+  pts, learned = Areas.mergeLearned(pts, step.quest, world)
+  local allClusters, clusters, levelNote
+  if learned then
+    allClusters = Areas.clustersForPoints(pts, world)
+    clusters, levelNote = Areas.fitClusters(allClusters, world, step.quest)
+  else
+    allClusters = Areas.allClustersForQuest(step.quest, world)
+    clusters, levelNote = Areas.clustersForQuest(step.quest, world)
+  end
+  -- A kill-8 objective is not a lone rare: one known point becomes an area
+  -- of MIN_AREA_R around it, and a tight learned set is widened to one.
+  local hunt = learned or (Areas.requiredCount(step.quest, world) or 0) > 1
 
   if #pts == 0 then
     local kill = step.kill
@@ -1048,7 +1186,12 @@ function Areas.applyToStep(step, world, headingWhere)
     return copy
   end
 
-  if #pts == 1 then
+  if #pts == 1 and hunt then
+    local p = pts[1]
+    local lv = pointLevel(p)
+    allClusters = { Areas.packCluster(p.mapID, p.x, p.y, Areas.MIN_AREA_R, lv, lv) }
+    clusters, levelNote = allClusters, pointNote
+  elseif #pts == 1 then
     local p = pts[1]
     if leakedMap(step, world, p.mapID) then
       return step
@@ -1072,7 +1215,9 @@ function Areas.applyToStep(step, world, headingWhere)
     return copy
   end
 
-  if not Areas.isSpread(allClusters) then
+  if learned and #pts > 1 and not Areas.isSpread(allClusters) then
+    clusters = Areas.widen(clusters)
+  elseif #pts > 1 and not Areas.isSpread(allClusters) then
     -- Tight multi-spawn: centroid of the spawn set, not the guide pin.
     local p = pts[1]
     local sx, sy, n = 0, 0, 0

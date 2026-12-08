@@ -187,6 +187,10 @@ H.describe("0.16.4 in-area arrow points at the nearest open spawn", function()
       })
       A:update(step, w)
       A:tick()
+      -- 0.17.7: with the log known the step starts quiet; the nudge aims.
+      H.eq(A.obj.text, "Hunting: Objective 1/5")
+      A.quietElapsed = A.quietElapsed + A.NUDGE_SECONDS
+      A:tick()
       H.eq(A.obj.text, "Bloodscalp Scavenger")
       -- Negative control: with the log unknown the Warrior at (40, 40) wins.
       A:update(step, world())

@@ -266,10 +266,10 @@ end
 -- marks the cached in-area spots near you checked, so the arrow moves on
 -- to the next camp (UI/Arrow.lua markProgress). This replaces the combat
 -- log, which this client blocks addons from (blocked-action popup).
-local function arrowProgress()
+local function arrowProgress(questID)
   local A = ns.Arrow
-  if A and A.inAreaList and A.markProgress then
-    A:markProgress()
+  if A and A.onProgress then
+    A:onProgress(questID)
   end
 end
 
@@ -363,7 +363,7 @@ handlers.QUEST_WATCH_UPDATE = function(questID)
     ns.Recorder.onObjective(questID)
   end
   Events.statsProgress(questID, true)
-  arrowProgress()
+  arrowProgress(questID)
   return questEvent("watch")()
 end
 handlers.QUEST_LOG_CRITERIA_UPDATE = function(questID)
@@ -371,7 +371,7 @@ handlers.QUEST_LOG_CRITERIA_UPDATE = function(questID)
     ns.Recorder.onObjective(questID)
   end
   Events.statsProgress(questID)
-  arrowProgress()
+  arrowProgress(questID)
   return questEvent("criteria")()
 end
 handlers.QUEST_COMPLETE = function()
