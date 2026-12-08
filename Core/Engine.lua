@@ -593,9 +593,22 @@ local resolveInner
 
 -- 0.16.2: every Util.memo table lives for exactly one resolve; the planner
 -- work itself is in resolveInner.
+--
+-- 0.16.7: inside the sliced re-plan (Core/Replan.lua) there is no pcall,
+-- because Lua 5.1 cannot yield across one. An error there kills the
+-- coroutine instead; the driver catches it and drops the coroutine's memo
+-- state, so the scope is closed either way.
+local function endScope(...)
+  ns.Util.endMemoScope()
+  return ...
+end
+
 function Engine.resolve(guide, world, progress)
   local U = ns.Util
   U.beginMemoScope()
+  if U.inSlice() then
+    return endScope(resolveInner(guide, world, progress))
+  end
   local res = { pcall(resolveInner, guide, world, progress) }
   U.endMemoScope()
   if not res[1] then
@@ -615,7 +628,9 @@ resolveInner = function(guide, world, progress)
   local current, nextStep, currentIndex
   local reasons = {}
   local totalCount, doneCount = 0, 0
+  local maybeYield = ns.Util.maybeYield
   for i = 1, #guide.steps do
+    maybeYield() -- 0.16.7 sliced re-plan safe point (plain loop)
     local step = guide.steps[i]
     local ok, why = Engine.stepSatisfied(step, world, progress, guide)
     reasons[i] = why

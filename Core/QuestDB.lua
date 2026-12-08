@@ -1620,21 +1620,26 @@ function QuestDB.candidates(world)
     end
   end
 
+  -- 0.16.7: maybeYield is a sliced re-plan safe point (plain loops only).
+  local maybeYield = ns.Util.maybeYield
   local zoneMap = playerZoneOf(world) or world.mapID
   local zone = QuestDB.zoneQuests(zoneMap)
   if zone then
     for i = 1, #zone do
+      maybeYield()
       consider(zone[i])
     end
   end
   local starters = QuestDB.questsStartingOn(zoneMap)
   if starters then
     for i = 1, #starters do
+      maybeYield()
       consider(starters[i])
     end
   end
   if world.onQuest then
     for id in pairs(world.onQuest) do
+      maybeYield(4) -- a log quest costs more (objectives, areas)
       consider(id)
     end
   end

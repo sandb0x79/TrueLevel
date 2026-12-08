@@ -1629,6 +1629,8 @@ local function clusterCandidates(list, world)
     return i
   end
   for i = 1, n do
+    -- 0.16.7 sliced re-plan safe point: each row is up to n distance checks.
+    ns.Util.maybeYield(ns.Util.YIELD_EVERY)
     local a = list[i].step
     if a.where and a.where.x then
       for j = i + 1, n do
@@ -2050,6 +2052,7 @@ function Planner.candidates(guide, world, progress, reasons)
     return list
   end
   for i = 1, #guide.steps do
+    ns.Util.maybeYield() -- 0.16.7 sliced re-plan safe point
     local step = guide.steps[i]
     local ok, why
     if reasons and reasons[i] then
@@ -2126,6 +2129,7 @@ function Planner.mergeDB(cands, world, guide, progress)
     local extra = ns.QuestDB.candidates(world)
     local index = 200000
     for i = 1, #extra do
+      ns.Util.maybeYield()
       local step = extra[i]
       if not hasQuestKind(cands, step.quest, step.kind) then
         -- Curated files keep control of maps they already cover. Fill from the
@@ -2197,6 +2201,7 @@ function Planner.mergeDB(cands, world, guide, progress)
   -- Complete-step arrows should point at the nearest objective spawn
   -- (or the nearest edge of a clustered area), not the quest-giver.
   for i = 1, #cands do
+    ns.Util.maybeYield(2)
     local st = cands[i].step
     if st.kind == "complete" and st.quest then
       if ns.Areas and ns.Areas.applyToStep then
@@ -2870,12 +2875,21 @@ function Planner.plan(guide, world, progress, reasons)
   progress = progress or ns.Progress.newEmpty()
   local cands = Planner.candidates(guide, world, progress, reasons)
   Planner.mergeDB(cands, world, guide, progress)
+  -- 0.16.7: a sliced re-plan safe point between phases (this function's
+  -- own body is plain Lua, never under a pcall or a comparator).
+  local function phase()
+    ns.Util.maybeYield(ns.Util.YIELD_EVERY)
+  end
+  phase()
   Planner.injectBuys(cands, world)
   Planner.injectVendorStops(cands, world)
+  phase()
   Planner.dropSkipped(cands, world, progress)
   Planner.dropOtherClass(cands, world)
+  phase()
   local hereZone = world and (Planner.zoneMapID(world.mapID) or world.mapID)
   local classOffers = Planner.joinClassOffers(Planner.classOffers(world, progress, cands, guide), cands, hereZone)
+  phase()
   local backbone = Planner.backbone(guide)
   if #backbone == 0 or (guide and guide.synthetic) then
     if ns.QuestDB and ns.QuestDB.ready() then
@@ -2883,11 +2897,14 @@ function Planner.plan(guide, world, progress, reasons)
     end
   end
   local byMap = groupByMap(cands)
+  phase()
   local focus, whyFocus = Planner.pickFocus(world, byMap, backbone)
+  phase()
   if focus and focus ~= hereZone and #classOffers > 0 then
     classOffers = Planner.joinClassOffers(classOffers, cands, focus, byMap)
   end
   local from = Planner.playerAnchor(world, focus)
+  phase()
 
   local ranked = {}
   if focus and byMap[focus] then
@@ -2896,12 +2913,18 @@ function Planner.plan(guide, world, progress, reasons)
     end
   end
   clusterCandidates(ranked, from)
+  phase()
   local hubBusy = Planner.hubHasWork(ranked, from)
+  phase()
   local legBusy = hubBusy or Planner.legHasWork(ranked, from)
+  phase()
   local headingWhere
   local partyCache = {}
   local function decorate(fromPos)
     for i = 1, #ranked do
+      -- 0.16.7 sliced re-plan safe point. A heavy body (score, holds,
+      -- leg checks), so the clock is read on every candidate.
+      ns.Util.maybeYield(ns.Util.YIELD_EVERY)
       local e = ranked[i]
       local live = Planner.matchesLiveNpc(e.step, world)
       local ctx = {
@@ -2932,6 +2955,7 @@ function Planner.plan(guide, world, progress, reasons)
     table.sort(ranked, Planner.compareRanked)
   end
   rankFrom(from)
+  phase()
 
   local function hasIdeal()
     for i = 1, #ranked do
@@ -3043,6 +3067,7 @@ function Planner.plan(guide, world, progress, reasons)
       end
     end
   end
+  phase()
 
   local function takeCurrent()
     local meta = firstUsable(true)
@@ -3072,6 +3097,7 @@ function Planner.plan(guide, world, progress, reasons)
       end
     end
   end
+  phase()
   -- A running escort outranks everything: the NPC walks off without you.
   local escort = Planner.escortStep(world, progress)
   if escort then
@@ -3079,6 +3105,7 @@ function Planner.plan(guide, world, progress, reasons)
     currentMeta = { step = escort, index = 0, escort = true }
     headingWhere = nil
   end
+  phase()
   -- 0.10.0 crowd check: names an alternate and, with auto-switch on,
   -- demotes the crowded step and re-picks. Runs on the player-ranked list.
   local crowd
@@ -3107,7 +3134,9 @@ function Planner.plan(guide, world, progress, reasons)
       crowd = ns.Crowd.activeNotice()
     end
   end
+  phase()
   local whyList = Planner.buildWhyList(ranked, from, Planner.WHY_LIMIT)
+  phase()
   local currentIndex = currentMeta and currentMeta.index or nil
   local whyPick = escort and "Escort in progress: stay with the NPC"
     or appendChain(describePick(current, currentMeta, ranked, from), current, from)
@@ -3119,6 +3148,7 @@ function Planner.plan(guide, world, progress, reasons)
       whyPick = skippedBit
     end
   end
+  phase()
   local heldBit = Planner.formatHeld(ranked, from)
   if heldBit ~= "" then
     if whyPick and whyPick ~= "" then
@@ -3127,6 +3157,7 @@ function Planner.plan(guide, world, progress, reasons)
       whyPick = heldBit
     end
   end
+  phase()
   if crowd and crowd.why then
     if whyPick and whyPick ~= "" then
       whyPick = whyPick .. "  ·  " .. crowd.why
@@ -3180,6 +3211,7 @@ function Planner.plan(guide, world, progress, reasons)
       end
     end
   end
+  phase()
 
   if not nextStep and focus then
     local hereIdx = Planner.backboneIndex(backbone, focus) or 0
@@ -3198,6 +3230,7 @@ function Planner.plan(guide, world, progress, reasons)
       end
     end
   end
+  phase()
 
   local pickups, away, seenAway = {}, {}, {}
   if focus and byMap[focus] then
@@ -3220,6 +3253,7 @@ function Planner.plan(guide, world, progress, reasons)
       return da < db
     end)
   end
+  phase()
 
   for i = 1, #cands do
     local step = cands[i].step
@@ -3233,6 +3267,7 @@ function Planner.plan(guide, world, progress, reasons)
       away[#away + 1] = step
     end
   end
+  phase()
   local focusIdx = Planner.backboneIndex(backbone, focus) or 0
   table.sort(away, function(a, b)
     local ia = Planner.backboneIndex(backbone, stepMap(a)) or 0
@@ -3261,6 +3296,7 @@ function Planner.plan(guide, world, progress, reasons)
       greyInLog[#greyInLog + 1] = step
     end
   end
+  phase()
 
   local later, seenLater = {}, {}
   for i = 1, #cands do
@@ -3277,6 +3313,7 @@ function Planner.plan(guide, world, progress, reasons)
       later[#later + 1] = copy
     end
   end
+  phase()
   table.sort(later, function(a, b)
     if (a.readyAt or 0) ~= (b.readyAt or 0) then
       return (a.readyAt or 0) < (b.readyAt or 0)
@@ -3291,6 +3328,7 @@ function Planner.plan(guide, world, progress, reasons)
       awayFit[#awayFit + 1] = away[i]
     end
   end
+  phase()
   away = awayFit
 
   if not current then

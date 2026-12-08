@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.16.6"
+ns.version = "0.16.7"
 ns.debug = false
 
 local function printMsg(msg)
@@ -74,7 +74,9 @@ end
 -- capture plus the previous snapshot's completed / onQuest tables. Only the
 -- very first capture of a session, with no previous snapshot, pays for a
 -- second full scan.
-function App:capture()
+-- 0.16.7: captureWorld does not publish ns.lastWorld, so a sliced re-plan
+-- (Core/Replan.lua) that is cancelled midway leaves no trace; capture does.
+function App:captureWorld()
   local lite
   if ns.lastWorld then
     lite = ns.Snapshot.captureIdentity()
@@ -84,12 +86,65 @@ function App:capture()
     lite = ns.Snapshot.capture(nil)
   end
   local guide = self:activeGuide(lite)
-  ns.lastWorld = ns.Snapshot.capture(guide)
-  return ns.lastWorld, guide
+  return ns.Snapshot.capture(guide), guide
 end
 
+function App:capture()
+  local world, guide = self:captureWorld()
+  ns.lastWorld = world
+  return world, guide
+end
+
+-- 0.16.7: a resolve has two halves. compute is the planning work (capture,
+-- Engine.resolve, the bracket hand-off) and publishes nothing; apply
+-- publishes the plan (save, targets, party, window, arrow, buttons,
+-- overlay) in one go. App:resolve runs both at once; App:requestResolve
+-- runs compute across frames and apply when it is done.
+function App:compute()
+  local world, guide = self:captureWorld()
+  if not guide then
+    return { world = world }
+  end
+  local progress = ns.Progress.forGuide(guide.id)
+  local result = ns.Engine.resolve(guide, world, progress)
+  local switched = false
+  if result.done and not ns.Progress.isGuideLocked() then
+    local nxt = ns.Registry.nextGuide(guide, world)
+    if nxt then
+      switched = true
+      guide = nxt
+      world = ns.Snapshot.capture(guide)
+      progress = ns.Progress.forGuide(guide.id)
+      result = ns.Engine.resolve(guide, world, progress)
+    end
+  end
+  return { guide = guide, world = world, progress = progress, result = result, switched = switched }
+end
+
+-- Synchronous: slash commands, skip, undo, /tl perf and anything that
+-- needs the result now. Cancels a sliced run in flight first.
 function App:resolve(reason)
-  local world, guide = self:capture()
+  if ns.Replan then
+    ns.Replan.cancel()
+  end
+  return self:apply(reason, self:compute())
+end
+
+-- 0.16.7: event paths re-plan through here, spread across frames
+-- (Core/Replan.lua). before, if given, runs at the start of the run.
+function App:requestResolve(reason, before)
+  if not ns.Replan then
+    if before then
+      before()
+    end
+    return self:resolve(reason)
+  end
+  ns.Replan.request(reason, before)
+end
+
+function App:apply(reason, plan)
+  local world, guide = plan.world, plan.guide
+  ns.lastWorld = world
   if not guide then
     if ns.UI then
       ns.UI:showEmpty("No guide loaded.")
@@ -105,20 +160,11 @@ function App:resolve(reason)
     end
     return nil
   end
-  local progress = ns.Progress.forGuide(guide.id)
-  local result = ns.Engine.resolve(guide, world, progress)
-  if result.done and not ns.Progress.isGuideLocked() then
-    local nxt = ns.Registry.nextGuide(guide, world)
-    if nxt then
-      ns.Progress.setGuideId(nxt.id, false)
-      guide = nxt
-      world = ns.Snapshot.capture(guide)
-      ns.lastWorld = world
-      progress = ns.Progress.forGuide(guide.id)
-      result = ns.Engine.resolve(guide, world, progress)
-      if reason == "slash" or reason == "manual" or reason == "login" then
-        ns.print("Bracket complete. Now: " .. guide.title)
-      end
+  local progress, result = plan.progress, plan.result
+  if plan.switched then
+    ns.Progress.setGuideId(guide.id, false)
+    if reason == "slash" or reason == "manual" or reason == "login" then
+      ns.print("Bracket complete. Now: " .. guide.title)
     end
   end
   -- 0.11.0: grey quests in the log are named once, never forced.

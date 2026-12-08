@@ -19,134 +19,11 @@ _G.TrueLevelRoot = root
 dofile(root .. "/tests/loader.lua")
 dofile(root .. "/tests/wow_api.lua")
 local ns = TrueLevel
-local Q = ns._QD.Q
 
 local runs = tonumber(arg and arg[1]) or 20
 
--- Quest log as measured live. true = objectives complete.
-local LOG = {
-  { 1203, false }, -- Jarl Needs a Blade (Dustwallow)
-  { 1177, false }, -- Hungry!
-  { 1204, false }, -- Mudrock Soup and Bugs
-  { 540, false }, -- Preserving Knowledge (Arathi)
-  { 1453, true }, -- Reclaimers' Business in Desolace
-  { 96782, false }, -- Covert Extraction (Alterac)
-  { 191, true }, -- Panther Mastery
-  { 575, true }, -- Supply and Demand
-  { 201, true }, -- Investigate the Camp
-  { 187, false }, -- Tiger Mastery
-  { 203, true }, -- The Second Rebellion
-  { 195, false }, -- Raptor Mastery
-  { 204, true }, -- Bad Medicine
-  { 189, false }, -- Bloodscalp Ears
-  { 605, false }, -- Singing Blue Shards
-}
-local LOG_SIZE = 39
-
-local function allianceOk(r)
-  local f = ns.QuestDB.factionOf(r[4])
-  return f == nil or f == "Alliance"
-end
-
--- Human rogue. Releases before 0.14.0 have no QuestDB.classRaceOk, so the
--- same masks are read directly (Human race bit 1, Rogue class bit 8).
-local function classRaceOk(id, r)
-  if ns.QuestDB.classRaceOk then
-    return ns.QuestDB.classRaceOk(id, { race = "Human", class = "ROGUE" })
-  end
-  local races, classes = tonumber(r[4]) or 0, tonumber(r[5]) or 0
-  return (races == 0 or races % 2 == 1) and (classes == 0 or math.floor(classes / 8) % 2 == 1)
-end
-
-local function sortedIds()
-  local ids = {}
-  for id in pairs(Q) do
-    ids[#ids + 1] = id
-  end
-  table.sort(ids)
-  return ids
-end
-
-local function buildWorld()
-  local onQuest, completed = {}, {}
-  for i = 1, #LOG do
-    onQuest[LOG[i][1]] = { complete = LOG[i][2] }
-  end
-  local ids = sortedIds()
-  -- Fill the log to 39: Alterac (1416), Arathi (1417), Badlands (1418) first,
-  -- then any level 30 to 38 Alliance quest, lowest id first (deterministic).
-  local function fill(mapFilter)
-    local count = 0
-    for _ in pairs(onQuest) do
-      count = count + 1
-    end
-    for i = 1, #ids do
-      if count >= LOG_SIZE then
-        return
-      end
-      local id, r = ids[i], Q[ids[i]]
-      local lvl = tonumber(r[2]) or 0
-      if not onQuest[id] and lvl >= 30 and lvl <= 38 and allianceOk(r) and mapFilter(r[6]) then
-        if classRaceOk(id, r) and not ns.QuestDB.isDungeon(id) then
-          onQuest[id] = { complete = false }
-          count = count + 1
-        end
-      end
-    end
-  end
-  fill(function(m)
-    return m == 1416 or m == 1417 or m == 1418
-  end)
-  fill(function()
-    return true
-  end)
-  -- Completed: transitive prerequisites of every log quest, plus the
-  -- Alliance quests up to level 25 a level 35 character has behind it.
-  local function markPrereqs(id, depth)
-    local r = Q[id]
-    if not r or depth > 20 then
-      return
-    end
-    for _, field in ipairs({ 14, 15 }) do
-      local pre = r[field]
-      if type(pre) == "table" then
-        for j = 1, #pre do
-          local p = math.abs(pre[j])
-          if not completed[p] then
-            completed[p] = true
-            markPrereqs(p, depth + 1)
-          end
-        end
-      end
-    end
-  end
-  for id in pairs(onQuest) do
-    markPrereqs(id, 0)
-  end
-  -- "sparse" keeps only the prerequisites (a worst case: every low quest
-  -- still looks open); the default also marks the low Alliance backlog done.
-  local upTo = (arg and arg[2] == "sparse") and 0 or 25
-  for i = 1, #ids do
-    local id, r = ids[i], Q[ids[i]]
-    if (tonumber(r[2]) or 99) <= upTo and allianceOk(r) and not onQuest[id] then
-      completed[id] = true
-    end
-  end
-  return ns.Snapshot.fromTest({
-    level = 35,
-    class = "ROGUE",
-    race = "Human",
-    faction = "Alliance",
-    zone = "Stranglethorn Vale",
-    mapID = 1434,
-    x = 47.5,
-    y = 9.0,
-    completed = completed,
-    onQuest = onQuest,
-    hearthReady = true,
-    bindZone = "Booty Bay",
-  })
-end
+-- The world itself lives in tools/bench_world.lua (shared with the tests).
+local buildWorld = dofile(root .. "/tools/bench_world.lua")
 
 -- Client-shaped C_Map. The test harness leaves C_Map nil, so every
 -- Compat map call short-circuits; the live client instead builds Vector2D
@@ -221,6 +98,21 @@ end
 local function now()
   return os.clock() * 1000
 end
+-- os.clock ticks in whole milliseconds on Windows, too coarse for 3 ms
+-- slices. LuaJIT's ffi reaches the performance counter there.
+do
+  local okFfi, ffi = pcall(require, "ffi")
+  if okFfi and ffi.os == "Windows" then
+    ffi.cdef("int QueryPerformanceCounter(int64_t *c); int QueryPerformanceFrequency(int64_t *f);")
+    local buf = ffi.new("int64_t[1]")
+    ffi.C.QueryPerformanceFrequency(buf)
+    local freq = tonumber(buf[0])
+    now = function()
+      ffi.C.QueryPerformanceCounter(buf)
+      return tonumber(buf[0]) * 1000 / freq
+    end
+  end
+end
 
 _G.TrueLevelAccountDB = _G.TrueLevelAccountDB or { settings = {} }
 ns.accountDB = _G.TrueLevelAccountDB
@@ -229,7 +121,7 @@ ns.accountDB.settings = ns.accountDB.settings or {}
 local mode = arg and arg[4] or "balanced"
 ns.accountDB.settings.efficiencyMode = mode
 
-local world = buildWorld()
+local world = buildWorld(arg and arg[2] == "sparse")
 -- Optional hooks for a driver script loaded with luajit -e: TL_BENCH_WORLD
 -- edits the world (other zones, levels), TL_BENCH_HOOK wraps functions
 -- after the warm-up, TL_BENCH_DONE receives the last result.
@@ -256,6 +148,44 @@ for _ = 1, runs do
 end
 local per = (now() - t0) / runs
 
+-- 0.16.7 sliced re-plan: the same resolve through Replan.runToEnd, as the
+-- event paths run it in game. With the 3 ms budget the longest slice is
+-- the budget plus the longest stretch between two clock reads; budget 0
+-- yields at every clock read, so its longest slice IS that stretch.
+-- A garbage-collector step lands inside whichever slice allocates when it
+-- is due, so each budget is measured with the collector on (as in game)
+-- and stopped (the planner's own granularity).
+local sliced = {}
+if ns.Replan and ns.Replan.runToEnd then
+  ns.Replan.clock = now
+  for _, pass in ipairs({ { ns.Replan.BUDGET_MS, "on" }, { 0, "on" }, { ns.Replan.BUDGET_MS, "off" }, { 0, "off" } }) do
+    local budget, gc = pass[1], pass[2]
+    collectgarbage("collect")
+    if gc == "off" then
+      collectgarbage("stop")
+    end
+    local worst = { slices = 0, maxSliceMs = 0 }
+    local same = true
+    for _ = 1, runs do
+      local ok, out, stats = ns.Replan.runToEnd(function()
+        return ns.Engine.resolve(guide, world, ns.Progress.newEmpty())
+      end, budget)
+      if not ok then
+        print("sliced run failed: " .. tostring(out))
+        break
+      end
+      local function id(x)
+        return x and x.id
+      end
+      same = same and id(out.current) == id(r.current) and id(out.next) == id(r.next)
+      worst.slices = math.max(worst.slices, stats.slices)
+      worst.maxSliceMs = math.max(worst.maxSliceMs, stats.maxSliceMs)
+    end
+    collectgarbage("restart")
+    sliced[#sliced + 1] = { budget = budget, gc = gc, slices = worst.slices, maxSliceMs = worst.maxSliceMs, same = same }
+  end
+end
+
 local function idOf(s)
   return s and tostring(s.id) or "nil"
 end
@@ -275,6 +205,11 @@ for i = 1, #names do
   print(string.format("api %s per resolve=%d", names[i], apiCalls[names[i]] / runs))
 end
 print(string.format("ms_per_resolve=%.2f", per))
+for i = 1, #sliced do
+  local sl = sliced[i]
+  print(string.format("sliced budget=%gms gc=%s slices=%d max_slice_ms=%.2f same_pick=%s",
+    sl.budget, sl.gc, sl.slices, sl.maxSliceMs, tostring(sl.same)))
+end
 
 -- Call counts of one resolve, wrapped exactly like /tl perf (a counter as
 -- the clock, so no timing noise). Printed after the timing so the wrappers

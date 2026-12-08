@@ -34,6 +34,62 @@ function Util.memo(name)
   return t
 end
 
+-- 0.16.7: the sliced re-plan (Core/Replan.lua) runs a resolve in a
+-- coroutine across several frames. Its memo scopes belong to that
+-- coroutine only: the driver swaps them in on each resume and out on each
+-- yield, so the arrow tick and every other caller between slices see no
+-- memo. A state is { scope = table or nil, stack = list }. Returns the
+-- state that was installed before.
+function Util.swapMemoState(state)
+  local old = { scope = memoScope, stack = memoStack }
+  memoScope = state and state.scope or nil
+  memoStack = state and state.stack or {}
+  return old
+end
+
+-- The slice in progress, set by the driver only while it resumes the
+-- coroutine: { co = thread, clock = fn (ms), deadline = ms, count = n,
+-- yields = n }. nil means "not sliced": maybeYield does nothing.
+local slice = nil
+
+-- Weighted calls between two clock reads. A loop with a heavy body passes
+-- a larger weight so the clock is read more often.
+Util.YIELD_EVERY = 8
+
+function Util.setSlice(s)
+  slice = s
+end
+
+-- True only inside the sliced coroutine while the driver is resuming it.
+function Util.inSlice()
+  return slice ~= nil and coroutine.running() == slice.co
+end
+
+-- A safe point for the sliced re-plan. Call it only from plain Lua loops:
+-- Lua 5.1 cannot yield across pcall, a table.sort comparator, a gsub
+-- callback or a metamethod, so never from code those can reach. Outside
+-- the sliced coroutine (slash commands, /tl perf, tests) it returns at once.
+-- coroutine.yield is looked up on each call (not cached in a local) so a
+-- test can stand in for it.
+function Util.maybeYield(weight)
+  local s = slice
+  if not s then
+    return
+  end
+  s.count = s.count + (weight or 1)
+  if s.count < Util.YIELD_EVERY then
+    return
+  end
+  s.count = 0
+  if coroutine.running() ~= s.co then
+    return
+  end
+  if s.clock() >= s.deadline then
+    s.yields = s.yields + 1
+    coroutine.yield()
+  end
+end
+
 function Util.copy(src)
   local dst = {}
   if not src then

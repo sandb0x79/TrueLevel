@@ -86,6 +86,9 @@ H.describe("0.11.0 B skip acts on the step the window shows", function()
       ns.App.capture = function()
         return w, g
       end
+      -- 0.16.7: App:resolve captures through captureWorld (no publish).
+      local capW = ns.App.captureWorld
+      ns.App.captureWorld = ns.App.capture
       ns.Progress.setGuideId(g.id, true)
       local r = ns.App:resolve("test")
       H.eq(r.current and r.current.id, "db-565-b")
@@ -101,6 +104,7 @@ H.describe("0.11.0 B skip acts on the step the window shows", function()
       r = ns.App:resolve("test")
       H.eq(r.current and r.current.id, "db-565-b", "undo restored it")
       ns.App.capture = cap
+      ns.App.captureWorld = capW
     end)
   end)
 
@@ -111,6 +115,8 @@ H.describe("0.11.0 B skip acts on the step the window shows", function()
       local w = bartoloWorld()
       local cap = ns.App.capture
       ns.App.capture = function() return w, g end
+      local capW = ns.App.captureWorld
+      ns.App.captureWorld = ns.App.capture
       ns.Progress.setGuideId(g.id, true)
       ns.App:resolve("test")
       local function p() return ns.Progress.forGuide(g.id) end
@@ -139,6 +145,7 @@ H.describe("0.11.0 B skip acts on the step the window shows", function()
       H.isNil(p().skipped["tl-zone-done-1445"])
       H.eq(p().skipOrder[#p().skipOrder].quest, 565, "undo record is for the quest")
       ns.App.capture = cap
+      ns.App.captureWorld = capW
     end)
   end)
 

@@ -260,7 +260,7 @@ H.describe("0.7.9 events: registration, churn, one capture per resolve", functio
   CreateFrame = savedCreate
 
   local resolves = 0
-  local savedResolve = ns.App.resolve
+  local savedResolve = ns.App.requestResolve
   local function fire(ev, ...)
     script(nil, ev, ...)
   end
@@ -274,7 +274,7 @@ H.describe("0.7.9 events: registration, churn, one capture per resolve", functio
   end)
 
   H.it("mouseover and target resolve only when the NPC changes", function()
-    ns.App.resolve = function()
+    ns.App.requestResolve = function()
       resolves = resolves + 1
     end
     local savedOnUnit, savedNpc, savedProx = ns.Recorder.onUnit, ns.Compat.unitNpcId, ns.Availability.proximityMiss
@@ -298,11 +298,11 @@ H.describe("0.7.9 events: registration, churn, one capture per resolve", functio
     fire("PLAYER_TARGET_CHANGED")
     H.eq(resolves, 3)
     ns.Recorder.onUnit, ns.Compat.unitNpcId, ns.Availability.proximityMiss = savedOnUnit, savedNpc, savedProx
-    ns.App.resolve = savedResolve
+    ns.App.requestResolve = savedResolve
   end)
 
   H.it("BAG_UPDATE_DELAYED resolves only when a tracked item count moved", function()
-    ns.App.resolve = function()
+    ns.App.requestResolve = function()
       resolves = resolves + 1
     end
     local savedWorld = ns.lastWorld
@@ -315,11 +315,11 @@ H.describe("0.7.9 events: registration, churn, one capture per resolve", functio
     fire("BAG_UPDATE_DELAYED")
     H.eq(resolves, 1)
     ns.lastWorld = savedWorld
-    ns.App.resolve = savedResolve
+    ns.App.requestResolve = savedResolve
   end)
 
   H.it("players and other non-NPC units read as no change", function()
-    ns.App.resolve = function()
+    ns.App.requestResolve = function()
       resolves = resolves + 1
     end
     local savedOnUnit, savedNpc, savedName = ns.Recorder.onUnit, ns.Compat.unitNpcId, ns.Compat.unitName
@@ -361,7 +361,7 @@ H.describe("0.7.9 events: registration, churn, one capture per resolve", functio
     H.eq(resolves, 2, "players read as no NPC without UnitGUID too")
     _G.UnitGUID, _G.UnitIsPlayer = savedGUID, savedIsPlayer
     ns.Recorder.onUnit, ns.Compat.unitNpcId, ns.Compat.unitName = savedOnUnit, savedNpc, savedName
-    ns.App.resolve = savedResolve
+    ns.App.requestResolve = savedResolve
   end)
 
   H.it("BAG_UPDATE_DELAYED failing to register falls back to a gated BAG_UPDATE", function()
@@ -383,7 +383,7 @@ H.describe("0.7.9 events: registration, churn, one capture per resolve", functio
     H.isTrue(got.BAG_UPDATE, "BAG_UPDATE should be registered as the fallback")
     H.notNil(handlers.BAG_UPDATE)
     H.eq(failed[1], "BAG_UPDATE_DELAYED")
-    ns.App.resolve = function()
+    ns.App.requestResolve = function()
       resolves = resolves + 1
     end
     local savedWorld = ns.lastWorld
@@ -398,7 +398,7 @@ H.describe("0.7.9 events: registration, churn, one capture per resolve", functio
     H.eq(resolves, 1)
     handlers.BAG_UPDATE = nil
     ns.lastWorld = savedWorld
-    ns.App.resolve = savedResolve
+    ns.App.requestResolve = savedResolve
   end)
 
   H.it("App:capture does one full snapshot once a previous world exists", function()

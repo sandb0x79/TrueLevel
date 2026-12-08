@@ -443,8 +443,9 @@ function Crowd.tick()
     lastVerdict = verdict
     replan = true
   end
-  if replan and ns.App and ns.App.resolve then
-    ns.App:resolve("crowd")
+  -- 0.16.7: a ticker, so the re-plan is sliced across frames.
+  if replan and ns.App and ns.App.requestResolve then
+    ns.App:requestResolve("crowd")
   end
 end
 

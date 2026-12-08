@@ -398,14 +398,14 @@ H.describe("0.10.0 crowd review: hub-only alternate does not demote", function()
 end)
 
 local function tickSetup(r, w, fn)
-  local saved = { ns.lastResult, ns.lastWorld, ns.App and ns.App.resolve, ns.Events.liveWorld }
+  local saved = { ns.lastResult, ns.lastWorld, ns.App and ns.App.requestResolve, ns.Events.liveWorld }
   local counts = { resolves = 0, live = 0 }
   ns.lastResult, ns.lastWorld = r, w
   ns.App = ns.App or {}
-  ns.App.resolve = function() counts.resolves = counts.resolves + 1 end
+  ns.App.requestResolve = function() counts.resolves = counts.resolves + 1 end
   ns.Events.liveWorld = function() counts.live = counts.live + 1 return w end
   local ok, err = pcall(fn, counts)
-  ns.lastResult, ns.lastWorld, ns.App.resolve, ns.Events.liveWorld = saved[1], saved[2], saved[3], saved[4]
+  ns.lastResult, ns.lastWorld, ns.App.requestResolve, ns.Events.liveWorld = saved[1], saved[2], saved[3], saved[4]
   if not ok then error(err, 0) end
 end
 

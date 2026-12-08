@@ -7,7 +7,9 @@ local Events = {}
 ns.Events = Events
 
 local queued = false
-local function doResolve(reason)
+
+-- Runs at the start of each sliced re-plan an event asked for.
+local function autoResync()
   if ns.Settings.get("autoResync") then
     local guide = ns.App:activeGuide()
     local world = ns.lastWorld
@@ -19,7 +21,12 @@ local function doResolve(reason)
       end
     end
   end
-  ns.App:resolve(reason)
+end
+
+-- 0.16.7: every event re-plans through App:requestResolve, which spreads
+-- the work across frames (Core/Replan.lua) so a re-plan never hitches.
+local function doResolve(reason)
+  ns.App:requestResolve(reason, autoResync)
 end
 
 local function queueResolve(reason)
@@ -27,7 +34,8 @@ local function queueResolve(reason)
     return
   end
   queued = true
-  -- Coalesce quest-log / zone / level bursts. Planner is not OnUpdate.
+  -- Coalesce quest-log / zone / level bursts. The re-plan itself is then
+  -- sliced across frames by Core/Replan.lua.
   ns.Compat.after(0.15, function()
     queued = false
     doResolve(reason)
@@ -219,7 +227,7 @@ handlers.PLAYER_ENTERING_WORLD = function()
         ns.Engine.resync(ns.Progress.forGuide(guide.id))
       end
     end
-    ns.App:resolve("login")
+    ns.App:requestResolve("login")
   end)
 end
 
