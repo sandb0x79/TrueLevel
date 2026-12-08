@@ -208,8 +208,8 @@ end
 -- Value: GetTime() when the cooldown ends. No SavedVariables.
 Arrow.VISIT_YARDS = 25
 Arrow.RESPAWN_SECONDS = 300
--- A kill marks spots of the dead mob's npc id a little wider than a walk-by:
--- a pulled or ranged mob died some yards from where it stood.
+-- Quest progress marks spots a little wider than a walk-by: a pulled or
+-- ranged mob died some yards from where it stood.
 Arrow.KILL_YARDS = 40
 -- Every spot checked: the arrow points at the one whose cooldown ends
 -- soonest, at this alpha, so there is still a direction.
@@ -316,14 +316,15 @@ function Arrow:nearestInArea(step, usedMap, x, y)
   return soonest, math.sqrt(soonestD2), pwx, pwy, true
 end
 
--- The creature npcId died (Core/Events.lua, combat log, PARTY_KILL). Marks
--- cached spots of that npc id within KILL_YARDS of the player checked. This also runs
+-- Quest objective progress arrived (Core/Events.lua, 0.17.2; the combat log is
+-- blocked for addons). Marks every cached spot within KILL_YARDS of the
+-- player checked, whatever the mob. This also runs
 -- while the arrow is hidden in combat, when no tick marks walk-bys. It
 -- uses the session map frame, so once cached it makes no client map
 -- conversion. Returns how many spots it marked.
-function Arrow:markKilled(npcId)
+function Arrow:markProgress()
   local list = self.inAreaList
-  if not list or #list.points == 0 or type(npcId) ~= "number" then
+  if not list or #list.points == 0 then
     return 0
   end
   local usedMap, x, y = ns.Compat.playerXYForStep(list.mapID)
@@ -341,12 +342,10 @@ function Arrow:markKilled(npcId)
   local n = 0
   for i = 1, #list.points do
     local p = list.points[i]
-    if p.npc == npcId then
-      local dx, dy = p.wx - pwx, p.wy - pwy
-      if dx * dx + dy * dy <= kill2 then
-        markChecked(p.key, t)
-        n = n + 1
-      end
+    local dx, dy = p.wx - pwx, p.wy - pwy
+    if dx * dx + dy * dy <= kill2 then
+      markChecked(p.key, t)
+      n = n + 1
     end
   end
   return n

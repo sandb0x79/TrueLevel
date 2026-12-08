@@ -240,6 +240,17 @@ handlers.PLAYER_ENTERING_WORLD = function()
   end)
 end
 
+-- 0.17.2: quest objective progress (a kill counts, an item looted counts)
+-- marks the cached in-area spots near you checked, so the arrow moves on
+-- to the next camp (UI/Arrow.lua markProgress). This replaces the combat
+-- log, which this client blocks addons from (blocked-action popup).
+local function arrowProgress()
+  local A = ns.Arrow
+  if A and A.inAreaList and A.markProgress then
+    A:markProgress()
+  end
+end
+
 -- 0.17.0 suggestion log: a quest progress signal (accept, turn-in,
 -- objective update) marks the open record. Called before the re-plan
 -- the same event triggers, so the record closes with it counted.
@@ -330,6 +341,7 @@ handlers.QUEST_WATCH_UPDATE = function(questID)
     ns.Recorder.onObjective(questID)
   end
   Events.statsProgress(questID, true)
+  arrowProgress()
   return questEvent("watch")()
 end
 handlers.QUEST_LOG_CRITERIA_UPDATE = function(questID)
@@ -337,6 +349,7 @@ handlers.QUEST_LOG_CRITERIA_UPDATE = function(questID)
     ns.Recorder.onObjective(questID)
   end
   Events.statsProgress(questID)
+  arrowProgress()
   return questEvent("criteria")()
 end
 handlers.QUEST_COMPLETE = function()
@@ -548,20 +561,6 @@ handlers.PLAYER_REGEN_ENABLED = function()
   queueResolve("regen")
 end
 
--- 0.16.8: a kill marks that mob's nearby in-area spots checked, so the
--- arrow moves on to the next camp (UI/Arrow.lua markKilled). The combat
--- log fires constantly; with no in-area list built nothing is read.
-handlers.COMBAT_LOG_EVENT_UNFILTERED = function()
-  local A = ns.Arrow
-  if not A or not A.inAreaList then
-    return
-  end
-  local npc = ns.Compat.combatLogKill()
-  if npc then
-    A:markKilled(npc)
-  end
-end
-
 -- 0.16.9: a new death, a release or a resurrection drops the cached corpse
 -- point. While UnitIsGhost is true the arrow points at the corpse
 -- (UI/Arrow.lua showCorpse); otherwise it shows the step again.
@@ -589,6 +588,15 @@ end)
 -- same handler. BAG_UPDATE fires per bag slot, but the handler is gated by
 -- bagsChanged and queueResolve coalesces the burst, so vendor and crafted
 -- item counts still update on a client without BAG_UPDATE_DELAYED.
+-- 0.17.2: events a handler must never be registered for. The combat log is
+-- restricted for addons on this client: even a pcall-guarded RegisterEvent
+-- raises the "blocked from an action only available to the Blizzard UI"
+-- popup at load. tests/restricted_events_spec.lua fails if one is added.
+Events.RESTRICTED = {
+  COMBAT_LOG_EVENT_UNFILTERED = true,
+  COMBAT_LOG_EVENT = true,
+}
+
 Events.fallbacks = {
   BAG_UPDATE_DELAYED = "BAG_UPDATE",
 }
@@ -599,7 +607,9 @@ function Events.registerAll(target)
   local failed = {}
   local events = {}
   for event in pairs(handlers) do
-    events[#events + 1] = event
+    if not Events.RESTRICTED[event] then
+      events[#events + 1] = event
+    end
   end
   table.sort(events)
   for _, event in ipairs(events) do

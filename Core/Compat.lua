@@ -1079,38 +1079,6 @@ function Compat.mapName(mapID)
   return nil
 end
 
--- 0.16.10: the npc id from a Creature GUID, or nil. A GUID reads
--- Creature-0-<server>-<instance>-<zone>-<npcId>-<spawnUid>; npcId is the
--- sixth dash field. Players, pets, vehicles and objects read as nil.
-function Compat.npcIdFromGuid(guid)
-  if type(guid) ~= "string" then
-    return nil
-  end
-  local id = guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
-  return id and tonumber(id) or nil
-end
-
--- 0.16.8: the npc id of the creature the current combat log event killed,
--- or nil (0.16.10: id not name, so a localized client matches the English
--- database). Only PARTY_KILL (a kill by you or your party) on a Creature
--- GUID counts; every other sub-event returns after reading just the
--- sub-event, since the combat log fires constantly. pcall-guarded, listed
--- in /tl apicheck.
-function Compat.combatLogKill()
-  if not CombatLogGetCurrentEventInfo then
-    return nil
-  end
-  local ok, _, sub = pcall(CombatLogGetCurrentEventInfo)
-  if not ok or sub ~= "PARTY_KILL" then
-    return nil
-  end
-  local ok2, _, _, _, _, _, _, _, destGUID = pcall(CombatLogGetCurrentEventInfo)
-  if not ok2 then
-    return nil
-  end
-  return Compat.npcIdFromGuid(Compat.safeString(destGUID))
-end
-
 -- 0.16.9: true while the player is a released ghost. A corpse that has
 -- not released yet reads false. pcall-guarded, listed in /tl apicheck.
 function Compat.isGhost()
@@ -1661,8 +1629,6 @@ Compat.API_CHECK = {
   { "UnitName", function() return UnitName end },
   { "UnitOnTaxi", function() return UnitOnTaxi end },
   { "UnitGUID", function() return UnitGUID end },
-  -- 0.16.8 in-area arrow: a kill marks that mob's spots checked
-  { "CombatLogGetCurrentEventInfo", function() return CombatLogGetCurrentEventInfo end },
   -- 0.16.9 corpse arrow while you are a ghost
   { "UnitIsGhost", function() return UnitIsGhost end },
   { "C_DeathInfo.GetCorpseMapPosition", function() return C_DeathInfo and C_DeathInfo.GetCorpseMapPosition end },

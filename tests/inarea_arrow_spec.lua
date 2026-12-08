@@ -63,7 +63,6 @@ local function with(db, fn, settings)
     wpm = ns.Compat.worldPosFromMap,
     accountDB = ns.accountDB,
     now = _G.MockNow,
-    cleu = _G.CombatLogGetCurrentEventInfo,
   }
   ns._QD = db
   ns.accountDB = { settings = settings or {} }
@@ -92,7 +91,6 @@ local function with(db, fn, settings)
   ns.Compat.worldPosFromMap = saved.wpm
   ns.accountDB = saved.accountDB
   _G.MockNow = saved.now
-  _G.CombatLogGetCurrentEventInfo = saved.cleu
   if not ok then
     error(err, 0)
   end
@@ -399,7 +397,7 @@ H.describe("0.16.8 in-area arrow skips spots you already checked", function()
     end)
   end)
 
-  H.it("a kill marks spots of that name near you checked", function()
+  H.it("quest progress marks every spot within KILL_YARDS of you checked", function()
     with(fakeDB(), function(A, calls)
       _G.MockNow = 0
       H.eq(A.KILL_YARDS, 40)
@@ -408,65 +406,23 @@ H.describe("0.16.8 in-area arrow skips spots you already checked", function()
       A:update(step, world())
       A:tick()
       H.eq(A.obj.text, "Bloodscalp Warrior")
-      local event = {}
-      _G.CombatLogGetCurrentEventInfo = function()
-        return 0, event.sub, false, "Player-1", "Me", 0, 0, event.guid, event.name
-      end
-      -- The real handler from Core/Events.lua, loaded fresh; ns.Events and
-      -- the event frame are put back so later specs see what they expect.
-      local savedEvents, savedFrame, savedCreate = ns.Events, ns.eventFrame, CreateFrame
-      CreateFrame = function()
-        return { RegisterEvent = function() end, SetScript = function() end }
-      end
-      local okLoad, loadErr = pcall(function()
-        assert(loadfile(root .. "/Core/Events.lua"))()
-      end)
-      local fire = ns.Events and ns.Events.handlers.COMBAT_LOG_EVENT_UNFILTERED
-      ns.Events, ns.eventFrame, CreateFrame = savedEvents, savedFrame, savedCreate
-      assert(okLoad, loadErr)
-      H.isTrue(type(fire) == "function", "Events.lua has a COMBAT_LOG_EVENT_UNFILTERED handler")
-      -- Negative controls: none of these mark anything.
-      event.sub, event.guid, event.name = "PARTY_KILL", "Creature-0-1-2-3-101-0", "Bloodscalp Warrior"
-      fire() -- 57 yd: outside KILL_YARDS
-      event.sub, event.guid, event.name = "PARTY_KILL", "Creature-0-1-2-3-102-0", "Bloodscalp Mystic"
+      -- Far away (57 yd from the nearest spot): nothing marked.
+      H.eq(A:markProgress(), 0)
+      H.isNil(next(A.visited), "progress far from every spot marks nothing")
       standAt(40.6, 40.6) -- 34 yd from (40, 40): inside KILL_YARDS, outside VISIT_YARDS
-      fire() -- another npc id
-      event.sub, event.guid, event.name = "SPELL_DAMAGE", "Creature-0-1-2-3-101-0", "Bloodscalp Warrior"
-      fire() -- not a death
-      event.sub, event.guid, event.name = "UNIT_DIED", "Creature-0-1-2-3-101-0", "Bloodscalp Warrior"
-      fire() -- a stranger's kill: UNIT_DIED marks nothing
-      event.sub, event.guid, event.name = "PARTY_KILL", "Player-1-2", "Bloodscalp Warrior"
-      fire() -- a player
-      H.isNil(next(A.visited), "nothing marked by the negative controls")
-      A:tick()
-      H.eq(A.obj.text, "Bloodscalp Warrior")
-      -- The real kill: the Warrior spot at 34 yd is checked.
-      -- The localized destName is ignored: the npc id from the GUID matches.
-      event.sub, event.guid, event.name = "PARTY_KILL", "Creature-0-1-2-3-101-0", "Guerrier Cranesang"
       calls.n = 0
-      fire()
-      H.eq(calls.n, 0, "the kill uses the session map frame")
-      H.isTrue(next(A.visited) ~= nil, "the kill marked a spot")
+      H.isTrue(A:markProgress() >= 1, "progress near a spot marks it")
+      H.eq(calls.n, 0, "progress uses the session map frame")
       A:tick()
-      H.eq(A.obj.text, "Troll Idol", "the killed mob's spot is skipped")
+      H.eq(A.obj.text, "Troll Idol", "the marked spot is skipped")
     end)
   end)
 
-  H.it("a non-kill sub-event returns before the full combat log read", function()
+  H.it("quest progress with no in-area list built is a no-op", function()
     with(fakeDB(), function(A)
-      local reads = 0
-      local sub = "SPELL_DAMAGE"
-      _G.CombatLogGetCurrentEventInfo = function()
-        reads = reads + 1
-        return 0, sub, false, "Player-1", "Me", 0, 0, "Creature-0-1-2-3-101-0", "x"
-      end
-      H.isNil(ns.Compat.combatLogKill())
-      H.eq(reads, 1, "one read for a non-kill sub-event")
-      sub, reads = "PARTY_KILL", 0
-      H.eq(ns.Compat.combatLogKill(), 101)
-      H.eq(reads, 2, "the kill reads the GUID too")
-      H.isNil(ns.Compat.npcIdFromGuid("Pet-0-1-2-3-101-0"))
-      H.isNil(ns.Compat.npcIdFromGuid("Player-1-2"))
+      H.isNil(A.inAreaList)
+      H.eq(A:markProgress(), 0)
+      H.isNil(next(A.visited))
     end)
   end)
 
