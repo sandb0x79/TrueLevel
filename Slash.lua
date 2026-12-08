@@ -29,6 +29,7 @@ local function printHelp()
   ns.print("  /tl arrowdebug   print arrow facing/bearing/world positions")
   ns.print("  /tl timer        time per level and session XP/h (reset clears the session)")
   ns.print("  /tl stats        suggestion log: follow rate, minutes per step, skip rate, XP/h (reset clears)")
+  ns.print("  /tl blocked      blocked-call log (clear empties it)")
   ns.print("  /tl apicheck     which Mainline and classic APIs exist on this client")
   ns.print("  /tl vendor       junk value in bags, durability, ammo, food and water")
   ns.print("  /tl addons       other loaded addons that overlap TrueLevel (off <feature>, on <feature>, mute)")
@@ -271,6 +272,22 @@ SlashCmdList["TRUELEVEL"] = function(msg)
       return
     end
     local lines = ns.Stats.lines(db)
+    for i = 1, #lines do
+      ns.print(lines[i])
+    end
+  elseif cmd == "blocked" then
+    -- 0.17.1 blocked-action log (Core/Blocked.lua).
+    local db = ns.accountDB or TrueLevelAccountDB
+    local verb = string.lower(ns.Util.trim(rest or ""))
+    if verb == "clear" then
+      ns.Blocked.clear(db)
+      ns.print("Blocked-call log cleared.")
+      return
+    elseif verb ~= "" then
+      ns.print("Usage: /tl blocked [clear]")
+      return
+    end
+    local lines = ns.Blocked.lines(db)
     for i = 1, #lines do
       ns.print(lines[i])
     end

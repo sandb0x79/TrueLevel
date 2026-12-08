@@ -575,6 +575,10 @@ handlers.PLAYER_ALIVE = corpseChanged
 handlers.PLAYER_UNGHOST = corpseChanged
 
 frame:SetScript("OnEvent", function(_, event, ...)
+  -- 0.17.1: names only, for /tl blocked (Core/Blocked.lua).
+  if ns.Blocked then
+    ns.Blocked.crumb(event)
+  end
   local fn = handlers[event]
   if fn then
     fn(...)

@@ -14,12 +14,13 @@ end
 
 TrueLevel = {
   addonName = "TrueLevel",
-  version = "0.17.0",
+  version = "0.17.1",
   debug = false,
   L = {},
 }
 
 local files = {
+  "Core/Blocked.lua",
   "Locales/enUS.lua",
   "DB/Meta.lua",
   "DB/MapBounds.lua",
