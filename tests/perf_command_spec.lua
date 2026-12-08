@@ -154,6 +154,70 @@ H.describe("0.16.3 /tl perf restores what it wraps", function()
   end)
 end)
 
+H.describe("0.16.3 /tl perf survives a failing setfenv and leaves closures untouched", function()
+  H.it("a setfenv failure on one function skips it, restores the rest, and does not raise", function()
+    withProbe(function()
+      local before = snapshot()
+      local target = ns.Compat.inCombatLockdown
+      local other = ns.Compat.inCombat
+      local realSetfenv = _G.setfenv
+      local function run1(failOn)
+        _G.setfenv = function(fn, env)
+          if fn == failOn then
+            error("stubbed setfenv failure")
+          end
+          return realSetfenv(fn, env)
+        end
+        local targetEnv, otherEnv
+        local ok, run = pcall(ns.Perf.run, function()
+          targetEnv, otherEnv = getfenv(target), getfenv(other)
+        end, tickClock())
+        _G.setfenv = realSetfenv
+        return ok, run, targetEnv, otherEnv
+      end
+      local ok, run, targetEnv, otherEnv = run1(target)
+      H.isTrue(ok, "the run must not raise: " .. tostring(run))
+      H.isTrue(run.ok, tostring(run.err))
+      H.isTrue(targetEnv == _G, "the failing function should keep its environment")
+      H.isTrue(otherEnv ~= _G, "the other function should still get the proxy environment")
+      H.eq(changed(before, snapshot()), 0, "functions or environments left changed")
+      -- Negative control: without the failure the same function does get swapped.
+      ok, run, targetEnv = run1(nil)
+      H.isTrue(ok and run.ok)
+      H.isTrue(targetEnv ~= _G, "control: the target should be swapped when setfenv works")
+      H.eq(changed(before, snapshot()), 0)
+    end)
+  end)
+
+  H.it("a closure created during the run sees the real globals after the run ends", function()
+    withProbe(function()
+      local real = { Triple = function() return 1 end, Other = function() return 2 end }
+      _G.C_PerfProbe = real
+      ns.PerfProbe.make = function()
+        return function()
+          return C_PerfProbe
+        end
+      end
+      local closure, during
+      local run = ns.Perf.run(function()
+        closure = ns.PerfProbe.make()
+        during = closure()
+      end, tickClock())
+      H.isTrue(run.ok, tostring(run.err))
+      -- Negative control: during the run the closure sees a proxy, not the real table.
+      H.isFalse(rawequal(during, real), "control: the closure should see a proxy during the run")
+      local after = closure()
+      H.isTrue(rawequal(after, real), "after the run the closure must see the real table")
+      local n = 0
+      for _ in pairs(after) do
+        n = n + 1
+      end
+      H.eq(n, 2, "pairs over the real namespace must work")
+      H.isTrue(rawequal(after.Triple, real.Triple), "functions must be the real ones, not wrappers")
+    end)
+  end)
+end)
+
 H.describe("0.16.3 /tl perf times client APIs without writing to them", function()
   H.it("counts C_ and global calls, keeps every return value, never writes the namespace", function()
     withProbe(function(writes)

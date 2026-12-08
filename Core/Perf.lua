@@ -21,8 +21,14 @@
       libraries are never given a proxy environment: they are not ours.
     - Restore runs whether the resolve errors or not (pcall).
     - A closure created inside a wrapped function during the run keeps the
-      proxy environment; after the run every wrapper is a plain
-      pass-through, so it behaves exactly as before.
+      proxy environment. The run owns an active flag; once it ends, the
+      proxy environment hands out the real global values (the real C_
+      tables and functions, no wrappers, no namespace proxies) and every
+      wrapper is a plain pass-through, so the closure behaves exactly as
+      before.
+    - Restore undoes every field swap and every environment individually
+      (pcall each), carries on past a failure, and counts the failures. A
+      function whose setfenv fails is simply left alone.
   Times are inclusive (a function's time includes what it calls), from
   debugprofilestop. A recursive function counts its nested calls again.
 ]]
@@ -103,7 +109,7 @@ local function namespaceProxy(run, nsName, real)
   return setmetatable({}, {
     __index = function(_, k)
       local v = real[k]
-      if type(v) ~= "function" then
+      if not run.active or type(v) ~= "function" then
         return v
       end
       local hit = cache[k]
@@ -125,7 +131,7 @@ local function proxyEnv(run, realEnv)
   return setmetatable({}, {
     __index = function(_, k)
       local v = realEnv[k]
-      if not isApiName(k) and not (type(k) == "string" and k:match("^C_")) then
+      if not run.active or not isApiName(k) and not (type(k) == "string" and k:match("^C_")) then
         return v
       end
       local hit = cache[k]
@@ -190,21 +196,23 @@ end
 
 local function swapField(run, tbl, key, entry)
   local fn = tbl[key]
-  run.swaps[#run.swaps + 1] = { tbl = tbl, key = key, fn = fn }
   tbl[key] = wrap(run, entry, fn)
+  run.swaps[#run.swaps + 1] = { tbl = tbl, key = key, fn = fn }
 end
 
+-- A function whose setfenv fails is skipped and not recorded.
 local function proxyEnvFor(run, fn, realEnv, env, foreign)
   if run.envs[fn] or foreign[fn] or getfenv(fn) ~= realEnv then
     return
   end
-  run.envs[fn] = realEnv
-  setfenv(fn, env)
+  if pcall(setfenv, fn, env) then
+    run.envs[fn] = realEnv
+  end
 end
 
--- Swap every target field and environment. Each swap is recorded before
--- the next one, so Perf.restore undoes exactly what got done even if this
--- stops half way.
+-- Swap every target field and environment. Each swap is recorded right
+-- after it succeeded, so Perf.restore undoes exactly what got done even if
+-- this stops half way.
 function Perf.install(run)
   local realEnv = getfenv(1)
   local canEnv = type(setfenv) == "function" and type(getfenv) == "function"
@@ -236,18 +244,28 @@ function Perf.install(run)
   run.active = true
 end
 
--- Put every field and environment back, newest first.
+-- Put every field and environment back, newest first. Each undo step runs
+-- under pcall and the loop goes on past a failure. Returns the number of
+-- steps that failed.
 function Perf.restore(run)
   run.active = false
+  local failures = 0
   for i = #run.swaps, 1, -1 do
     local s = run.swaps[i]
-    s.tbl[s.key] = s.fn
+    if not pcall(function()
+      s.tbl[s.key] = s.fn
+    end) then
+      failures = failures + 1
+    end
   end
   run.swaps = {}
   for fn, realEnv in pairs(run.envs) do
-    setfenv(fn, realEnv)
+    if not pcall(setfenv, fn, realEnv) then
+      failures = failures + 1
+    end
   end
   run.envs = {}
+  return failures
 end
 
 -- One instrumented resolve. resolve defaults to App:resolve("perf"); tests
@@ -266,7 +284,14 @@ function Perf.run(resolve, clock)
     ok, err = pcall(resolve)
     run.total = run.clock() - t0
   end
-  Perf.restore(run)
+  local restored, failures = pcall(Perf.restore, run)
+  if not restored then
+    failures = 1
+  end
+  if failures and failures > 0 and ns.print then
+    ns.print(string.format("perf: %d wrapped function(s) could not be restored, please /reload", failures))
+  end
+  run.restoreFailures = failures or 0
   run.ok, run.err = ok, err
   return run
 end
