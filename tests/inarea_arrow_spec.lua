@@ -205,7 +205,19 @@ H.describe("0.16.4 in-area arrow points at the nearest open spawn", function()
       A:update(step, world())
       A:tick()
       H.eq(#A.inAreaList.points, 200)
-      H.isTrue(calls.n <= 200 + 3, "build converts each kept point once, got " .. calls.n)
+      H.eq(calls.n, 3, "the build makes exactly three client conversions, not one per point")
+      -- Negative control: a per-candidate conversion would make more than 3.
+      local before = calls.n
+      for i = 1, #A.inAreaList.points do
+        ns.Compat.worldPosFromMap(MAP, 50, 50)
+      end
+      H.isTrue(calls.n - before > 3, "negative control: per-candidate conversion counts " .. (calls.n - before))
+      -- A second resolve on the same map reuses the session frame: 0 conversions.
+      calls.n = 0
+      A:update(step, world())
+      A:tick()
+      H.eq(calls.n, 0, "second resolve on the same map converts nothing")
+      H.eq(#A.inAreaList.points, 200)
       H.eq(A.obj.text, "Bloodscalp Warrior", "the near spawn survives the cap")
       H.eq(A.dist.text, "57 yd")
     end)
@@ -245,6 +257,22 @@ H.describe("0.16.4 in-area arrow points at the nearest open spawn", function()
     end, { showArrowObjective = false })
   end)
 
+  H.it("a degenerate frame falls back to the faded In area label", function()
+    with(fakeDB(), function(A)
+      -- Collinear stub: world x and y both follow map x only, determinant 0.
+      ns.Compat.worldPosFromMap = function(_, x)
+        return 1, x * 10, x * 10
+      end
+      local step = areaStep()
+      standAt(41, 41)
+      A:update(step, world())
+      A:tick()
+      H.isTrue(step.inArea)
+      H.eq(A.tex.alpha, 0.22)
+      H.eq(A.obj.text, "In area")
+    end)
+  end)
+
   H.it("ticks make no worldPosFromMap call; the build and the travel arrow do", function()
     with(fakeDB(), function(A, calls)
       local step = areaStep()
@@ -271,7 +299,7 @@ H.describe("0.16.4 in-area arrow points at the nearest open spawn", function()
       A:update(step, world())
       calls.n = 0
       A:tick()
-      H.isTrue(calls.n > 0, "rebuilt after update")
+      H.eq(calls.n, 0, "rebuilt from the session frame after update")
       calls.n = 0
       A:tick()
       H.eq(calls.n, 0)

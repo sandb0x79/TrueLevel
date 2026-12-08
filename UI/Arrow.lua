@@ -152,7 +152,7 @@ local function mapFrame(mapID)
   if not (ox and oy and ex and ey and sx and sy) then
     return nil
   end
-  return {
+  local fr = {
     continent = c,
     ox = ox,
     oy = oy,
@@ -161,26 +161,56 @@ local function mapFrame(mapID)
     yX = (sx - ox) / 100,
     yY = (sy - oy) / 100,
   }
+  if fr.xX * fr.yY - fr.xY * fr.yX == 0 then
+    return nil -- degenerate (collinear) transform
+  end
+  return fr
+end
+
+-- Session cache: mapID -> frame. A success is kept for the session; a
+-- failure (map not ready) is retried after FRAME_RETRY seconds.
+local FRAMES = {}
+local FRAME_FAILED = {}
+local FRAME_RETRY = 5
+local function getFrame(mapID)
+  if not mapID then
+    return nil
+  end
+  local hit = FRAMES[mapID]
+  if hit then
+    return hit
+  end
+  local now = GetTime and GetTime() or 0
+  local failedAt = FRAME_FAILED[mapID]
+  if failedAt and now - failedAt < FRAME_RETRY then
+    return nil
+  end
+  local fr = mapFrame(mapID)
+  if fr then
+    FRAMES[mapID] = fr
+    FRAME_FAILED[mapID] = nil
+  else
+    FRAME_FAILED[mapID] = now
+  end
+  return fr
 end
 
 local function frameWorld(f, x, y)
   return f.ox + x * f.xX + y * f.yX, f.oy + x * f.xY + y * f.yY
 end
 
--- { mapID, continent, points = { {wx, wy, name}, ... }, frames = { [map] = frame } }
+-- { mapID, continent, points = { {wx, wy, name}, ... } }
 function Arrow:buildInAreaTargets(step, px, py)
   local mapID = (step.where and step.where.mapID) or (self.world and self.world.mapID)
-  local list = { mapID = mapID, points = {}, frames = {} }
+  local list = { mapID = mapID, points = {} }
   local raw = ns.Areas.inAreaPoints(step, self.world, mapID, px, py, Arrow.IN_AREA_MAX)
-  for i = 1, #raw do
-    local c, wx, wy = ns.Compat.worldPosFromMap(mapID, raw[i].x, raw[i].y)
-    if wx and wy then
-      list.continent = list.continent or c
+  local f = getFrame(mapID)
+  if f then
+    list.continent = f.continent
+    for i = 1, #raw do
+      local wx, wy = frameWorld(f, raw[i].x, raw[i].y)
       list.points[#list.points + 1] = { wx = wx, wy = wy, name = raw[i].name }
     end
-  end
-  if #list.points > 0 then
-    list.frames[mapID] = mapFrame(mapID) or false
   end
   return list
 end
@@ -204,12 +234,7 @@ function Arrow:nearestInArea(step, usedMap, x, y)
     return nil
   end
   usedMap = usedMap or list.mapID
-  local frame = list.frames[usedMap]
-  if frame == nil then
-    -- The player reads on another uiMap (a city sub-map): one frame, kept.
-    frame = mapFrame(usedMap) or false
-    list.frames[usedMap] = frame
-  end
+  local frame = getFrame(usedMap)
   if not frame or (frame.continent and list.continent and frame.continent ~= list.continent) then
     return nil
   end
