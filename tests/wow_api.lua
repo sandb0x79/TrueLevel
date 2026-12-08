@@ -215,6 +215,10 @@ local M = {}
 function M.reset()
   completed = {}
   log = {}
+  -- A fresh mock client is a fresh session: drop Snapshot's carried completions.
+  if _G.TrueLevel and TrueLevel.Snapshot and TrueLevel.Snapshot.resetCompletedCache then
+    TrueLevel.Snapshot.resetCompletedCache()
+  end
   _G.MockPlayer = { level = 1, class = "WARRIOR", race = "Human", faction = "Alliance", mapID = 1429, x = 0.482, y = 0.428, zone = "Elwynn Forest" }
 end
 

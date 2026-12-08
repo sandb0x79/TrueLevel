@@ -187,7 +187,9 @@ SlashCmdList["TRUELEVEL"] = function(msg)
     end
     -- Guide pickups the quest DB's prerequisites are holding back.
     local waitGuide = ns.App and ns.App:activeGuide()
-    local waitLines = ns.Planner and ns.Planner.formatPrereqWaits and ns.Planner.formatPrereqWaits(waitGuide) or {}
+    local waitProgress = waitGuide and ns.Progress.forGuide(waitGuide.id)
+    local waitLines = ns.Planner and ns.Planner.formatPrereqWaits
+      and ns.Planner.formatPrereqWaits(waitGuide, ns.lastWorld, waitProgress) or {}
     for i = 1, #waitLines do
       ns.print(waitLines[i])
     end

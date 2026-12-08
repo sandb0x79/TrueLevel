@@ -188,12 +188,13 @@ local function routeCtx(questID, extra)
     extra.elite = ns.QuestDB.isDungeon(questID)
   end
   local guide = ns.App and ns.App.activeGuide and ns.App:activeGuide(world)
+  local p
   if guide and ns.Progress then
-    local p = ns.Progress.forGuide(guide.id)
+    p = ns.Progress.forGuide(guide.id)
     extra.skipped = extra.skipped or (p and p.skippedQuests and p.skippedQuests[questID])
   end
   if ns.Availability then
-    extra.unavailable = extra.unavailable or (ns.Availability.pickupBlocked(questID, world) and true or false)
+    extra.unavailable = extra.unavailable or (ns.Availability.pickupBlocked(questID, world, p) and true or false)
   end
   return extra
 end

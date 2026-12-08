@@ -309,6 +309,76 @@ H.describe("guide accept steps wait on DB prerequisites", function()
     H.isTrue(ns.Planner.prereqWaits["t-328-a"] == nil, "wait clears once the prereq is done")
     H.eq(#ns.Planner.formatPrereqWaits(guide), 0)
   end)
+
+  H.it("an open gossip offer releases only its own quest id, not a same-title chain part", function()
+    -- The People's Militia is 12, 13 and 14; 13 waits on 12.
+    local st13 = { id = "t-13-a", kind = "accept", quest = 13, title = "The People's Militia",
+      where = { mapID = 1436, x = 56.0, y = 47.0 } }
+    local function wf(extra)
+      local f = { level = 14, faction = "Alliance", race = "Human", class = "WARRIOR",
+        mapID = 1436, zone = "Westfall", x = 56.0, y = 47.0, completed = {} }
+      for k, v in pairs(extra or {}) do f[k] = v end
+      return ns.Snapshot.fromTest(f)
+    end
+    local offer12 = { availableQuests = { { questID = 12, title = "The People's Militia" } } }
+    H.isFalse(ns.Planner.isActionable(st13, wf(offer12), "need-accept"), "12 offered must not release 13")
+    H.isTrue(ns.Availability.pickupBlocked(13, wf(offer12)) == "prereq")
+    local offer13 = { availableQuests = { { questID = 13, title = "The People's Militia" } } }
+    H.isTrue(ns.Planner.isActionable(st13, wf(offer13), "need-accept"))
+  end)
+
+  H.it("a /tl skip satisfies a guide requiresQuest too (skipping 627 lets 622 through)", function()
+    local g = ns.Registry.get("alliance-30-45")
+    local st622
+    for i = 1, #g.steps do
+      if g.steps[i].id == "a30-622-a" then st622 = g.steps[i] end
+    end
+    H.notNil(st622)
+    local w = hkWorld({ completed = { [210] = true } })
+    local p = ns.Progress.newEmpty()
+    H.isFalse(ns.Planner.isActionable(st622, w, "need-accept", p))
+    p.skippedQuests[627] = true
+    H.isTrue(ns.Planner.isActionable(st622, w, "need-accept", p))
+  end)
+
+  H.it("a wait clears when the quest is taken, hides when skipped, and resets on a guide switch", function()
+    local guide = { id = "t-328", steps = { hk } }
+    ns.Planner.isActionable(hk, hkWorld(), "need-accept")
+    H.notNil(ns.Planner.prereqWaits["t-328-a"])
+    -- Stale entries are not printed: quest in log, or the quest skipped.
+    local onLog = hkWorld({ onQuest = { [328] = { objectives = {} } } })
+    H.eq(#ns.Planner.formatPrereqWaits(guide, onLog), 0)
+    local skipP = ns.Progress.newEmpty()
+    skipP.skippedQuests[328] = true
+    H.eq(#ns.Planner.formatPrereqWaits(guide, hkWorld(), skipP), 0)
+    H.eq(#ns.Planner.formatPrereqWaits(guide, hkWorld(), ns.Progress.newEmpty()), 1)
+    -- Taking the quest clears the entry in isActionable's early return.
+    ns.Planner.isActionable(hk, onLog, "need-accept")
+    H.isTrue(ns.Planner.prereqWaits["t-328-a"] == nil)
+    -- A guide switch drops the old guide's waits.
+    ns.Planner.isActionable(hk, hkWorld(), "need-accept")
+    H.notNil(ns.Planner.prereqWaits["t-328-a"])
+    ns.Planner.candidates({ id = "t-other", steps = {} }, hkWorld(), ns.Progress.newEmpty())
+    H.isTrue(ns.Planner.prereqWaits["t-328-a"] == nil)
+  end)
+
+  H.it("DB-generated pickups honour a skipped prereq (Jarl Needs a Blade after skipping 1206)", function()
+    local w = ns.Snapshot.fromTest({ level = 35, faction = "Alliance", race = "Human", class = "WARRIOR",
+      mapID = 1445, zone = "Dustwallow Marsh", x = 55.4, y = 26.3, completed = { [1218] = true } })
+    local function has(list, id)
+      for i = 1, #list do
+        if list[i].quest == id and list[i].kind == "accept" then return true end
+      end
+      return false
+    end
+    H.isFalse(has(ns.QuestDB.candidates(w), 1203), "1203 waits on 1206")
+    local skipped = { [1206] = true }
+    H.isTrue(has(ns.QuestDB.candidates(w, skipped), 1203), "skipping 1206 releases 1203")
+    H.isTrue(ns.Availability.pickupBlocked(1203, w) == "prereq")
+    H.isTrue(ns.Availability.pickupBlocked(1203, w, { skippedQuests = skipped }) ~= "prereq")
+    H.isTrue((ns.QuestDB.explainAccept(1203, w) or ""):find("^prereq") ~= nil)
+    H.isTrue((ns.QuestDB.explainAccept(1203, w, skipped) or ""):find("^prereq") == nil)
+  end)
 end)
 
 H.describe("guide ids vs DB", function()

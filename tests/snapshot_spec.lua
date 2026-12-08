@@ -28,4 +28,33 @@ H.describe("snapshot from mock Forever API", function()
     H.isNil(world.onQuest[7])
     H.isFalse(world.completed[7] == true)
   end)
+
+  H.it("per-id fallback: a second capture asks only the ids not yet known done", function()
+    api.reset()
+    api.complete(783)
+    api.complete(7)
+    local guide = ns.Registry.get("alliance-human-1-10")
+    local real = C_QuestLog.IsQuestFlaggedCompleted
+    local asked = {}
+    C_QuestLog.IsQuestFlaggedCompleted = function(id)
+      asked[id] = (asked[id] or 0) + 1
+      return real(id)
+    end
+    local first = ns.Snapshot.capture(guide)
+    local firstAsked = asked
+    asked = {}
+    local second = ns.Snapshot.capture(guide)
+    local secondAsked = asked
+    C_QuestLog.IsQuestFlaggedCompleted = real
+    H.isTrue(first.completed[783] and first.completed[7])
+    H.isTrue(firstAsked[783] == 1 and firstAsked[7] == 1)
+    -- Known-done ids are carried, never asked again; unknown ids still are.
+    H.isTrue(second.completed[783] and second.completed[7])
+    H.isNil(secondAsked[783])
+    H.isNil(secondAsked[7])
+    local n1, n2 = 0, 0
+    for _ in pairs(firstAsked) do n1 = n1 + 1 end
+    for _ in pairs(secondAsked) do n2 = n2 + 1 end
+    H.eq(n2, n1 - 2)
+  end)
 end)

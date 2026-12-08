@@ -111,6 +111,15 @@ function Snapshot.captureIdentity()
   return world
 end
 
+-- Quest ids the per-id fallback has seen completed this session. A
+-- character switch reloads the UI, so this never mixes characters.
+local knownDone = {}
+
+-- Forget the carried completions (tests that reset the mock client).
+function Snapshot.resetCompletedCache()
+  knownDone = {}
+end
+
 function Snapshot.capture(guide)
   local world = Snapshot.captureIdentity()
   local C = ns.Compat
@@ -163,9 +172,16 @@ function Snapshot.capture(guide)
         end
       end
     end
+    -- Completion is monotonic (a turned-in quest stays turned in), so ids a
+    -- past capture saw done are carried over and only the rest are asked.
+    for id in pairs(knownDone) do
+      world.completed[id] = true
+    end
     for i = 1, #ids do
-      if C.isQuestCompleted(ids[i]) then
-        world.completed[ids[i]] = true
+      local id = ids[i]
+      if not knownDone[id] and C.isQuestCompleted(id) then
+        knownDone[id] = true
+        world.completed[id] = true
       end
     end
   end

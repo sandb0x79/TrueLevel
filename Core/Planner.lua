@@ -139,13 +139,17 @@ function Planner.backboneIndex(backbone, mapID)
   return nil
 end
 
-local function prereqsMet(step, world)
+-- The guide's own requiresQuest list (all-of). A quest the player skipped
+-- with /tl skip counts as done here too, so the guide gate and the DB gate
+-- (QuestDB.prereqsOpen) agree on skips.
+local function prereqsMet(step, world, progress)
   local req = step.requiresQuest
   if not req or #req == 0 then
     return true
   end
+  local skipped = progress and progress.skippedQuests
   for i = 1, #req do
-    if not ns.Engine.questDone(world, req[i]) then
+    if not ns.Engine.questDone(world, req[i]) and not (skipped and skipped[req[i]]) then
       return false
     end
   end
@@ -154,57 +158,27 @@ end
 
 -- Why a guide accept is waiting on the quest DB, keyed by step id:
 -- "waits on <prereq title>". /tl why prints these for the active guide so a
--- stuck pickup is explainable. Cleared per step as soon as the gate opens.
+-- stuck pickup is explainable. Cleared per step as soon as the gate opens or
+-- the quest is taken, and wholesale when the planned guide changes (a
+-- character switch reloads the UI, which starts a fresh table anyway).
 Planner.prereqWaits = {}
+local prereqWaitsGuide = nil
 
--- First prerequisite still missing: an all-of (field 15) entry, else the
--- first any-of (field 14) entry. Only names the wait; prereqsMet decides.
-local function firstMissingPrereq(row, completed)
-  completed = completed or {}
-  if type(row[15]) == "table" then
-    for i = 1, #row[15] do
-      if not completed[row[15][i]] then
-        return row[15][i]
-      end
-    end
-  end
-  if type(row[14]) == "table" then
-    return row[14][1]
-  end
-  return nil
+function Planner.resetPrereqWaits(guideId)
+  Planner.prereqWaits = {}
+  prereqWaitsGuide = guideId
 end
 
--- True unless the quest DB knows `questID` and lists prerequisites the
--- player has not completed. A quest the DB does not know is not gated.
--- Availability.pickupGone leaves "prereq" out on purpose (world.completed
--- can miss a quest, and Forever's prereqs can differ from the DB), so this
--- gate yields to two kinds of evidence:
---   * a prerequisite the player skipped with /tl skip counts as done;
---   * a quest the game is offering (open gossip list, quest detail, or a
---     past offer Availability confirmed) is takeable whatever the DB says.
+-- True unless the quest DB holds `questID` back on prerequisites. The rule
+-- itself lives in QuestDB.prereqsOpen (skips count as done, a live offer
+-- wins, matched by quest id only) so every pickup path shares one gate.
 -- Returns met, plus the first missing prerequisite id when not met.
-function Planner.dbPrereqsMet(questID, world, progress, title)
+function Planner.dbPrereqsMet(questID, world, progress)
   local Q = ns.QuestDB
-  if not questID or not Q or not Q.row or not Q.prereqsMet or not Q.row(questID) then
+  if not questID or not Q or not Q.prereqsOpen then
     return true
   end
-  local A = ns.Availability
-  if A and A.offeredNow and A.offeredNow(questID, world, title) then
-    return true
-  end
-  local skipped = progress and progress.skippedQuests
-  local view = world
-  if skipped and next(skipped) then
-    -- Completed plus skipped, without touching the live snapshot.
-    local done = setmetatable({}, { __index = function(_, id)
-      return (world.completed and world.completed[id]) or (skipped[id] and true) or nil
-    end })
-    view = setmetatable({ completed = done }, { __index = world })
-  end
-  if Q.prereqsMet(questID, view) then
-    return true
-  end
-  return false, firstMissingPrereq(Q.row(questID), view.completed)
+  return Q.prereqsOpen(questID, world, progress and progress.skippedQuests)
 end
 
 local function noteWait(step, met, prereq)
@@ -220,18 +194,24 @@ local function noteWait(step, met, prereq)
   Planner.prereqWaits[step.id] = "waits on " .. title
 end
 
--- Lines for /tl why: active-guide accepts the DB gate is holding, in guide order.
-function Planner.formatPrereqWaits(guide, limit)
+-- Lines for /tl why: active-guide accepts the DB gate is holding, in guide
+-- order. With `world`, a step whose quest is already in the log or done is
+-- left out; with `progress`, so is one whose quest was /tl skip'd.
+function Planner.formatPrereqWaits(guide, world, progress, limit)
   local lines = {}
   if not guide or not guide.steps then
     return lines
   end
   limit = limit or 5
+  local skipped = progress and progress.skippedQuests
   for i = 1, #guide.steps do
     local st = guide.steps[i]
     local why = st.id and Planner.prereqWaits[st.id]
-    if why then
-      lines[#lines + 1] = "Waiting: " .. (st.title or tostring(st.quest)) .. " " .. why
+    local q = st.quest
+    local stale = q and ((world and (ns.Engine.questOn(world, q) or ns.Engine.questDone(world, q)))
+      or (skipped and skipped[q]))
+    if why and not stale then
+      lines[#lines + 1] = "Waiting: " .. (st.title or tostring(q)) .. " " .. why
       if #lines >= limit then
         break
       end
@@ -254,15 +234,16 @@ function Planner.isActionable(step, world, why, progress)
   local q = step.quest
   if kind == "accept" then
     if ns.Engine.questOn(world, q) or ns.Engine.questDone(world, q) then
+      noteWait(step, true) -- taken or done: nothing left to wait on
       return false
     end
-    if not prereqsMet(step, world) then
+    if not prereqsMet(step, world, progress) then
       return false
     end
     -- The quest DB's own prerequisites gate every accept, guide or generated:
     -- a giver will not offer the quest until its chain is turned in
     -- (The Hidden Key waits on Bookie Herod, which waits on Jungle Secrets).
-    local met, missing = Planner.dbPrereqsMet(q, world, progress, step.title)
+    local met, missing = Planner.dbPrereqsMet(q, world, progress)
     noteWait(step, met, missing)
     if not met then
       return false
@@ -2148,6 +2129,10 @@ function Planner.candidates(guide, world, progress, reasons)
   if not guide then
     return list
   end
+  if guide.id ~= prereqWaitsGuide then
+    -- Another guide: its waits (keyed by step id) say nothing about this one.
+    Planner.resetPrereqWaits(guide.id)
+  end
   for i = 1, #guide.steps do
     ns.Util.maybeYield() -- 0.16.7 sliced re-plan safe point
     local step = guide.steps[i]
@@ -2223,7 +2208,7 @@ function Planner.mergeDB(cands, world, guide, progress)
   end
   -- Tiny unit-test guides must stay linear/zone-scored on their own steps.
   if isProductGuide(guide) then
-    local extra = ns.QuestDB.candidates(world)
+    local extra = ns.QuestDB.candidates(world, progress and progress.skippedQuests)
     local index = 200000
     for i = 1, #extra do
       ns.Util.maybeYield()

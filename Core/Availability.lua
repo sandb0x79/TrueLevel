@@ -129,8 +129,10 @@ end
 
 -- The game is (or was) offering this quest: the open gossip/greeting list
 -- has it, the quest detail dialog shows it, or an earlier offer confirmed
--- it. An offer beats the quest DB's prerequisite list.
-function Availability.offeredNow(questID, world, title)
+-- it. An offer beats the quest DB's prerequisite list. Matched by quest id
+-- only, never by title: titles collide on DB chains (People's Militia
+-- 12/13/14), so a title match would release a later part early.
+function Availability.offeredNow(questID, world)
   if not questID then
     return false
   end
@@ -138,14 +140,15 @@ function Availability.offeredNow(questID, world, title)
   if world.dialogQuestID and world.dialogQuestID == questID then
     return true
   end
-  if Availability.gossipHasQuest(world.availableQuests, questID, title) then
+  if Availability.gossipHasQuest(world.availableQuests, questID, nil) then
     return true
   end
   return Availability.isConfirmed(questID)
 end
 
 -- Why this pickup cannot be taken. Nil if it looks takeable (or already in log).
-function Availability.pickupBlocked(questID, world, _progress)
+-- `progress` (optional): /tl skip'd prerequisites count as met.
+function Availability.pickupBlocked(questID, world, progress)
   if not questID then
     return nil
   end
@@ -164,8 +167,8 @@ function Availability.pickupBlocked(questID, world, _progress)
     if world.level and minL > 0 and world.level < minL then
       return "level"
     end
-    if Q.prereqsMet and not Q.prereqsMet(questID, world)
-      and not Availability.offeredNow(questID, world) then
+    -- One shared gate (QuestDB.prereqsOpen): skips count, a live offer wins.
+    if Q.prereqsOpen and not Q.prereqsOpen(questID, world, progress and progress.skippedQuests) then
       return "prereq"
     end
     if Q.exclusiveBlocked and Q.exclusiveBlocked(questID, world) then
