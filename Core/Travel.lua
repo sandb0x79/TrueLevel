@@ -433,11 +433,83 @@ local function workKind(kind)
   return kind == "accept" or kind == "complete" or kind == "turnin" or kind == "use" or kind == "buy"
 end
 
+-- Accepts and turn-ins: the stops that bring you back to a hub.
+local function npcKind(kind)
+  return kind == "accept" or kind == "turnin"
+end
+
+-- May a player of `faction` bind at this DB/Inns.lua innkeeper row?
+-- Row field 4 is the side: "A" Alliance, "H" Horde, "N" or nil both.
+-- A nil faction (unreadable) means both: no side is guessed.
+function Travel.innSideOk(row, faction)
+  local side = row and row[4]
+  if side == "A" then
+    return faction == nil or faction == "Alliance"
+  elseif side == "H" then
+    return faction == nil or faction == "Horde"
+  end
+  return true
+end
+
+-- Upcoming work around an inn spot. near/total: every work step in the
+-- zone and those within BIND_HUB_YARDS of the inn. npcNear: accepts and
+-- turn-ins at the hub. rival: the most accepts and turn-ins gathered
+-- around any one other spot in the zone (outside the hub), so the inn
+-- can be compared with the zone's other quest hubs.
+local function hubCounts(P, cands, world, where)
+  local total, near, npcNear = 0, 0, 0
+  local away = {}
+  for j = 1, #(cands or {}) do
+    local st = cands[j].step or cands[j]
+    if workKind(st.kind) and not (P.isDeferred and P.isDeferred(st, world))
+      and not (P.isGrey and P.isGrey(st, world)) then
+      total = total + 1
+      local atHub = P.stepYards(st, world, where) <= Travel.BIND_HUB_YARDS
+      if atHub then
+        near = near + 1
+      end
+      if npcKind(st.kind) then
+        if atHub then
+          npcNear = npcNear + 1
+        elseif st.where and st.where.x then
+          away[#away + 1] = st
+        end
+      end
+    end
+  end
+  local rival = 0
+  for a = 1, #away do
+    local around = 0
+    for b = 1, #away do
+      if P.stepYards(away[b], world, away[a].where) <= Travel.BIND_HUB_YARDS then
+        around = around + 1
+      end
+    end
+    if around > rival then
+      rival = around
+    end
+  end
+  return near, total, npcNear, rival
+end
+
 -- "Set hearth at <inn> (talk to <innkeeper>)" when the player stands at
--- or passes a listed innkeeper in the focus zone, most of that zone's
--- upcoming quest work sits at that hub, and the bind is elsewhere or
--- unknown. Nil when bound in that zone, when the inn was skipped or
--- marked done, or when a bind change already settled it.
+-- or passes a listed innkeeper of their side in the focus zone, that inn
+-- is the zone's quest hub, and the bind is elsewhere or unknown. The inn
+-- is the hub when either rule holds:
+--   all work: at least half of the zone's upcoming work steps (kills
+--     included) sit within BIND_HUB_YARDS of the inn;
+--   quest givers: at least as many of the zone's upcoming accepts and
+--     turn-ins sit at the inn as around any other one spot in the zone.
+--     A big zone spreads its kills (Stranglethorn), so the first rule
+--     misses the hub where the quest givers are (Booty Bay); a majority
+--     of accepts and turn-ins misses it too while the north camps still
+--     hold a share (7 of 15 at Booty Bay with the Rebel Camp ahead, 7
+--     around the Rebel Camp), so the rule asks for the busiest hub, not
+--     half of them. A tie counts: the bind it replaces is in another
+--     zone, so any busiest in-zone inn beats it.
+-- Both rules want at least BIND_MIN_WORK steps at the hub. Nil when bound
+-- in that zone, when the inn was skipped or marked done, or when a bind
+-- change already settled it.
 -- Returns { inn, step } or nil.
 function Travel.bindSuggestion(world, progress, cands, focus)
   local P = ns.Planner
@@ -466,21 +538,14 @@ function Travel.bindSuggestion(world, progress, cands, focus)
     local key = Travel.key(name)
     local id = "tl-bind-" .. tostring(key)
     local skipped = progress and ((progress.skipped and progress.skipped[id]) or (progress.forceDone and progress.forceDone[id]))
-    if inns[name] == here and not handled[key] and not skipped and world.bindZone ~= name then
+    if inns[name] == here and not handled[key] and not skipped and world.bindZone ~= name
+      and Travel.innSideOk(k, world.faction) then
       local where = { mapID = here, x = k[2], y = k[3], map = name, npc = k[1] }
       if P.stepYards({ where = where }, world) <= Travel.BIND_NEAR_YARDS then
-        local total, near = 0, 0
-        for j = 1, #(cands or {}) do
-          local st = cands[j].step or cands[j]
-          if workKind(st.kind) and not (P.isDeferred and P.isDeferred(st, world))
-            and not (P.isGrey and P.isGrey(st, world)) then
-            total = total + 1
-            if P.stepYards(st, world, where) <= Travel.BIND_HUB_YARDS then
-              near = near + 1
-            end
-          end
-        end
-        if near >= Travel.BIND_MIN_WORK and near * 2 >= total then
+        local near, total, npcNear, rival = hubCounts(P, cands, world, where)
+        local allWork = near >= Travel.BIND_MIN_WORK and near * 2 >= total
+        local givers = npcNear >= Travel.BIND_MIN_WORK and npcNear >= rival
+        if allWork or givers then
           return {
             inn = name,
             work = near,
