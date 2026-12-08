@@ -510,12 +510,12 @@ handlers.TAXIMAP_CLOSED = function()
   return questEvent("taxi")()
 end
 handlers.PLAYER_TARGET_CHANGED = function()
+  if ns.Recorder then
+    ns.Recorder.onUnit("target")
+  end
   -- 0.17.6: a targeted objective mob replaces the spawn aim at once.
   if ns.Arrow and ns.Arrow.tick then
     ns.Arrow:tick()
-  end
-  if ns.Recorder then
-    ns.Recorder.onUnit("target")
   end
   if ns.QuestDB and ns.QuestDB.learnUnitLevel then
     if ns.QuestDB.learnUnitLevel("target") then

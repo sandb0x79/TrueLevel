@@ -352,3 +352,126 @@ H.describe("0.17.6 arrow: a live objective mob in sight", function()
     end)
   end)
 end)
+
+-- Review fixes (0.17.6).
+local function withUI(fn)
+  local saved = ns.UI
+  assert(loadfile(root .. "/UI/Frame.lua"))()
+  local UI = ns.UI
+  UI.frame = fakeFrame()
+  UI.syncHearth = function() end
+  local ok, err = pcall(fn, UI)
+  ns.UI = saved
+  if not ok then
+    error(err, 0)
+  end
+end
+
+H.describe("0.17.6 review fixes", function()
+  H.it("hideInCombat toggled mid-combat hides and shows arrow and window at once", function()
+    with({ hideInCombat = false }, function(A)
+      withUI(function(UI)
+        standAt(41, 41)
+        A:update(areaStep(), world())
+        A:onCombat(true)
+        UI:onCombat(true)
+        H.isTrue(A.frame.shown and UI.frame.shown, "negative control: both shown with the setting off")
+        -- The loader stubs Settings; the real one carries the apply hooks.
+        local savedSettings, savedSettingsUI = ns.Settings, ns.SettingsUI
+        assert(loadfile(root .. "/UI/Settings.lua"))()
+        local ok, err = pcall(function()
+          ns.Settings.set("hideInCombat", true)
+          H.isTrue(not A.frame.shown, "arrow hidden at once")
+          H.isTrue(not UI.frame.shown, "window hidden at once")
+          ns.Settings.set("hideInCombat", false)
+          H.isTrue(A.frame.shown, "arrow shown at once")
+          H.isTrue(UI.frame.shown, "window shown at once")
+        end)
+        ns.Settings, ns.SettingsUI = savedSettings, savedSettingsUI
+        if not ok then
+          error(err, 0)
+        end
+      end)
+    end)
+  end)
+
+  H.it("UI:applyVisibility truth table", function()
+    for _, hidden in ipairs({ false, true }) do
+      for _, hide in ipairs({ false, true }) do
+        for _, fighting in ipairs({ false, true }) do
+          with({ hidden = hidden, hideInCombat = hide }, function()
+            withUI(function(UI)
+              standAt(41, 41)
+              UI.fighting = fighting
+              UI.frame.shown = not hidden
+              UI:applyVisibility()
+              local want = not hidden and not (hide and fighting)
+              H.eq(UI.frame.shown, want,
+                "hidden=" .. tostring(hidden) .. " hide=" .. tostring(hide) .. " fighting=" .. tostring(fighting))
+            end)
+          end)
+        end
+      end
+    end
+  end)
+
+  H.it("UnitCanAttack returning nil is no match", function()
+    with({}, function(A)
+      withUnits({ target = { name = "Snapjaw Crocolisk" } }, function()
+        _G.UnitCanAttack = function()
+          return nil
+        end
+        aimOnce(A)
+        H.eq(A.obj.text, "Snapjaw Crocolisk")
+        H.isTrue(A.dist.text:find("yd", 1, true) ~= nil, "normal aim")
+      end)
+    end)
+  end)
+
+  H.it("two ticks within the plate window call GetNamePlates once", function()
+    with({}, function(A)
+      withUnits({ nameplate1 = { name = "Murloc Forager" } }, function()
+        local calls = 0
+        local inner = _G.C_NamePlate.GetNamePlates
+        _G.C_NamePlate.GetNamePlates = function()
+          calls = calls + 1
+          return inner()
+        end
+        aimOnce(A)
+        A:tick()
+        H.eq(calls, 1)
+      end)
+    end)
+  end)
+
+  H.it("a re-resolve with the same step table and a completed objective drops the old mob name", function()
+    with({}, function(A)
+      withUnits({ target = { name = "Snapjaw Crocolisk" } }, function()
+        local step = areaStep()
+        standAt(50, 30)
+        local w = world()
+        w.onQuest[QUEST] = {}
+        A:update(step, w)
+        A:tick()
+        H.eq(A.obj.text, "Snapjaw Crocolisk: targeted", "negative control: open objective matches")
+        local w2 = world()
+        w2.onQuest[QUEST] = { complete = true }
+        A:update(step, w2)
+        A:tick()
+        H.neq(A.obj.text, "Snapjaw Crocolisk: targeted", "completed objective no longer matches")
+      end)
+    end)
+  end)
+
+  H.it("hide in combat off: a matching target in combat reads targeted, not In combat", function()
+    with({ hideInCombat = false }, function(A)
+      withUnits({ target = { name = "Snapjaw Crocolisk" } }, function()
+        standAt(50, 30)
+        A:update(areaStep(), world())
+        A:onCombat(true)
+        A:tick()
+        H.eq(A.obj.text, "Snapjaw Crocolisk: targeted")
+      end)
+    end)
+  end)
+end)

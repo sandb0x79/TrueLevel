@@ -802,7 +802,7 @@ function UI:toggle()
   if not self.frame then
     return
   end
-  if self.frame:IsShown() then
+  if not ns.Settings.get("hidden") then
     ns.Settings.set("hidden", true)
     self:applyVisibility()
     self:syncHearth()

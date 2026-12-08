@@ -616,6 +616,8 @@ function Arrow:update(step, world)
   -- A new resolve rebuilds the in-area targets on the next in-area tick.
   self.inAreaList = nil
   self.inAreaStep = nil
+  -- The objective mob names and the nameplate cache rebuild per resolve too.
+  self.mobNames, self.mobNamesStep, self.plateAt, self.plateName = nil, nil, nil, nil
   -- 0.16.10: once per resolve, drop checked spots whose cooldown ended.
   local t = now()
   for key, untilT in pairs(VISITED) do
@@ -763,16 +765,17 @@ function Arrow:tick()
     self:setCaption(caption)
     return
   end
-  if step.inArea and self:inCombat() then
-    -- 0.17.6: mid-fight the nearest spawn is usually the mob you are
-    -- fighting, so do not aim at another spot; resume after combat.
-    self:showInCombat()
-    return
-  end
   if step.inArea then
+    -- A visible objective mob wins, in combat too.
     local mob, how = self:visibleObjective(step)
     if mob then
       self:showVisibleMob(mob, how)
+      return
+    end
+    if self:inCombat() then
+      -- 0.17.6: mid-fight the nearest spawn is usually the mob you are
+      -- fighting, so do not aim at another spot; resume after combat.
+      self:showInCombat()
       return
     end
     self:showInArea(step, usedMap, x, y)
