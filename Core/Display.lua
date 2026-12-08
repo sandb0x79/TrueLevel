@@ -815,3 +815,133 @@ function Display.contentWidth(frameWidth)
   end
   return w
 end
+
+-- 0.17.7 window model (docs/plans/2026-12-08-guide-window-design.md,
+-- rulings 2 and 4). The window is a list of rows; each row key has one
+-- entry here. `tier` is now (what to do), soon (what is next) or info
+-- (everything else). `urgent` marks an info row that the tiered render
+-- (slice S1) lifts into Soon. Adding a window line is one row here plus
+-- one branch in Display.windowModel.
+Display.ROW_TIERS = {
+  title = { tier = "now" },
+  meta = { tier = "now" },
+  where = { tier = "now" },
+  travel = { tier = "now" },
+  body = { tier = "now" },
+  objectives = { tier = "now" },
+  targets = { tier = "now" },
+  next = { tier = "soon" },
+  pickups = { tier = "soon" },
+  later = { tier = "info" },
+  away = { tier = "info" },
+  logFull = { tier = "info", urgent = true },
+  crowd = { tier = "info", urgent = true },
+  train = { tier = "info" },
+  bind = { tier = "info" },
+  vendor = { tier = "info" },
+  classQuests = { tier = "info" },
+  mount = { tier = "info" },
+  party = { tier = "info" },
+  skipped = { tier = "info" },
+}
+
+local function colorize(hex, text)
+  return "|cff" .. hex .. text .. "|r"
+end
+
+-- Meta line: "Turn in  ·  Optional  ·  <npc>".
+function Display.metaLine(step)
+  local bits = { Display.kindLabel(step) }
+  if step.optional then
+    bits[#bits + 1] = (ns.L and ns.L["OPTIONAL"]) or "Optional"
+  end
+  if step.where and step.where.npc then
+    bits[#bits + 1] = step.where.npc
+  end
+  return table.concat(bits, "  ·  ")
+end
+
+-- Step text plus the grey caveat from Display.stepNote.
+function Display.bodyText(step)
+  local body = step.text or ""
+  local note = Display.stepNote(step)
+  if note then
+    body = body .. "  " .. colorize("9a9488", note)
+  end
+  return body
+end
+
+-- One line per objective: white while open, grey once finished.
+function Display.objectivesText(step, world)
+  local objs = Display.objectiveLines(step, world)
+  if #objs == 0 then
+    return nil
+  end
+  local bits = {}
+  for i = 1, #objs do
+    local o = objs[i]
+    bits[#bits + 1] = colorize(o.finished and "888888" or "ffffff", o.text)
+  end
+  return table.concat(bits, "\n")
+end
+
+--[[
+  Display.windowModel(result, world, opts) -> ordered list of rows
+  { key, tier, label, text, detail, step }. Pure: reads only its inputs.
+  A row whose text is empty is left out, so the list is what the window
+  shows. opts: guide (title when the guide is done), showNext (setting),
+  progress (for the Skipped line). label and detail stay nil until the
+  tiered render (S1) and overflow counts (S3) use them. The leveling timer
+  is not a row: UI:syncTimer redraws it on its own beat.
+]]
+function Display.windowModel(result, world, opts)
+  opts = opts or {}
+  local rows = {}
+  local function add(key, text, step)
+    if type(text) ~= "string" or text == "" then
+      return
+    end
+    local entry = Display.ROW_TIERS[key]
+    rows[#rows + 1] = {
+      key = key,
+      tier = entry and entry.tier or "info",
+      text = text,
+      step = step,
+    }
+  end
+
+  local guide = opts.guide
+  if not result or result.done or not result.current then
+    add("title", guide and guide.title or "TrueLevel")
+    add("body", (ns.L and ns.L["GUIDE_DONE"]) or "This guide is complete.")
+    return rows
+  end
+
+  local step = result.current
+  add("title", ns.Util.stepTitle(step), step)
+  add("meta", Display.metaLine(step))
+  add("where", Display.whereHint(step, world))
+  add("travel", Display.travelLine(result))
+  add("body", Display.bodyText(step))
+  add("objectives", Display.objectivesText(step, world), step)
+  add("targets", ns.Targeting and ns.Targeting.line(result.targets) or nil)
+  if opts.showNext and result.next then
+    add("next", Display.nextHint(result.next), result.next)
+  end
+  add("pickups", Display.pickupHint(result.pickups, 3))
+  add("later", Display.laterHint(result.later), result.later and result.later[1] or nil)
+  add("away", Display.awayHint(result.away))
+  -- Same order as Display.reminderLines.
+  add("logFull", Display.logFullLine(result))
+  add("crowd", Display.crowdLine(result))
+  add("train", Display.trainLine(result))
+  add("bind", Display.bindLine(result))
+  add("vendor", Display.vendorLine(result))
+  add("classQuests", Display.classLine(result))
+  add("mount", Display.mountLine(result))
+  add("party", Display.partyBlock(result))
+  if opts.progress and guide then
+    add("skipped", Display.skippedLine(opts.progress, guide))
+  end
+  return rows
+end

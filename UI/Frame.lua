@@ -13,9 +13,6 @@ local TOOLTIP_BACKDROP = {
   insets = { left = 4, right = 4, top = 4, bottom = 4 },
 }
 
-local function colorize(hex, text)
-  return "|cff" .. hex .. text .. "|r"
-end
 
 local function tooltip(frame, text, detail)
   frame:SetScript("OnEnter", function(self)
@@ -472,6 +469,7 @@ function UI:create()
     { fs = title, base = 14 },
     { fs = meta, base = 12 },
     { fs = where, base = 13 },
+    { fs = travelLine, base = 11 },
     { fs = body, base = 13 },
     { fs = objectives, base = 13 },
     { fs = targetLine, base = 11 },
@@ -479,6 +477,10 @@ function UI:create()
     { fs = pickupLine, base = 11 },
     { fs = laterLine, base = 11 },
     { fs = awayLine, base = 11 },
+    -- 0.17.7: these four were missing, so Font scale skipped them.
+    { fs = trainLine, base = 11 },
+    { fs = partyLine, base = 11 },
+    { fs = skippedLine, base = 11 },
     { fs = timerLine, base = 11 },
   }
   self:createMenu()
@@ -916,18 +918,54 @@ function UI:fitHeight()
   end
 end
 
-function UI:clearTravelLines()
-  if self.travelLine then
-    self.travelLine:SetText("")
+-- 0.17.7 row key -> the named FontString that shows it. Rows that share a
+-- FontString (the reminder lines) are joined with line breaks, in model
+-- order. Slice S1 replaces the named FontStrings with a row pool.
+local ROW_FIELD = {
+  title = "title",
+  meta = "meta",
+  where = "where",
+  travel = "travelLine",
+  body = "body",
+  objectives = "objectives",
+  targets = "targetLine",
+  next = "nextLine",
+  pickups = "pickupLine",
+  later = "laterLine",
+  away = "awayLine",
+  logFull = "trainLine",
+  crowd = "trainLine",
+  train = "trainLine",
+  bind = "trainLine",
+  vendor = "trainLine",
+  classQuests = "trainLine",
+  mount = "trainLine",
+  party = "partyLine",
+  skipped = "skippedLine",
+}
+UI.ROW_FIELD = ROW_FIELD
+
+-- Every FontString the model fills, so a row that is absent clears it.
+local MODEL_FIELDS = {
+  "title", "meta", "where", "travelLine", "body", "objectives", "targetLine",
+  "nextLine", "pickupLine", "laterLine", "awayLine", "trainLine", "partyLine",
+  "skippedLine",
+}
+
+function UI:fillRows(rows)
+  local texts = {}
+  for i = 1, #rows do
+    local row = rows[i]
+    local field = ROW_FIELD[row.key]
+    if field then
+      texts[field] = texts[field] and (texts[field] .. "\n" .. row.text) or row.text
+    end
   end
-  if self.skippedLine then
-    self.skippedLine:SetText("")
-  end
-  if self.trainLine then
-    self.trainLine:SetText("")
-  end
-  if self.partyLine then
-    self.partyLine:SetText("")
+  for i = 1, #MODEL_FIELDS do
+    local fs = self[MODEL_FIELDS[i]]
+    if fs then
+      fs:SetText(texts[MODEL_FIELDS[i]] or "")
+    end
   end
 end
 
@@ -937,25 +975,10 @@ function UI:showEmpty(msg)
   end
   self.currentStep = nil
   self.icon:SetTexture(ns.Display.kindIcon("goto"))
-  self.title:SetText("TrueLevel")
-  self.meta:SetText("")
-  self.where:SetText("")
-  self.body:SetText(msg or ns.L["NO_GUIDE"] or "No guide loaded.")
-  self.objectives:SetText("")
-  if self.targetLine then
-    self.targetLine:SetText("")
-  end
-  self.nextLine:SetText("")
-  if self.pickupLine then
-    self.pickupLine:SetText("")
-  end
-  if self.laterLine then
-    self.laterLine:SetText("")
-  end
-  if self.awayLine then
-    self.awayLine:SetText("")
-  end
-  self:clearTravelLines()
+  self:fillRows({
+    { key = "title", text = "TrueLevel" },
+    { key = "body", text = msg or ns.L["NO_GUIDE"] or "No guide loaded." },
+  })
   self.bar:SetValue(0)
   if self.whyHit then
     tooltip(self.whyHit, "TrueLevel", nil)
@@ -967,28 +990,16 @@ function UI:render(guide, result, world)
   if not self.frame then
     return
   end
+  local rows = ns.Display.windowModel(result, world, {
+    guide = guide,
+    showNext = ns.Settings.get("showNext"),
+    progress = ns.Progress.forGuide(guide.id),
+  })
+  self:fillRows(rows)
+
   if result.done or not result.current then
     self.currentStep = nil
     self.icon:SetTexture(ns.Display.kindIcon("turnin"))
-    self.title:SetText(guide.title)
-    self.meta:SetText("")
-    self.where:SetText("")
-    self.body:SetText(ns.L["GUIDE_DONE"] or "This guide is complete.")
-    self.objectives:SetText("")
-    if self.targetLine then
-      self.targetLine:SetText("")
-    end
-    self.nextLine:SetText("")
-    if self.pickupLine then
-      self.pickupLine:SetText("")
-    end
-    if self.laterLine then
-      self.laterLine:SetText("")
-    end
-    if self.awayLine then
-      self.awayLine:SetText("")
-    end
-    self:clearTravelLines()
     self.bar:SetValue(1)
     if self.whyHit then
       tooltip(self.whyHit, guide.title, nil)
@@ -1000,76 +1011,8 @@ function UI:render(guide, result, world)
   local step = result.current
   self.currentStep = step
   self.icon:SetTexture(ns.Display.kindIcon(step.kind))
-  self.title:SetText(ns.Util.stepTitle(step))
-
-  local metaBits = { ns.Display.kindLabel(step) }
-  if step.optional then
-    metaBits[#metaBits + 1] = ns.L["OPTIONAL"] or "Optional"
-  end
-  if step.where and step.where.npc then
-    metaBits[#metaBits + 1] = step.where.npc
-  end
-  self.meta:SetText(table.concat(metaBits, "  ·  "))
-
-  self.where:SetText(ns.Display.whereHint(step, world))
-
-  local body = step.text or ""
-  local note = ns.Display.stepNote(step)
-  if note then
-    body = body .. "  " .. colorize("9a9488", note)
-  end
-  self.body:SetText(body)
-
-  local objs = ns.Display.objectiveLines(step, world)
-  if #objs > 0 then
-    local bits = {}
-    for i = 1, #objs do
-      local o = objs[i]
-      if o.finished then
-        bits[#bits + 1] = colorize("888888", o.text)
-      else
-        bits[#bits + 1] = colorize("ffffff", o.text)
-      end
-    end
-    self.objectives:SetText(table.concat(bits, "\n"))
-  else
-    self.objectives:SetText("")
-  end
-
-  if self.targetLine then
-    self.targetLine:SetText(ns.Targeting and ns.Targeting.line(result.targets) or "")
-  end
-
   self.nextStep = result.next
   self.laterStep = result.later and result.later[1] or nil
-  if ns.Settings.get("showNext") and result.next then
-    self.nextLine:SetText(ns.Display.nextHint(result.next))
-  else
-    self.nextLine:SetText("")
-  end
-
-  if self.pickupLine then
-    self.pickupLine:SetText(ns.Display.pickupHint(result.pickups, 3) or "")
-  end
-  if self.laterLine then
-    self.laterLine:SetText(ns.Display.laterHint(result.later) or "")
-  end
-  if self.awayLine then
-    self.awayLine:SetText(ns.Display.awayHint(result.away) or "")
-  end
-  if self.travelLine then
-    self.travelLine:SetText(ns.Display.travelLine(result) or "")
-  end
-  if self.trainLine then
-    self.trainLine:SetText(ns.Display.reminderLines(result) or "")
-  end
-  if self.partyLine then
-    self.partyLine:SetText(ns.Display.partyBlock(result) or "")
-  end
-  if self.skippedLine then
-    local progress = ns.Progress.forGuide(guide.id)
-    self.skippedLine:SetText(ns.Display.skippedLine(progress, guide) or "")
-  end
   self:syncUndo()
   self:syncTimer(true)
 
