@@ -117,13 +117,17 @@ H.describe("skip and previous", function()
     H.eq(F.currentId(g, w, p), "goto-camp")
   end)
 
-  H.it("skipping a required quest also skips its follow-up chain", function()
+  H.it("a follower of a skipped required quest waits: not current, not done", function()
     local g, p = F.guide(), F.progress()
     local w = F.world()
     ns.Engine.skip(p, g.steps[1]) -- skip quest 1
     ns.Engine.markDone(p, g.steps[4]) -- pass goto
-    -- q2 requires 1, which was skipped and is not in the log
+    -- q2 requires 1, which was skipped and is not in the log: q2 waits
+    -- (fix/skip-cascade), so it is passed over but never counted as done.
     H.eq(F.currentId(g, w, p), "side-a")
+    local q2a = ns.Engine.findStep(g, "q2-a")
+    H.isFalse((ns.Engine.stepSatisfied(q2a, w, p, g)))
+    H.eq(ns.Engine.waitsOnSkipped(q2a, w, p), 1)
   end)
 
   H.it("skipping a side quest does not skip a later unrelated quest", function()

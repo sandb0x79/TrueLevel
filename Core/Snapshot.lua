@@ -115,9 +115,47 @@ end
 -- character switch reloads the UI, so this never mixes characters.
 local knownDone = {}
 
+-- Negative per-id answers, id -> GetTime() when asked. App:capture runs on
+-- many events, so a "not done" answer is reused for NOT_DONE_TTL seconds;
+-- QUEST_TURNED_IN forgets them all (Snapshot.forgetNotDone), so a turn-in
+-- is seen on the next capture, not a minute later.
+local knownNotDone = {}
+Snapshot.NOT_DONE_TTL = 60
+
+-- True once the bulk completion call answered {} this session. A client
+-- whose bulk call exists but returns nothing is not asked again; the
+-- per-id path answers instead. Reset with the caches below.
+local bulkEmpty = false
+
+-- Ask the bulk completion call again (PLAYER_ENTERING_WORLD: a loading
+-- screen can turn an empty answer into a real one).
+function Snapshot.rearmBulk()
+  bulkEmpty = false
+end
+
 -- Forget the carried completions (tests that reset the mock client).
 function Snapshot.resetCompletedCache()
   knownDone = {}
+  knownNotDone = {}
+  bulkEmpty = false
+end
+
+-- Forget the cached "not done" answers (a quest was just turned in). The
+-- turned-in quest itself is carried as done, so a client flag that lags
+-- the event cannot re-cache it as not done for a minute.
+function Snapshot.forgetNotDone(turnedIn)
+  knownNotDone = {}
+  if turnedIn and not (ns.QuestDB and ns.QuestDB.isRepeatable and ns.QuestDB.isRepeatable(turnedIn)) then
+    knownDone[turnedIn] = true
+  end
+end
+
+local function nowSeconds()
+  local C = ns.Compat
+  if C and C.time then
+    return C.time()
+  end
+  return GetTime and GetTime() or nil
 end
 
 function Snapshot.capture(guide)
@@ -142,8 +180,14 @@ function Snapshot.capture(guide)
     end
   end
 
-  local allDone = C.getAllCompletedQuestIDs and C.getAllCompletedQuestIDs()
-  if type(allDone) == "table" then
+  local allDone = not bulkEmpty and C.getAllCompletedQuestIDs and C.getAllCompletedQuestIDs()
+  -- An empty bulk answer is no answer (fix/skip-cascade): a client whose
+  -- bulk call exists but returns {} would otherwise never be asked per id,
+  -- and every quest would read as not done.
+  if type(allDone) == "table" and #allDone == 0 then
+    bulkEmpty = true
+  end
+  if type(allDone) == "table" and #allDone > 0 then
     knownDone = {}
     for i = 1, #allDone do
       world.completed[allDone[i]] = true
@@ -178,13 +222,22 @@ function Snapshot.capture(guide)
     for id in pairs(knownDone) do
       world.completed[id] = true
     end
+    -- A "not done" answer younger than NOT_DONE_TTL is reused, not re-asked.
+    local now = nowSeconds()
     for i = 1, #ids do
       local id = ids[i]
-      if not knownDone[id] and C.isQuestCompleted(id) then
-        if not (ns.QuestDB and ns.QuestDB.isRepeatable and ns.QuestDB.isRepeatable(id)) then
-          knownDone[id] = true
+      local askedAt = knownNotDone[id]
+      local fresh = askedAt and now and (now - askedAt) < Snapshot.NOT_DONE_TTL
+      if not knownDone[id] and not fresh then
+        if C.isQuestCompleted(id) then
+          knownNotDone[id] = nil
+          if not (ns.QuestDB and ns.QuestDB.isRepeatable and ns.QuestDB.isRepeatable(id)) then
+            knownDone[id] = true
+          end
+          world.completed[id] = true
+        elseif now then
+          knownNotDone[id] = now
         end
-        world.completed[id] = true
       end
     end
   end

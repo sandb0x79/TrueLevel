@@ -1868,6 +1868,11 @@ Compat.API_CHECK = {
   { "C_SuperTrack.SetSuperTrackedUserWaypoint", function() return C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint end },
   { "C_QuestLog.GetQuestLink", function() return C_QuestLog and C_QuestLog.GetQuestLink end },
   { "GetQuestLink", function() return GetQuestLink end },
+  -- Quest completion: Snapshot asks the bulk call, else the per-id flag.
+  -- "yes" only means the function exists, not that it answers truthfully.
+  { "C_QuestLog.IsQuestFlaggedCompleted", function() return C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted end },
+  { "C_QuestLog.GetAllCompletedQuestIDs", function() return C_QuestLog and C_QuestLog.GetAllCompletedQuestIDs end },
+  { "GetQuestsCompleted", function() return GetQuestsCompleted end },
   { "ChatFrameUtil.InsertLink", function() return ChatFrameUtil and ChatFrameUtil.InsertLink end },
   { "ChatEdit_InsertLink", function() return ChatEdit_InsertLink end },
   { "UnitIsPlayer", function() return UnitIsPlayer end },

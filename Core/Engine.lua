@@ -394,22 +394,55 @@ function Engine.isOptionalDeferred(step, world, guide)
   return false
 end
 
-local function requiredQuestsSkipped(step, world, progress)
-  local req = step.requiresQuest
-  if not req or #req == 0 then
-    return false
+-- A skipped quest never satisfies a prerequisite (fix/skip-cascade): a step
+-- whose guide requiresQuest names a /tl skip'd quest that is not done WAITS.
+-- It is not satisfied, so it is not counted as progress, and the planner's
+-- requiresQuest gate holds it (and records "waits on X (skipped)" for
+-- /tl why). This helper only keeps such a step from being picked as the
+-- current step by the plain guide walk or by Previous. Returns the skipped
+-- requirement it waits on, or nil. A live offer of the step's quest
+-- (Availability.offeredNow) wins, the same as the planner's gate.
+function Engine.waitsOnSkipped(step, world, progress, guide)
+  local req = step and step.requiresQuest
+  local skipped = progress and progress.skippedQuests
+  if not skipped then
+    return nil
   end
-  local anySkippedMissing = false
-  local anyPresent = false
+  if (not req or #req == 0) and guide and step
+    and (step.kind == "complete" or step.kind == "buy") then
+    -- A complete or buy step carries no requiresQuest: it waits when its
+    -- quest's own accept step in the guide waits (quest not yet in the log).
+    local q = step.quest
+    local idx = q and Engine.guideIndex(guide)
+    local accepts = idx and idx.acceptsOf[q]
+    if accepts and not Engine.questOn(world, q) and not Engine.questDone(world, q) then
+      for i = 1, #accepts do
+        local r = Engine.waitsOnSkipped(accepts[i], world, progress)
+        if r then
+          return r
+        end
+      end
+    end
+    return nil
+  end
+  if not req or #req == 0 then
+    return nil
+  end
+  local q = step.quest
+  if q and (Engine.questOn(world, q) or Engine.questDone(world, q)) then
+    return nil
+  end
   for i = 1, #req do
-    local q = req[i]
-    if Engine.questDone(world, q) or Engine.questOn(world, q) then
-      anyPresent = true
-    elseif progress.skippedQuests[q] then
-      anySkippedMissing = true
+    local r = req[i]
+    if skipped[r] and not Engine.questDone(world, r) and not Engine.questOn(world, r) then
+      local A = ns.Availability
+      if q and A and A.offeredNow and A.offeredNow(q, world) then
+        return nil
+      end
+      return r
     end
   end
-  return anySkippedMissing and not anyPresent
+  return nil
 end
 
 local function questOverrideSkip(step, world, progress)
@@ -425,8 +458,9 @@ local function questOverrideSkip(step, world, progress)
   return true
 end
 
--- complete/turnin of a quest whose accept was skipped or whose prereq
--- chain was skipped, and which is not actually in the log.
+-- complete/turnin of a quest whose own accept step was skipped, and which
+-- is not actually in the log. An accept that only waits on a skipped
+-- prerequisite does not count: its quest is not skipped, it waits.
 local function sameQuestAcceptSkipped(step, world, progress, guide)
   if not step.quest or not guide then
     return false
@@ -442,9 +476,6 @@ local function sameQuestAcceptSkipped(step, world, progress, guide)
   for i = 1, #accepts do
     local s = accepts[i]
     if progress.skipped[s.id] then
-      return true
-    end
-    if requiredQuestsSkipped(s, world, progress) then
       return true
     end
   end
@@ -464,11 +495,9 @@ function Engine.stepSatisfied(step, world, progress, guide)
   if questOverrideSkip(step, world, progress) then
     return true, "quest-skipped"
   end
-  -- Follow-up chain skip, but never hide a quest the player actually has.
+  -- Own-quest skip on a later step, but never hide a quest the player has.
+  -- A skipped PREREQUISITE satisfies nothing here: see Engine.waitsOnSkipped.
   if not Engine.questOn(world, step.quest) and not Engine.questDone(world, step.quest) then
-    if requiredQuestsSkipped(step, world, progress) then
-      return true, "prereq-skipped"
-    end
     if sameQuestAcceptSkipped(step, world, progress, guide) then
       return true, "quest-skipped"
     end
@@ -640,7 +669,9 @@ resolveInner = function(guide, world, progress)
         doneCount = doneCount + 1
       end
     end
-    if not ok then
+    -- A step waiting on a skipped prerequisite is open (not done) but is
+    -- never the plain walk's current or next step.
+    if not ok and not Engine.waitsOnSkipped(step, world, progress, guide) then
       if not current then
         current = step
         currentIndex = i
@@ -1058,7 +1089,9 @@ function Engine.previous(guide, world, progress)
       local ok, why = Engine.stepSatisfied(step, world, progress, guide)
       if not Engine.questStepLive(step, world) then
         -- 0.11.0: never pin quest work for a quest the player does not have.
-      elseif ok and (why == "quest-skipped" or why == "prereq-skipped" or why == "grey" or why == "later-progress" or why == "out-of-bracket" or why == "objectives-open" or why == "not-in-log") then
+      elseif not ok and Engine.waitsOnSkipped(step, world, progress, guide) then
+        -- Waits on a skipped prerequisite: never pinned, walk past it.
+      elseif ok and (why == "quest-skipped" or why == "grey" or why == "later-progress" or why == "out-of-bracket" or why == "objectives-open" or why == "not-in-log") then
         -- Cascade from an earlier skip, unready turn-in, or a mid-route join.
       else
         -- World already satisfies it (turned in, etc.). Pin for display only.
