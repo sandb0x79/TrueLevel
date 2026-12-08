@@ -940,8 +940,8 @@ ns.Registry.register({
       loc(STV, "Stranglethorn Vale", 28.6, 75.9, "Dizzy One-Eye"), Vq(37, { requiresQuest = { 595 }, optional = true })),
 
     S("a30-mastery-192-c", "complete", 192, "Panther Mastery",
-      "Kill 10 Shadowmaw Panthers south of Grom'gol (stealthed).",
-      loc(STV, "Stranglethorn Vale", 39.0, 35.0), Vq(33)),
+      "Kill 10 Shadowmaw Panthers (stealthed) southeast of Grom'gol around 39, 37, or in the northeast hills around 47, 25.",
+      loc(STV, "Stranglethorn Vale", 39.5, 37.2), Vq(33)),
     S("a30-mastery-187-c", "complete", 187, "Tiger Mastery",
       "Kill 10 Elder Stranglethorn Tigers around the Zuuldaia plateau.",
       loc(STV, "Stranglethorn Vale", 32.0, 18.0), Vq(33)),
