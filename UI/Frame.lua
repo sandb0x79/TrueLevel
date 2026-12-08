@@ -704,6 +704,20 @@ function UI:syncTimer(noReflow)
   end
 end
 
+-- 0.17.5: redraw the reminder lines between re-plans (PLAYER_MONEY moves
+-- the "Mount:" line). Only while a step is shown; refits only on change.
+function UI:syncReminders()
+  local line, result = self.trainLine, ns.lastResult
+  if not line or not result or not result.current then
+    return
+  end
+  local text = ns.Display.reminderLines(result) or ""
+  if text ~= (line:GetText() or "") then
+    line:SetText(text)
+    self:fitHeight()
+  end
+end
+
 function UI:toggleSkipList()
   local m = self.skipMenu
   if m and m:IsShown() then

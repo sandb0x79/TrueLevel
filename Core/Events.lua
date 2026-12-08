@@ -173,6 +173,11 @@ function Events.timerPoll(levelHint)
   if ns.UI and ns.UI.syncTimer then
     ns.UI:syncTimer()
   end
+  -- 0.17.5 mount savings: the gold clock follows the timer's non-AFK
+  -- seconds (arithmetic only, no client call).
+  if ns.Mount and charDB then
+    ns.Mount.tick(ns.Mount.session(), ns.Mount.db(charDB), ns.timerSession.active)
+  end
 end
 
 -- The footer line refreshes on this beat between XP events.
@@ -389,8 +394,18 @@ handlers.PLAYER_LOGOUT = function()
   Events.timerPoll()
 end
 local function onTrainer()
+  local rec
   if ns.Trainer then
-    ns.Trainer.capture()
+    rec = ns.Trainer.capture()
+  end
+  -- 0.17.5 mount savings: the riding price and whether riding is known.
+  -- Trainer.capture skips profession trainers, so read the list here then.
+  if ns.Mount then
+    local services = rec and rec.services
+    if not services and ns.Compat.trainerServices then
+      services = ns.Compat.trainerServices()
+    end
+    ns.Mount.onTrainer(services)
   end
   return queueResolve("trainer")
 end
@@ -402,6 +417,17 @@ handlers.TRAINER_CLOSED = questEvent("trainer")
 handlers.MERCHANT_SHOW = function()
   if ns.Vendor then
     ns.Vendor.onMerchantShow()
+  end
+  -- 0.17.5 mount savings: a mount vendor's real price replaces the estimate.
+  if ns.Mount then
+    ns.Mount.onMerchant()
+  end
+end
+-- 0.17.5 mount savings: count income and refresh the "Mount:" line. No
+-- re-plan.
+handlers.PLAYER_MONEY = function()
+  if ns.Mount then
+    ns.Mount.onMoney()
   end
 end
 handlers.MERCHANT_CLOSED = function()

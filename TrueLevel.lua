@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.17.4"
+ns.version = "0.17.5"
 ns.debug = false
 
 local function printMsg(msg)
@@ -188,6 +188,10 @@ function App:apply(reason, plan)
   -- 0.17.4: the log-full hint, once per resolve (Core/Cleanup.lua).
   if ns.Cleanup then
     result.logFull = ns.Cleanup.logFullHint(world.questCount, world.questCap or ns.Cleanup.DEFAULT_CAP, result)
+  end
+  -- 0.17.5: mount savings, once per resolve (Core/Mount.lua).
+  if ns.Mount then
+    result.mount = ns.Mount.refresh()
   end
   ns.lastResult = result
   -- 0.17.0 suggestion log: works only when the top step changed.

@@ -1685,6 +1685,100 @@ function Compat.merchantItemIDs()
   return out
 end
 
+-- 0.17.5 mount savings (Core/Mount.lua). Item class 15 (Miscellaneous),
+-- subclass 5 (Mount).
+Compat.MOUNT_ITEM_CLASS = 15
+Compat.MOUNT_ITEM_SUBCLASS = 5
+
+-- Price (copper, as listed: any reputation discount included) and
+-- usability of merchant row `i`, or nil. C_MerchantFrame first, then the
+-- classic global (name, texture, price, quantity, numAvailable,
+-- isPurchasable, isUsable).
+local function merchantRow(i)
+  if C_MerchantFrame and C_MerchantFrame.GetItemInfo then
+    local ok, info = pcall(C_MerchantFrame.GetItemInfo, i)
+    if ok and type(info) == "table" then
+      local usable = info.isUsable
+      if Compat.isSecret(usable) then
+        usable = nil
+      end
+      return plainNumber(info.price), usable
+    end
+  end
+  if type(GetMerchantItemInfo) == "function" then
+    local ok, _, _, price, _, _, _, usable = pcall(GetMerchantItemInfo, i)
+    if ok then
+      if Compat.isSecret(usable) then
+        usable = nil
+      end
+      return plainNumber(price), usable
+    end
+  end
+  return nil
+end
+
+-- Mount items the open merchant sells as { itemID, price, usable }, or nil
+-- when the API is missing. Only mount rows pay for the price read.
+function Compat.merchantMounts()
+  if type(GetMerchantNumItems) ~= "function" or type(GetMerchantItemID) ~= "function" then
+    return nil
+  end
+  local out = {}
+  local n = plainNumber(GetMerchantNumItems()) or 0
+  for i = 1, n do
+    local id = plainNumber(GetMerchantItemID(i))
+    local classID, subID = Compat.itemClass(id)
+    if classID == Compat.MOUNT_ITEM_CLASS and subID == Compat.MOUNT_ITEM_SUBCLASS then
+      local price, usable = merchantRow(i)
+      if price then
+        out[#out + 1] = { itemID = id, price = price, usable = usable }
+      end
+    end
+  end
+  return out
+end
+
+-- Riding spells (Apprentice, Journeyman, Expert, Artisan Riding).
+Compat.RIDING_SPELLS = { 33388, 33391, 34090, 34091 }
+
+-- Does the player know riding? true / false, or nil when no API answers.
+-- The riding spells first (IsPlayerSpell, then IsSpellKnown), then a
+-- skill line whose name contains "Riding" (classic era riding skills).
+function Compat.ridingKnown()
+  local answered = false
+  local spellCheck = (type(IsPlayerSpell) == "function" and IsPlayerSpell)
+    or (type(IsSpellKnown) == "function" and IsSpellKnown) or nil
+  if spellCheck then
+    for i = 1, #Compat.RIDING_SPELLS do
+      local ok, v = pcall(spellCheck, Compat.RIDING_SPELLS[i])
+      if ok and not Compat.isSecret(v) then
+        answered = true
+        if v then
+          return true
+        end
+      end
+    end
+  end
+  if type(GetNumSkillLines) == "function" and type(GetSkillLineInfo) == "function" then
+    local ok, n = pcall(GetNumSkillLines)
+    n = ok and plainNumber(n) or 0
+    for i = 1, n do
+      local okLine, name = pcall(GetSkillLineInfo, i)
+      name = okLine and Compat.safeString(name) or nil
+      if name then
+        answered = true
+        if string.lower(name):find("riding", 1, true) then
+          return true
+        end
+      end
+    end
+  end
+  if answered then
+    return false
+  end
+  return nil
+end
+
 -- /tl apicheck: which Mainline C_ functions and classic globals answer on
 -- this client. One line each, "yes" or "no".
 Compat.API_CHECK = {
@@ -1808,6 +1902,13 @@ Compat.API_CHECK = {
   { "AbandonQuest", function() return AbandonQuest end },
   { "GetQuestLogIndexByID", function() return GetQuestLogIndexByID end },
   { "MAX_QUESTLOG_QUESTS", function() return MAX_QUESTLOG_QUESTS end },
+  -- 0.17.5 mount savings (Core/Mount.lua)
+  { "C_MerchantFrame.GetItemInfo", function() return C_MerchantFrame and C_MerchantFrame.GetItemInfo end },
+  { "GetMerchantItemInfo", function() return GetMerchantItemInfo end },
+  { "IsPlayerSpell", function() return IsPlayerSpell end },
+  { "IsSpellKnown", function() return IsSpellKnown end },
+  { "GetNumSkillLines", function() return GetNumSkillLines end },
+  { "GetSkillLineInfo", function() return GetSkillLineInfo end },
 }
 
 function Compat.apiReport()

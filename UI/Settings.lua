@@ -50,6 +50,9 @@ local function apply(key, value)
     end
   elseif key == "showTimer" and ns.UI and ns.UI.syncTimer then
     ns.UI:syncTimer()
+  elseif key == "showMount" and ns.Mount then
+    -- 0.17.5: no re-plan; recompute the "Mount:" line and redraw it.
+    ns.Mount.onMoney()
   elseif key == "locked" and ns.UI then
     ns.UI:applyLock()
   elseif key == "showTargetButton" and ns.TargetButton then
@@ -313,6 +316,9 @@ function SettingsUI:create()
   -- 0.16.0 party sync (Core/Party.lua)
   widgets[#widgets + 1] = checkbox(panel, "Party sync (share step and quest progress with TrueLevel party members)", "partySync", -1298)
   widgets[#widgets + 1] = checkbox(panel, "Party-aware routing (prefer quests shared with a member in your zone)", "partyRouting", -1324)
+
+  -- 0.17.5 mount savings (Core/Mount.lua)
+  widgets[#widgets + 1] = checkbox(panel, "Mount savings line from level 30 (gold for riding at 40)", "showMount", -1350)
 
   widgets[#widgets + 1] = cycle(panel, "Efficiency", "efficiencyMode", -440, EFFICIENCY_MODES, ns.Display.efficiencyModeLabel)
   widgets[#widgets + 1] = slider(panel, "Max quest level above you", "overLevel", -468, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)

@@ -28,6 +28,7 @@ local function printHelp()
   ns.print("  /tl debug        toggle debug prints")
   ns.print("  /tl arrowdebug   print arrow facing/bearing/world positions")
   ns.print("  /tl timer        time per level and session XP/h (reset clears the session)")
+  ns.print("  /tl mount        mount savings: training, mount, gold/h, projected gold at 40")
   ns.print("  /tl stats        suggestion log: follow rate, minutes per step, skip rate, XP/h (reset clears)")
   ns.print("  /tl blocked      blocked-call log (clear empties it)")
   ns.print("  /tl cleanup      quests in your log the plan does not use (you choose what to abandon)")
@@ -252,6 +253,20 @@ SlashCmdList["TRUELEVEL"] = function(msg)
       return
     end
     local lines = ns.Timer.report(ns.timerSession, ns.Timer.db(ns.charDB or TrueLevelCharDB), ns.Compat.hasAFKCheck())
+    for i = 1, #lines do
+      ns.print(lines[i])
+    end
+  elseif cmd == "mount" then
+    -- 0.17.5 mount savings: training, mount, gold now, gold/h, gold at 40.
+    if ns.Events and ns.Events.timerPoll then
+      ns.Events.timerPoll()
+    end
+    local st = ns.Mount.refresh()
+    if not st then
+      ns.print("Mount savings: no character data yet.")
+      return
+    end
+    local lines = ns.Mount.report(st, ns.Mount.db(ns.charDB or TrueLevelCharDB))
     for i = 1, #lines do
       ns.print(lines[i])
     end

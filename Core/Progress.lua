@@ -75,6 +75,8 @@ function Progress.defaultsAccount()
       -- 0.16.0 party sync (Core/Party.lua)
       partySync = true,
       partyRouting = true,
+      -- 0.17.5 mount savings line (Core/Mount.lua)
+      showMount = true,
     },
     -- 0.10.1: lowest UnitLevel seen per objective npc id (bounded).
     mobLevels = {},

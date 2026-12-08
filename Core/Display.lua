@@ -125,6 +125,16 @@ function Display.logFullLine(result)
   return type(s) == "string" and s ~= "" and s or nil
 end
 
+-- 0.17.5: "Mount: 23g / 120g, on track for 40" (Core/Mount.lua), set once
+-- per resolve by App:apply and again on PLAYER_MONEY.
+function Display.mountLine(result)
+  local st = result and result.mount
+  if not st or not ns.Mount then
+    return nil
+  end
+  return ns.Mount.line(st)
+end
+
 function Display.reminderLines(result)
   local bits = {}
   local lf = Display.logFullLine(result)
@@ -150,6 +160,10 @@ function Display.reminderLines(result)
   local cq = Display.classLine(result)
   if cq then
     bits[#bits + 1] = cq
+  end
+  local m = Display.mountLine(result)
+  if m then
+    bits[#bits + 1] = m
   end
   if #bits == 0 then
     return nil
