@@ -135,9 +135,146 @@ function Arrow:setEnabled(enabled)
   end
 end
 
+-- 0.16.4: in-area targets. While you stand in a kill / loot / object area
+-- the arrow points at the nearest known spawn of a still-open objective.
+-- The list is built once per resolve (on the first in-area tick after
+-- Arrow:update), at most IN_AREA_MAX points on the step's map, each
+-- converted to world yards once. A tick only scans that list.
+Arrow.IN_AREA_MAX = 200
+
+-- A map's percent -> world yards transform from three conversions. World
+-- position is linear in map percent on one uiMap, so the player's world
+-- position each tick costs no client map call.
+local function mapFrame(mapID)
+  local c, ox, oy = ns.Compat.worldPosFromMap(mapID, 0, 0)
+  local _, ex, ey = ns.Compat.worldPosFromMap(mapID, 100, 0)
+  local _, sx, sy = ns.Compat.worldPosFromMap(mapID, 0, 100)
+  if not (ox and oy and ex and ey and sx and sy) then
+    return nil
+  end
+  return {
+    continent = c,
+    ox = ox,
+    oy = oy,
+    xX = (ex - ox) / 100,
+    xY = (ey - oy) / 100,
+    yX = (sx - ox) / 100,
+    yY = (sy - oy) / 100,
+  }
+end
+
+local function frameWorld(f, x, y)
+  return f.ox + x * f.xX + y * f.yX, f.oy + x * f.xY + y * f.yY
+end
+
+-- { mapID, continent, points = { {wx, wy, name}, ... }, frames = { [map] = frame } }
+function Arrow:buildInAreaTargets(step, px, py)
+  local mapID = (step.where and step.where.mapID) or (self.world and self.world.mapID)
+  local list = { mapID = mapID, points = {}, frames = {} }
+  local raw = ns.Areas.inAreaPoints(step, self.world, mapID, px, py, Arrow.IN_AREA_MAX)
+  for i = 1, #raw do
+    local c, wx, wy = ns.Compat.worldPosFromMap(mapID, raw[i].x, raw[i].y)
+    if wx and wy then
+      list.continent = list.continent or c
+      list.points[#list.points + 1] = { wx = wx, wy = wy, name = raw[i].name }
+    end
+  end
+  if #list.points > 0 then
+    list.frames[mapID] = mapFrame(mapID) or false
+  end
+  return list
+end
+
+-- Nearest cached point to the player at map percent (x, y) on usedMap:
+-- point, yards. Nil when nothing is known or the player cannot be placed.
+function Arrow:nearestInArea(step, usedMap, x, y)
+  if self.inAreaStep ~= step or not self.inAreaList then
+    -- The player's map percent only ranks points for the cap when both
+    -- sit on the same map.
+    local stepMap = step.where and step.where.mapID
+    local px, py
+    if not stepMap or stepMap == usedMap then
+      px, py = x, y
+    end
+    self.inAreaStep = step
+    self.inAreaList = self:buildInAreaTargets(step, px, py)
+  end
+  local list = self.inAreaList
+  if #list.points == 0 or not x or not y then
+    return nil
+  end
+  usedMap = usedMap or list.mapID
+  local frame = list.frames[usedMap]
+  if frame == nil then
+    -- The player reads on another uiMap (a city sub-map): one frame, kept.
+    frame = mapFrame(usedMap) or false
+    list.frames[usedMap] = frame
+  end
+  if not frame or (frame.continent and list.continent and frame.continent ~= list.continent) then
+    return nil
+  end
+  local pwx, pwy = frameWorld(frame, x, y)
+  local best, bestD2
+  for i = 1, #list.points do
+    local p = list.points[i]
+    local dx, dy = p.wx - pwx, p.wy - pwy
+    local d2 = dx * dx + dy * dy
+    if not bestD2 or d2 < bestD2 then
+      best, bestD2 = p, d2
+    end
+  end
+  return best, math.sqrt(bestD2), pwx, pwy
+end
+
+-- Turn the arrow art to a rotation (nil: facing unknown, dim it).
+function Arrow:pointAt(rotation)
+  if rotation == nil then
+    -- Indoors / loading: GetPlayerFacing can be nil. Do not guess a sign.
+    self.tex:SetAlpha(0.7)
+    return
+  end
+  if self.useSheet then
+    local frame = ns.Util.arrowFrame(rotation)
+    local u0, u1, v0, v1 = ns.Util.arrowTexCoord(frame)
+    self.tex:SetTexCoord(u0, u1, v0, v1)
+  else
+    self.tex:SetRotation(rotation)
+  end
+  self.tex:SetAlpha(1)
+end
+
+-- The in-area display: nearest open spawn, or one faded "In area" label.
+function Arrow:showInArea(step, usedMap, x, y)
+  local p, yards, pwx, pwy = self:nearestInArea(step, usedMap, x, y)
+  local label = ns.L["IN_AREA"] or "In area"
+  if not p then
+    self.tex:SetAlpha(0.22)
+    if self:captionEnabled() then
+      self.dist:SetText("")
+      self:setCaption(label)
+    else
+      self.dist:SetText(label)
+      self:setCaption("")
+    end
+    return
+  end
+  local facing = ns.Compat.playerFacing()
+  local rotation
+  local bearing = ns.Util.worldBearing(pwx, pwy, p.wx, p.wy)
+  if bearing ~= nil and facing ~= nil then
+    rotation = bearing - facing + (ns.Util.ARROW_ART_OFFSET or 0)
+  end
+  self:pointAt(rotation)
+  self.dist:SetText(ns.Display.formatYards(yards))
+  self:setCaption(p.name)
+end
+
 function Arrow:update(step, world)
   self.step = step
   self.world = world
+  -- A new resolve rebuilds the in-area targets on the next in-area tick.
+  self.inAreaList = nil
+  self.inAreaStep = nil
   -- Area objectives use clustered overlays, not a Blizzard pin. Drop a
   -- leftover waypoint TrueLevel placed so a previous pickup does not stick.
   -- clearWaypoint never touches a waypoint the player set themselves.
@@ -204,9 +341,7 @@ function Arrow:tick()
     return
   end
   if step.inArea then
-    self.tex:SetAlpha(0.22)
-    self.dist:SetText(ns.L["IN_AREA"] or "In area")
-    self:setCaption(ns.L["IN_AREA"] or "In area")
+    self:showInArea(step, usedMap, x, y)
     return
   end
   if not x then
@@ -219,19 +354,7 @@ function Arrow:tick()
   local facing = ns.Compat.playerFacing()
   local aim = ns.Util.arrowAim(usedMap, x, y, targetMap or usedMap, tx, ty, facing)
   self.lastAim = aim
-  if aim.rotation ~= nil then
-    if self.useSheet then
-      local frame = ns.Util.arrowFrame(aim.rotation)
-      local u0, u1, v0, v1 = ns.Util.arrowTexCoord(frame)
-      self.tex:SetTexCoord(u0, u1, v0, v1)
-    else
-      self.tex:SetRotation(aim.rotation)
-    end
-    self.tex:SetAlpha(1)
-  else
-    -- Indoors / loading: GetPlayerFacing can be nil. Do not guess a sign.
-    self.tex:SetAlpha(0.7)
-  end
+  self:pointAt(aim.rotation)
   local yards = ns.Compat.worldDistance(usedMap or targetMap, x, y, targetMap or usedMap, tx, ty)
   local sameMap = not targetMap or not usedMap or targetMap == usedMap
   if step.locationUnverified or step.preciseArrow == false then

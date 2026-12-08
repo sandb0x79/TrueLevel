@@ -805,6 +805,92 @@ function Areas.allClustersForQuest(id, world)
   return clusters
 end
 
+-- 0.16.4: what the arrow points at while you stand in the objective area.
+-- Every known spawn of the step's still-open objectives on mapID, as
+-- { x =, y =, name = } map percents. Creatures come from the Targets: line
+-- (Targeting.candidatesForQuest: open objectives only, named) after the
+-- area circles' mob-level rule (Targeting.fitCandidates + levelCap).
+-- Objects have no level: direct object objectives (q[18]) count while an
+-- objective of no monster / item type may be open, drop objects (q[19])
+-- while an item objective is open. Past cap points, the ones nearest
+-- (px, py) in map percent are kept. DB reads only, no client calls.
+function Areas.inAreaPoints(step, world, mapID, px, py, cap)
+  local out = {}
+  local quest = step and step.quest
+  local QD = ns._QD
+  if not quest or not mapID or not QD or not QD.Q or not QD.Q[quest] then
+    return out
+  end
+  local function addEntity(row, name)
+    local packed = row and row[2]
+    if type(packed) ~= "table" or type(name) ~= "string" or name == "" then
+      return
+    end
+    for i = 1, #packed do
+      local ui, pts = packed[i][1], packed[i][2]
+      if ui == mapID and type(pts) == "table" then
+        for j = 1, #pts do
+          local x, y = pts[j][1], pts[j][2]
+          if x and y then
+            out[#out + 1] = { x = x, y = y, name = name }
+          end
+        end
+      end
+    end
+  end
+
+  local T = ns.Targeting
+  if T and T.candidatesForQuest and T.fitCandidates and QD.N then
+    local fit = T.fitCandidates(T.candidatesForQuest(quest, world), Areas.levelCap(world))
+    for i = 1, #fit do
+      addEntity(QD.N[fit[i].npc], fit[i].name)
+    end
+  end
+
+  local q = QD.Q[quest]
+  local O = QD.O
+  local want = T and T.openWant and T.openWant(world, quest) or nil
+  local function addObjects(ids)
+    if type(ids) ~= "table" or not O then
+      return
+    end
+    for i = 1, #ids do
+      local row = O[ids[i]]
+      addEntity(row, row and row[1])
+    end
+  end
+  -- openWant marks both groups open only for an untyped / object objective
+  -- (or a monster and an item objective both open).
+  if not want or (want.kill and want.drop) then
+    addObjects(q[18])
+  end
+  if (not want or want.drop) and type(q[19]) == "table" and QD.I then
+    for i = 1, #q[19] do
+      local drop = QD.I[q[19][i]]
+      addObjects(drop and drop[2])
+    end
+  end
+
+  cap = cap or #out
+  if #out <= cap then
+    return out
+  end
+  if px and py then
+    for i = 1, #out do
+      local dx, dy = out[i].x - px, out[i].y - py
+      out[i].d2 = dx * dx + dy * dy
+    end
+    table.sort(out, function(a, b)
+      return a.d2 < b.d2
+    end)
+  end
+  local kept = {}
+  for i = 1, cap do
+    kept[i] = out[i]
+  end
+  return kept
+end
+
 -- The circles every surface uses (arrow, "In area", map highlight, crowd
 -- check, map click): the level-fit subset. Returns clusters, note.
 function Areas.clustersForQuest(id, world)
