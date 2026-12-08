@@ -627,7 +627,20 @@ function Areas.pointsByMapForQuest(id, Q, N, O, I, Lv)
   if not q then
     return {}
   end
+  -- 0.16.2: one re-plan built the same quest's point list about four times
+  -- over (88 builds, 24 quests). Inside a resolve the default-DB answer is
+  -- kept per quest id. Callers only read the lists (they copy before
+  -- changing anything), so sharing one table is safe.
+  local QD = ns._QD
+  local memo = QD and Q == QD.Q and N == QD.N and O == QD.O and I == QD.I and Lv == QD.Lv
+    and ns.Util.memo("pointsByMap") or nil
+  if memo and memo[id] then
+    return memo[id]
+  end
   local byMap = {}
+  if memo then
+    memo[id] = byMap
+  end
   addEntities(q[17], N, byMap, Lv)
   addEntities(q[18], O, byMap)
   if type(q[19]) == "table" and I then

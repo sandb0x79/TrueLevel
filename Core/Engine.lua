@@ -243,6 +243,59 @@ local function firstIndexOfQuest(guide, quest)
   return idx and idx.firstOfQuest[quest] or nil
 end
 
+-- 0.16.2: laterQuestEvidence and isOptionalDeferred each rescanned the rest
+-- of the guide for every step (O(n^2) per resolve). Inside a resolve the
+-- world is fixed, so one pass records, for the qualifying steps (quest set,
+-- applicable, quest in the log or turned in):
+--   onLast / anyLast:   the highest such step index (log only / log or done)
+--   onFirst / anyFirst: the highest first-index of such a step's quest
+--   reqFirst:           as anyFirst, counting non-optional steps only
+-- "Is there such a step after idx" is then "that maximum > idx": a step of
+-- quest q always sits at or after first(q), so first(q) > idx implies the
+-- step is after idx too. Outside a resolve the scans below still run.
+local function evidenceSummary(guide, world)
+  local memo = ns.Util.memo("evidence")
+  if not memo then
+    return nil
+  end
+  local steps = guide.steps
+  local n = #steps
+  local sum = memo[guide]
+  if sum and sum.world == world and sum.steps == steps and sum.n == n then
+    return sum
+  end
+  local idx = Engine.guideIndex(guide)
+  if not idx then
+    return nil
+  end
+  sum = { world = world, steps = steps, n = n, onLast = 0, anyLast = 0, onFirst = 0, anyFirst = 0, reqFirst = 0 }
+  for j = 1, n do
+    local s = steps[j]
+    local q = s.quest
+    if q and Engine.isApplicable(s, world) then
+      local on = Engine.questOn(world, q)
+      if on or Engine.questDone(world, q) then
+        local first = idx.firstOfQuest[q] or 0
+        sum.anyLast = j
+        if first > sum.anyFirst then
+          sum.anyFirst = first
+        end
+        if not s.optional and first > sum.reqFirst then
+          sum.reqFirst = first
+        end
+        if on then
+          sum.onLast = j
+          if first > sum.onFirst then
+            sum.onFirst = first
+          end
+        end
+      end
+    end
+  end
+  memo[guide] = sum
+  return sum
+end
+
 local function laterQuestEvidence(step, world, guide, logOnly, newQuestOnly)
   if not guide then
     return false
@@ -250,6 +303,13 @@ local function laterQuestEvidence(step, world, guide, logOnly, newQuestOnly)
   local _, idx = Engine.findStep(guide, step.id)
   if not idx then
     return false
+  end
+  local sum = evidenceSummary(guide, world)
+  if sum then
+    if newQuestOnly then
+      return (logOnly and sum.onFirst or sum.anyFirst) > idx
+    end
+    return (logOnly and sum.onLast or sum.anyLast) > idx
   end
   for i = idx + 1, #guide.steps do
     local s = guide.steps[i]
@@ -312,6 +372,10 @@ function Engine.isOptionalDeferred(step, world, guide)
   local _, idx = Engine.findStep(guide, step.id)
   if not idx then
     return false
+  end
+  local sum = evidenceSummary(guide, world)
+  if sum then
+    return sum.reqFirst > idx
   end
   for i = idx + 1, #guide.steps do
     local s = guide.steps[i]
@@ -525,7 +589,19 @@ local function clearStaleQuestSkips(world, progress)
   end
 end
 
+local resolveInner
+
+-- 0.16.2: every Util.memo table lives for exactly one resolve; the planner
+-- work itself is in resolveInner.
 function Engine.resolve(guide, world, progress)
+  local U = ns.Util
+  U.beginMemoScope()
+  local result = resolveInner(guide, world, progress)
+  U.endMemoScope()
+  return result
+end
+
+resolveInner = function(guide, world, progress)
   progress = progress or ns.Progress.newEmpty()
   progress.skipped = progress.skipped or {}
   progress.skippedQuests = progress.skippedQuests or {}

@@ -940,7 +940,38 @@ end
 -- WoW continent axes: world X = north, world Y = west. Do not treat the
 -- vector as (east, north). UnitPosition("player") is not used for aiming:
 -- some builds return (y, x). Convert both ends through this helper instead.
+-- 0.16.2: one re-plan asked for the same few dozen points about 1900
+-- times, and each ask builds two Vector2D objects in the client. While
+-- Engine.resolve runs (Util.memo scope) answers are kept per (map, x, y).
+-- Outside a resolve nothing is cached, so a swapped C_Map (tests, a map
+-- change) is always read fresh.
+local worldPosFromMapUncached
+
 function Compat.worldPosFromMap(mapID, x, y)
+  local memo = ns.Util and ns.Util.memo and ns.Util.memo("worldPos")
+  if not memo or not mapID or type(x) ~= "number" or type(y) ~= "number" or x ~= x or y ~= y then
+    return worldPosFromMapUncached(mapID, x, y)
+  end
+  local byMap = memo[mapID]
+  if not byMap then
+    byMap = {}
+    memo[mapID] = byMap
+  end
+  local byX = byMap[x]
+  if not byX then
+    byX = {}
+    byMap[x] = byX
+  end
+  local hit = byX[y]
+  if not hit then
+    local c, wx, wy = worldPosFromMapUncached(mapID, x, y)
+    hit = { c, wx, wy }
+    byX[y] = hit
+  end
+  return hit[1], hit[2], hit[3]
+end
+
+worldPosFromMapUncached = function(mapID, x, y)
   if not mapID or not x or not y or not (C_Map and C_Map.GetWorldPosFromMapPos) then
     return nil, nil, nil
   end

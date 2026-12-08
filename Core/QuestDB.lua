@@ -47,11 +47,14 @@ function QuestDB.ready()
   return ns._QD and type(ns._QD.Q) == "table"
 end
 
+-- Hot: called thousands of times per re-plan, so QuestDB.ready() is inlined.
 function QuestDB.row(id)
-  if not id or not QuestDB.ready() then
+  local QD = id and ns._QD
+  local Q = QD and QD.Q
+  if type(Q) ~= "table" then
     return nil
   end
-  return ns._QD.Q[id]
+  return Q[id]
 end
 
 -- Sparse: missing P[id] means server-db (0). 1 questie, 2 recorded, 3 manual.
@@ -460,12 +463,56 @@ local function worldToPct(ui, worldX, worldY)
   return math.floor(x * 10 + 0.5) / 10, math.floor(y * 10 + 0.5) / 10
 end
 
+-- 0.16.2: remapPoint depends only on the static bounds table B, yet one
+-- re-plan remapped about 1600 spawn points, each a scan over every map of
+-- the continent. Answers are kept per (preferMap, ui, x, y) until B is
+-- swapped (tests) or the memo reaches REMAP_MEMO_LIMIT points.
+QuestDB.REMAP_MEMO_LIMIT = 20000
+local remapMemo, remapMemoB, remapMemoSize = {}, nil, 0
+QuestDB.remapComputed = 0
+
+local remapPointUncached
+
 -- Barrens' texture covers Dustwallow. If a spawn was assigned to a parent
 -- map, re-project onto the quest's zone (or the smallest containing map).
 function QuestDB.remapPoint(ui, x, y, preferMap)
+  if not ui or type(x) ~= "number" or type(y) ~= "number" or x ~= x or y ~= y then
+    return remapPointUncached(ui, x, y, preferMap)
+  end
+  local B = ns._QD and ns._QD.B
+  if B ~= remapMemoB or remapMemoSize >= QuestDB.REMAP_MEMO_LIMIT then
+    remapMemo, remapMemoB, remapMemoSize = {}, B, 0
+  end
+  local byPrefer = remapMemo[preferMap or false]
+  if not byPrefer then
+    byPrefer = {}
+    remapMemo[preferMap or false] = byPrefer
+  end
+  local byUi = byPrefer[ui]
+  if not byUi then
+    byUi = {}
+    byPrefer[ui] = byUi
+  end
+  local byX = byUi[x]
+  if not byX then
+    byX = {}
+    byUi[x] = byX
+  end
+  local hit = byX[y]
+  if not hit then
+    local u, px, py = remapPointUncached(ui, x, y, preferMap)
+    hit = { u, px, py }
+    byX[y] = hit
+    remapMemoSize = remapMemoSize + 1
+  end
+  return hit[1], hit[2], hit[3]
+end
+
+remapPointUncached = function(ui, x, y, preferMap)
   if not ui or not x or not y then
     return ui, x, y
   end
+  QuestDB.remapComputed = QuestDB.remapComputed + 1
   local worldX, worldY, cont = pctToWorld(ui, x, y)
   if not worldX then
     return ui, x, y

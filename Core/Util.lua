@@ -2,6 +2,34 @@ local ns = TrueLevel
 local Util = {}
 ns.Util = Util
 
+-- 0.16.2: per-resolve memo. Engine.resolve opens a scope; while it is open
+-- Util.memo(name) returns a table that lives until the resolve ends, so a
+-- helper can remember answers that cannot change inside one re-plan (the
+-- world snapshot and the DB are fixed for its duration). Outside a resolve
+-- Util.memo returns nil and every helper computes fresh.
+local memoScope = nil
+
+function Util.beginMemoScope()
+  memoScope = {}
+end
+
+function Util.endMemoScope()
+  memoScope = nil
+end
+
+function Util.memo(name)
+  local scope = memoScope
+  if not scope then
+    return nil
+  end
+  local t = scope[name]
+  if not t then
+    t = {}
+    scope[name] = t
+  end
+  return t
+end
+
 function Util.copy(src)
   local dst = {}
   if not src then
