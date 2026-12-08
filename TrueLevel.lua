@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.16.11"
+ns.version = "0.17.0"
 ns.debug = false
 
 local function printMsg(msg)
@@ -186,6 +186,10 @@ function App:apply(reason, plan)
     result.party = ns.Party.windowLines(world)
   end
   ns.lastResult = result
+  -- 0.17.0 suggestion log: works only when the top step changed.
+  if ns.Stats and ns.charDB then
+    ns.Stats.observe(ns.Stats.db(ns.charDB), result, world, progress, guide, ns.timerSession, ns.Compat.epoch())
+  end
   if ns.Travel and ns.Travel.noteFlight and not world.onTaxi then
     ns.Travel.noteFlight(result)
   end
@@ -283,6 +287,13 @@ local function skippable(step)
   return step
 end
 
+-- 0.17.0 suggestion log: a skip of the shown step marks its record.
+function App.statsSkip()
+  if ns.Stats and ns.charDB then
+    ns.Stats.onSkip(ns.Stats.db(ns.charDB), ns.Compat.epoch())
+  end
+end
+
 function App:skip()
   local world, guide = self:capture()
   if not guide then
@@ -291,6 +302,7 @@ function App:skip()
   local progress = ns.Progress.forGuide(guide.id)
   local step = skippable(self:shownStep(guide, world, progress))
   if step then
+    App.statsSkip()
     ns.Engine.skip(progress, step, guide)
     ns.Progress.saveGuide(guide.id, progress)
     self:afterSkip()
@@ -306,6 +318,7 @@ function App:skipStep()
   local progress = ns.Progress.forGuide(guide.id)
   local step = skippable(self:shownStep(guide, world, progress))
   if step then
+    App.statsSkip()
     ns.Engine.skipStep(progress, step)
     ns.Progress.saveGuide(guide.id, progress)
     self:afterSkip()

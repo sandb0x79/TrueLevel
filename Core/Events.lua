@@ -191,6 +191,10 @@ end
 local seenEnteringWorld = false
 
 handlers.PLAYER_LOGIN = function()
+  -- 0.17.0 suggestion log: a new session unless this is a quick reload.
+  if ns.Stats and ns.charDB then
+    ns.Stats.startSession(ns.Stats.db(ns.charDB), ns.Compat.epoch())
+  end
   queueResolve("login")
   if ns.Travel then
     ns.Compat.hookTakeTaxi(ns.Travel.onTakeTaxi)
@@ -236,6 +240,17 @@ handlers.PLAYER_ENTERING_WORLD = function()
   end)
 end
 
+-- 0.17.0 suggestion log: a quest progress signal (accept, turn-in,
+-- objective update) marks the open record. Called before the re-plan
+-- the same event triggers, so the record closes with it counted.
+function Events.statsProgress(questID)
+  local charDB = ns.charDB
+  if not ns.Stats or not charDB or ns.Compat.isSecret(questID) then
+    return
+  end
+  ns.Stats.onProgress(ns.Stats.db(charDB), tonumber(questID), ns.Compat.epoch())
+end
+
 local function questEvent(reason)
   return function()
     queueResolve(reason)
@@ -246,12 +261,14 @@ handlers.QUEST_ACCEPTED = function(a, b)
   if ns.Recorder then
     ns.Recorder.onQuestAccepted(a, b or a)
   end
+  Events.statsProgress(b or a)
   return resolveNow("accept")
 end
 handlers.QUEST_TURNED_IN = function(questID)
   if ns.Recorder then
     ns.Recorder.onQuestTurnedIn(questID)
   end
+  Events.statsProgress(questID)
   return resolveNow("turnin")
 end
 local function dialogueNpc()
@@ -312,12 +329,14 @@ handlers.QUEST_WATCH_UPDATE = function(questID)
   if ns.Recorder then
     ns.Recorder.onObjective(questID)
   end
+  Events.statsProgress(questID)
   return questEvent("watch")()
 end
 handlers.QUEST_LOG_CRITERIA_UPDATE = function(questID)
   if ns.Recorder then
     ns.Recorder.onObjective(questID)
   end
+  Events.statsProgress(questID)
   return questEvent("criteria")()
 end
 handlers.QUEST_COMPLETE = function()
