@@ -584,7 +584,7 @@ function UI:createMenu()
     return
   end
   local m = CreateFrame("Frame", "TrueLevelMenu", UIParent, "BackdropTemplate")
-  m:SetSize(200, 192)
+  m:SetSize(200, 212)
   m:SetFrameStrata("DIALOG")
   m:SetBackdrop(TOOLTIP_BACKDROP)
   m:SetBackdropColor(0.07, 0.07, 0.08, 0.94)
@@ -642,7 +642,12 @@ function UI:createMenu()
     ns.Settings.set("showMinimap", on)
     ns.print(on and "Minimap button on." or "Minimap button off.")
   end)
-  row(ns.L["HIDE"] or "Hide window", -150, function()
+  row(ns.L["CLEANUP"] or "Log cleanup", -150, function()
+    if ns.CleanupUI then
+      ns.CleanupUI:toggle()
+    end
+  end)
+  row(ns.L["HIDE"] or "Hide window", -170, function()
     self.frame:Hide()
     self:syncHearth()
     ns.Settings.set("hidden", true)

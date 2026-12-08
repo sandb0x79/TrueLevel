@@ -161,6 +161,80 @@ function Compat.getQuestLogInfo(index)
   return nil
 end
 
+-- 0.17.4 log cleanup: how many quests the log holds. Mainline
+-- C_QuestLog.GetMaxNumQuestsCanAccept first, then the classic constant
+-- MAX_QUESTLOG_QUESTS (read only), else nil (Core/Cleanup.lua uses 20).
+function Compat.questLogCap()
+  if has(C_QuestLog, "GetMaxNumQuestsCanAccept") then
+    local ok, n = pcall(C_QuestLog.GetMaxNumQuestsCanAccept)
+    n = ok and tonumber(n) or nil
+    if n and n > 0 then
+      return n
+    end
+  end
+  local n = tonumber(MAX_QUESTLOG_QUESTS)
+  if n and n > 0 then
+    return n
+  end
+  return nil
+end
+
+local function questLogIndex(questID)
+  if has(C_QuestLog, "GetLogIndexForQuestID") then
+    return C_QuestLog.GetLogIndexForQuestID(questID)
+  end
+  if type(GetQuestLogIndexByID) == "function" then
+    return GetQuestLogIndexByID(questID)
+  end
+  return nil
+end
+
+-- 0.17.4 abandon one quest. Call ONLY from a button OnClick (a hardware
+-- event): UI/Cleanup.lua's own Yes button. Select, set, abandon: the
+-- Mainline C_QuestLog path first, else the classic globals. Returns true
+-- when the abandon call was made, false when the client has no way to do
+-- it or the quest is not in the log. A blocked call is logged by
+-- Core/Blocked.lua (/tl blocked).
+function Compat.abandonQuest(questID)
+  if not questID then
+    return false
+  end
+  -- A quest already gone must not let the abandon fall on whatever entry
+  -- happens to be selected.
+  if has(C_QuestLog, "IsOnQuest") and not C_QuestLog.IsOnQuest(questID) then
+    return false
+  end
+  local pick
+  if has(C_QuestLog, "SetSelectedQuest") then
+    pick = function()
+      C_QuestLog.SetSelectedQuest(questID)
+      return true
+    end
+  elseif type(SelectQuestLogEntry) == "function" then
+    pick = function()
+      local index = questLogIndex(questID)
+      if not index or index <= 0 then
+        return false
+      end
+      SelectQuestLogEntry(index)
+      return true
+    end
+  end
+  local setAbandon = (has(C_QuestLog, "SetAbandonQuest") and C_QuestLog.SetAbandonQuest)
+    or (type(SetAbandonQuest) == "function" and SetAbandonQuest) or nil
+  local abandon = (has(C_QuestLog, "AbandonQuest") and C_QuestLog.AbandonQuest)
+    or (type(AbandonQuest) == "function" and AbandonQuest) or nil
+  if not pick or not setAbandon or not abandon then
+    return false
+  end
+  if not pick() then
+    return false
+  end
+  setAbandon()
+  abandon()
+  return true
+end
+
 function Compat.playerLevel()
   if UnitLevel then
     return UnitLevel("player") or 1
@@ -1723,6 +1797,17 @@ Compat.API_CHECK = {
   { "SendAddonMessage", function() return SendAddonMessage end },
   { "IsInRaid", function() return IsInRaid end },
   { "GetNormalizedRealmName", function() return GetNormalizedRealmName end },
+  -- 0.17.4 log cleanup (abandon on the player's own click, log cap)
+  { "C_QuestLog.SetSelectedQuest", function() return C_QuestLog and C_QuestLog.SetSelectedQuest end },
+  { "C_QuestLog.SetAbandonQuest", function() return C_QuestLog and C_QuestLog.SetAbandonQuest end },
+  { "C_QuestLog.AbandonQuest", function() return C_QuestLog and C_QuestLog.AbandonQuest end },
+  { "C_QuestLog.GetLogIndexForQuestID", function() return C_QuestLog and C_QuestLog.GetLogIndexForQuestID end },
+  { "C_QuestLog.GetMaxNumQuestsCanAccept", function() return C_QuestLog and C_QuestLog.GetMaxNumQuestsCanAccept end },
+  { "SelectQuestLogEntry", function() return SelectQuestLogEntry end },
+  { "SetAbandonQuest", function() return SetAbandonQuest end },
+  { "AbandonQuest", function() return AbandonQuest end },
+  { "GetQuestLogIndexByID", function() return GetQuestLogIndexByID end },
+  { "MAX_QUESTLOG_QUESTS", function() return MAX_QUESTLOG_QUESTS end },
 }
 
 function Compat.apiReport()

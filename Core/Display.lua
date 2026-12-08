@@ -119,8 +119,18 @@ function Display.crowdLine(result)
   return c and c.text or nil
 end
 
+-- 0.17.4: "Quest log full: /tl cleanup", set once per resolve by App:apply.
+function Display.logFullLine(result)
+  local s = result and result.logFull
+  return type(s) == "string" and s ~= "" and s or nil
+end
+
 function Display.reminderLines(result)
   local bits = {}
+  local lf = Display.logFullLine(result)
+  if lf then
+    bits[#bits + 1] = lf
+  end
   local c = Display.crowdLine(result)
   if c then
     bits[#bits + 1] = c

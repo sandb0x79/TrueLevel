@@ -265,6 +265,8 @@ local GUARDED = {
   "CreateMacro", "EditMacro", "GetMacroIndexByName", "GetNumMacros",
   -- 0.16.0 party sync
   "IsInGroup", "IsInRaid", "GetNormalizedRealmName", "SendAddonMessage", "RegisterAddonMessagePrefix",
+  -- 0.17.4 log cleanup (abandon on the player's own click)
+  "SelectQuestLogEntry", "SetAbandonQuest", "AbandonQuest", "GetQuestLogIndexByID",
 }
 
 local function stripComments(src)

@@ -176,11 +176,13 @@ function Snapshot.capture(guide)
   end
 
   -- Scan the log so shared / unexpected quests still move the engine.
-  local shown = C.numQuestLogEntries()
+  local shown, numQuests = C.numQuestLogEntries()
+  local logged = 0
   for i = 1, shown do
     local info = C.getQuestLogInfo(i)
     if info and info.questID and not info.isHeader then
       local q = info.questID
+      logged = logged + 1
       if not world.onQuest[q] then
         world.onQuest[q] = {
           complete = C.isQuestCompleteInLog(q),
@@ -190,6 +192,11 @@ function Snapshot.capture(guide)
       end
     end
   end
+  -- 0.17.4 log-full hint (Core/Cleanup.lua): quests in the log and the cap.
+  -- Collapsed headers hide entries from the scan, so the client's quest
+  -- count wins when it is larger.
+  world.questCount = math.max(tonumber(numQuests) or 0, logged)
+  world.questCap = C.questLogCap and C.questLogCap() or nil
 
   world.itemCount = {}
   if ns.QuestDB and ns.QuestDB.vendorRow and C.itemCount and world.onQuest then

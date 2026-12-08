@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.17.3"
+ns.version = "0.17.4"
 ns.debug = false
 
 local function printMsg(msg)
@@ -185,6 +185,10 @@ function App:apply(reason, plan)
   if ns.Party then
     result.party = ns.Party.windowLines(world)
   end
+  -- 0.17.4: the log-full hint, once per resolve (Core/Cleanup.lua).
+  if ns.Cleanup then
+    result.logFull = ns.Cleanup.logFullHint(world.questCount, world.questCap or ns.Cleanup.DEFAULT_CAP, result)
+  end
   ns.lastResult = result
   -- 0.17.0 suggestion log: works only when the top step changed.
   if ns.Stats and ns.charDB then
@@ -208,6 +212,11 @@ function App:apply(reason, plan)
   end
   if ns.TargetButton then
     ns.TargetButton:update(result.targets)
+  end
+  -- 0.17.4: an open Log cleanup panel follows the new plan (an abandon
+  -- re-plans through QUEST_LOG_UPDATE and lands here).
+  if ns.CleanupUI then
+    ns.CleanupUI:refreshIfShown()
   end
   if ns.MapOverlay then
     ns.MapOverlay:show(result.current, world)

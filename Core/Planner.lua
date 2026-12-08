@@ -2273,6 +2273,18 @@ local HORDE_HUBS = {
   { mapID = 1424, map = "Hillsbrad Foothills", hub = "Tarren Mill", x = 62.3, y = 20.8, lo = 20, hi = 33 },
 }
 
+-- 0.17.4: the level at which the route reaches this zone's hub (its lo),
+-- for Core/Cleanup.lua. nil for a zone without a hub row.
+function Planner.hubLevel(mapID, faction)
+  local hubs = faction == "Horde" and HORDE_HUBS or ALLIANCE_HUBS
+  for i = 1, #hubs do
+    if hubs[i].mapID == mapID then
+      return hubs[i].lo
+    end
+  end
+  return nil
+end
+
 local function kalimdor(mapID)
   return mapID and mapID >= 1411 and mapID <= 1452 and not (
     mapID == 1417 or mapID == 1418 or mapID == 1424 or mapID == 1425

@@ -30,6 +30,7 @@ local function printHelp()
   ns.print("  /tl timer        time per level and session XP/h (reset clears the session)")
   ns.print("  /tl stats        suggestion log: follow rate, minutes per step, skip rate, XP/h (reset clears)")
   ns.print("  /tl blocked      blocked-call log (clear empties it)")
+  ns.print("  /tl cleanup      quests in your log the plan does not use (you choose what to abandon)")
   ns.print("  /tl apicheck     which Mainline and classic APIs exist on this client")
   ns.print("  /tl vendor       junk value in bags, durability, ammo, food and water")
   ns.print("  /tl addons       other loaded addons that overlap TrueLevel (off <feature>, on <feature>, mute)")
@@ -290,6 +291,11 @@ SlashCmdList["TRUELEVEL"] = function(msg)
     local lines = ns.Blocked.lines(db)
     for i = 1, #lines do
       ns.print(lines[i])
+    end
+  elseif cmd == "cleanup" then
+    -- 0.17.4 Log cleanup panel (UI/Cleanup.lua): suggestions only.
+    if ns.CleanupUI then
+      ns.CleanupUI:toggle()
     end
   elseif cmd == "vendor" then
     -- 0.13.0 vendor stops: live state, read through Compat.

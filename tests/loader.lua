@@ -14,7 +14,7 @@ end
 
 TrueLevel = {
   addonName = "TrueLevel",
-  version = "0.17.3",
+  version = "0.17.4",
   debug = false,
   L = {},
 }
@@ -58,6 +58,7 @@ local files = {
   "Core/Planner.lua",
   "Core/Perf.lua",
   "Core/Replan.lua",
+  "Core/Cleanup.lua",
   "Guides/Format.lua",
   "Guides/Registry.lua",
   "Guides/Alliance_Human_1_10.lua",

@@ -541,6 +541,10 @@ handlers.PLAYER_REGEN_DISABLED = function()
   if ns.Arrow then
     ns.Arrow:onCombat(true)
   end
+  -- 0.17.4 Log cleanup buttons are off in combat.
+  if ns.CleanupUI then
+    ns.CleanupUI:onCombat(true)
+  end
 end
 
 handlers.PLAYER_REGEN_ENABLED = function()
@@ -549,6 +553,9 @@ handlers.PLAYER_REGEN_ENABLED = function()
   end
   if ns.Arrow then
     ns.Arrow:onCombat(false)
+  end
+  if ns.CleanupUI then
+    ns.CleanupUI:onCombat(false)
   end
   -- Secure hearth button changes asked for during combat.
   if ns.HearthButton then
