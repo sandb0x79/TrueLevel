@@ -559,7 +559,7 @@ function UI:createMenu()
     return
   end
   local m = CreateFrame("Frame", "TrueLevelMenu", UIParent, "BackdropTemplate")
-  m:SetSize(200, 212)
+  m:SetSize(200, 212) -- height set from the row count below
   m:SetFrameStrata("DIALOG")
   m:SetBackdrop(TOOLTIP_BACKDROP)
   m:SetBackdropColor(0.07, 0.07, 0.08, 0.94)
@@ -568,7 +568,9 @@ function UI:createMenu()
   m:EnableMouse(true)
   m:SetClampedToScreen(true)
 
-  local function row(label, y, fn)
+  -- Rows stack from a running y cursor (0.17.14).
+  local y = -10
+  local function row(label, fn)
     local b = CreateFrame("Button", nil, m)
     b:SetPoint("TOPLEFT", 8, y)
     b:SetPoint("RIGHT", -8, 0)
@@ -587,47 +589,58 @@ function UI:createMenu()
       m:Hide()
       fn()
     end)
+    y = y - 20
     return b
   end
 
-  row(ns.L["SKIP"] or "Skip this quest", -10, function()
+  row(ns.L["SKIP"] or "Skip this quest", function()
     ns.App:skip()
   end)
-  row(ns.L["UNSKIP"] or "Unskip last skip", -30, function()
+  row(ns.L["UNSKIP"] or "Unskip last skip", function()
     ns.App:unskip()
   end)
-  row(ns.L["SYNC"] or "Resync from quest log", -50, function()
+  row(ns.L["SYNC"] or "Resync from quest log", function()
     ns.App:resync("manual")
   end)
-  row(ns.L["SETTINGS"] or "Settings", -70, function()
+  row(ns.L["SETTINGS"] or "Settings", function()
     ns.SettingsUI:toggle()
   end)
-  row(ns.L["LOCK"] or "Lock window", -90, function()
+  row(ns.L["LOCK"] or "Lock window", function()
     local locked = not ns.Settings.get("locked")
     ns.Settings.set("locked", locked)
     ns.print(locked and "Window locked." or "Window unlocked.")
   end)
-  row(ns.L["ARROW"] or "Toggle waypoint arrow", -110, function()
+  row(ns.L["ARROW"] or "Toggle waypoint arrow", function()
     local on = not ns.Settings.get("showArrow")
     ns.Settings.set("showArrow", on)
     ns.print(on and "Arrow on." or "Arrow off.")
   end)
-  row(ns.L["MINIMAP"] or "Toggle minimap button", -130, function()
+  row(ns.L["MINIMAP"] or "Toggle minimap button", function()
     local on = not ns.Settings.get("showMinimap")
     ns.Settings.set("showMinimap", on)
     ns.print(on and "Minimap button on." or "Minimap button off.")
   end)
-  row(ns.L["CLEANUP"] or "Log cleanup", -150, function()
+  row(ns.L["CLEANUP"] or "Log cleanup", function()
     if ns.CleanupUI then
       ns.CleanupUI:toggle()
     end
   end)
-  row(ns.L["HIDE"] or "Hide window", -170, function()
+  -- 0.17.14: the Settings General page's Tools the menu has no row for
+  -- yet (Why this step, Skipped quests, Help); same rows, same functions.
+  local tools = ns.SettingsUI and ns.SettingsUI.TOOLS or {}
+  for i = 1, #tools do
+    local tool = tools[i]
+    if tool.inMenu then
+      row(tool.label, tool.run)
+    end
+  end
+  row(ns.L["HIDE"] or "Hide window", function()
     self.frame:Hide()
     self:syncHearth()
     ns.Settings.set("hidden", true)
     ns.print("Hidden. Type /tl to show.")
   end)
+  m:SetHeight(-y + 22)
 
   local catcher = CreateFrame("Button", "TrueLevelMenuCatcher", UIParent)
   catcher:SetAllPoints(UIParent)

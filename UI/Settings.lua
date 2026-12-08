@@ -130,7 +130,237 @@ end
 local SettingsUI = {}
 ns.SettingsUI = SettingsUI
 
-local function checkbox(parent, label, key, y, invert)
+-- 0.17.14 settings pages. Options > AddOns shows "TrueLevel" with a "+";
+-- the first page is the TrueLevel entry itself, the rest are its children,
+-- in this order. toolsHeading titles the page's TOOLS buttons, if any.
+SettingsUI.PAGES = {
+  { id = "general", title = "General", toolsHeading = "Tools" },
+  { id = "window", title = "Window" },
+  { id = "arrowmap", title = "Arrow & map" },
+  { id = "route", title = "Route" },
+  { id = "automation", title = "Automation" },
+  { id = "vendor", title = "Vendor & restock" },
+  { id = "party", title = "Party" },
+  { id = "other", title = "Other addons" },
+  { id = "advanced", title = "Advanced" },
+}
+
+local EFFICIENCY_MODES = { "balanced", "maxxp", "complete" }
+local ACCEPT_MODES = { "route", "all", "off" }
+
+-- One row per option, walked in order by the page builder. Each settings
+-- key appears exactly once (tests/settings_pages_spec.lua checks it).
+--   kind  "check" | "slider" | "cycle"
+--   tip   one or two plain lines for the hover tooltip
+--   slash the matching /tl command, shown under the tip, when one exists
+--   invert (check) the box shows "not value"
+--   min/max/step/fmt/clamp (slider); values/nameFn (cycle)
+SettingsUI.OPTIONS = {
+  -- General
+  { page = "general", kind = "check", key = "hidden", invert = true, label = "Show guide window",
+    tip = "Shows the step-by-step guide window. Hidden, the guide keeps tracking your log.",
+    slash = "/tl (toggles the window)" },
+  { page = "general", kind = "check", key = "showNext", label = "Show next step",
+    tip = "Adds the step after the current one to the window, so you can plan ahead." },
+  { page = "general", kind = "check", key = "hideInCombat", label = "Hide window and arrow in combat",
+    tip = "Hides the guide window and the arrow while you are in combat. They come back when the fight ends." },
+  { page = "general", kind = "check", key = "showMinimap", label = "Show minimap button",
+    tip = "Shows the TrueLevel button on the minimap ring. Drag it to move it.",
+    slash = "/tl minimap" },
+
+  -- Window
+  { page = "window", kind = "check", key = "locked", label = "Lock window (no drag / resize)",
+    tip = "Stops the guide window from being dragged or resized by accident.",
+    slash = "/tl lock" },
+  { page = "window", kind = "check", key = "infoCollapsed", label = "Collapse the Info footer to a summary line",
+    tip = "Shrinks the window's Info footer to one summary line. [+] on the window expands it again." },
+  { page = "window", kind = "check", key = "showTimer", label = "Show leveling timer (time on level, XP/h, next level)",
+    tip = "Adds a footer line with time on this level, XP per hour and time to the next level.",
+    slash = "/tl timer (full table)" },
+  { page = "window", kind = "check", key = "showMount", label = "Mount savings line from level 30 (gold for riding at 40)",
+    tip = "From level 30, shows how much gold you still need for riding training and a mount at 40.",
+    slash = "/tl mount (details)" },
+  { page = "window", kind = "check", key = "showTargetButton", label = "Show Target button (keybind: Target quest mob)",
+    tip = "Shows a button on the window that targets the nearest quest mob for this step.",
+    slash = "/tl target" },
+  { page = "window", kind = "slider", key = "scale", label = "Window scale",
+    min = 0.7, max = 1.6, step = 0.05, fmt = "%.2f", clamp = ns.Display.clampScale,
+    tip = "Scales the whole guide window.",
+    slash = "/tl scale 1.0" },
+  { page = "window", kind = "slider", key = "fontScale", label = "Font size",
+    min = 0.8, max = 1.6, step = 0.05, fmt = "%.2f", clamp = ns.Display.clampFontScale,
+    tip = "Makes the window's text larger or smaller without changing the window scale." },
+  { page = "window", kind = "slider", key = "backdropAlpha", label = "Backdrop opacity",
+    min = 0.35, max = 0.95, step = 0.05, fmt = "%.2f", clamp = ns.Display.clampBackdropAlpha,
+    tip = "How solid the window's background is. Lower lets more of the world show through." },
+
+  -- Arrow & map
+  { page = "arrowmap", kind = "check", key = "showArrow", label = "Show waypoint arrow",
+    tip = "Shows the arrow that points to the current step's location.",
+    slash = "/tl arrow" },
+  { page = "arrowmap", kind = "check", key = "showArrowObjective", label = "Show objective text under the arrow",
+    tip = "Prints the step's objective and distance under the arrow." },
+  { page = "arrowmap", kind = "slider", key = "arrowSize", label = "Arrow size",
+    min = 36, max = 96, step = 2, fmt = "%.0f", clamp = ns.Display.clampArrowSize,
+    tip = "Size of the waypoint arrow, in pixels." },
+  { page = "arrowmap", kind = "check", key = "showMapPins", label = "Show map pins (pickups, turn-ins, talk-to)",
+    tip = "Marks quest givers, turn-ins and talk-to NPCs on the world map." },
+  { page = "arrowmap", kind = "check", key = "showAreaHighlights", label = "Show area highlights (kill / loot / objects)",
+    tip = "Shades the areas on the world map where this step's mobs or objects are." },
+  { page = "arrowmap", kind = "slider", key = "areaOpacity", label = "Area highlight opacity",
+    min = 0.1, max = 0.7, step = 0.05, fmt = "%.2f", clamp = ns.Display.clampAreaOpacity,
+    tip = "How strongly the area highlights are shaded on the map." },
+
+  -- Route
+  { page = "route", kind = "cycle", key = "efficiencyMode", label = "Efficiency",
+    values = EFFICIENCY_MODES, nameFn = ns.Display.efficiencyModeLabel,
+    tip = "Click to cycle. Balanced mixes XP and travel; Max XP chases XP per hour; Complete does every quest.",
+    slash = "/tl why (shows how steps were picked)" },
+  { page = "route", kind = "slider", key = "overLevel", label = "Max quest level above you",
+    min = 0, max = 10, step = 1, fmt = "%.0f", clamp = ns.Display.clampOverLevel,
+    tip = "Quests more than this many levels above you wait until you catch up.",
+    slash = "/tl avail (lists excluded pickups)" },
+  { page = "route", kind = "slider", key = "overMobLevel", label = "Max mob level above you",
+    min = 0, max = 10, step = 1, fmt = "%.0f", clamp = ns.Display.clampOverMobLevel,
+    tip = "Objectives whose mobs are more than this many levels above you wait until you catch up." },
+  { page = "route", kind = "check", key = "includeClassQuests", label = "Include class quests (far ones show as a line)",
+    tip = "Adds your class quests to the route. Ones far away show as a reminder line instead of a step." },
+  { page = "route", kind = "check", key = "autoSkipGrey", label = "Auto-skip grey quests (grey quests in your log are named once)",
+    tip = "Drops quests that have gone grey from the route. Grey quests still in your log are named once.",
+    slash = "/tl skipped (lists skips)" },
+  { page = "route", kind = "check", key = "crowdAutoSwitch", label = "Crowded objective: switch to the alternate for 10 min",
+    tip = "When other players crowd an objective's mobs, moves you to another objective for 10 minutes.",
+    slash = "/tl crowd" },
+  { page = "route", kind = "check", key = "trainerReminders", label = "Trainer reminders (new spells, riding at 40)",
+    tip = "Adds a trainer stop when you have new spells to learn, and riding at 40." },
+
+  -- Automation
+  { page = "automation", kind = "cycle", key = "autoAccept", label = "Auto-accept",
+    values = ACCEPT_MODES, nameFn = ns.Display.autoAcceptLabel,
+    tip = "Click to cycle. Route accepts quests on your route; All accepts any quest; Off accepts none." },
+  { page = "automation", kind = "check", key = "autoTurnin", label = "Auto turn-in (Shift pauses)",
+    tip = "Hands in finished quests when you talk to the NPC. Hold Shift to pause it." },
+  { page = "automation", kind = "check", key = "autoPickReward", label = "Auto-pick highest vendor-value reward",
+    tip = "When a quest offers a choice of rewards, takes the one that sells for the most." },
+
+  -- Vendor & restock
+  { page = "vendor", kind = "check", key = "autoSellJunk", label = "Auto-sell grey items at any merchant",
+    tip = "Sells grey (junk) items whenever you open a merchant.",
+    slash = "/tl vendor (junk value, durability, supplies)" },
+  { page = "vendor", kind = "check", key = "autoRepair", label = "Auto-repair when affordable",
+    tip = "Repairs all your gear at a repair merchant when you can afford it." },
+  { page = "vendor", kind = "check", key = "repairReminder", label = "Repair stop when durability is low",
+    tip = "Adds a repair stop to the route when your gear drops below the durability below." },
+  { page = "vendor", kind = "check", key = "restockReminders", label = "Restock stops (hunter ammo, food, water)",
+    tip = "Adds a vendor stop when ammo, food or water runs below the amounts below." },
+  { page = "vendor", kind = "slider", key = "repairThreshold", label = "Repair below durability %",
+    min = 5, max = 90, step = 5, fmt = "%.0f", clamp = ns.Vendor.clampRepairThreshold,
+    tip = "Durability percent that triggers a repair stop." },
+  { page = "vendor", kind = "slider", key = "ammoThreshold", label = "Ammo below",
+    min = 0, max = 1000, step = 50, fmt = "%.0f", clamp = ns.Vendor.clampAmmoThreshold,
+    tip = "Hunters: ammo count that triggers a restock stop. 0 turns ammo stops off." },
+  { page = "vendor", kind = "slider", key = "foodThreshold", label = "Food / water below",
+    min = 0, max = 40, step = 1, fmt = "%.0f", clamp = ns.Vendor.clampFoodThreshold,
+    tip = "Food or drink count that triggers a restock stop. 0 turns these stops off." },
+
+  -- Party
+  { page = "party", kind = "check", key = "partySync", label = "Party sync (share step and quest progress with TrueLevel party members)",
+    tip = "Shares your current step and quest progress with party members who also run TrueLevel.",
+    slash = "/tl party (members and status)" },
+  { page = "party", kind = "check", key = "partyRouting", label = "Party-aware routing (prefer quests shared with a member in your zone)",
+    tip = "Prefers quests you share with a party member in your zone, so you quest together." },
+
+  -- Advanced (owner and troubleshooting options)
+  { page = "advanced", kind = "check", key = "recorder", label = "Record quest/NPC positions (owner, local only)",
+    tip = "Saves quest giver and NPC positions to your SavedVariables to improve the guide. Nothing is uploaded.",
+    slash = "/tl recorder on|off, /tl export" },
+  { page = "advanced", kind = "check", key = "autoResync", label = "Auto-resync when the log disagrees",
+    tip = "Re-reads your quest log when it disagrees with the guide, instead of waiting for you.",
+    slash = "/tl resync (once, by hand)" },
+  { page = "advanced", kind = "check", key = "coexistMuted", invert = true, label = "Show the login note about other addons",
+    tip = "At login, names other loaded addons that overlap TrueLevel.",
+    slash = "/tl addons mute" },
+}
+
+-- Notes printed at the foot of a page.
+SettingsUI.NOTES = {
+  automation = "Hold Shift while talking to pause auto-accept / auto-turn-in. Never auto-accepts escorts, party shares, gold-cost, or elite quests (unless Auto-accept is All).",
+  advanced = "Tracking stays log-driven. The recorder stays on your PC; nothing is uploaded.",
+}
+
+-- Buttons. Each calls an existing App, UI or Slash function; none holds
+-- logic of its own. page: the settings page it appears on. inMenu: also a
+-- row in the guide window's right-click menu (false where the menu already
+-- has its own row for it).
+SettingsUI.TOOLS = {
+  { id = "cleanup", page = "general", inMenu = false, label = ns.L["CLEANUP"] or "Log cleanup",
+    tip = "Lists quests in your log the route does not use. You choose what to abandon.",
+    slash = "/tl cleanup",
+    run = function()
+      if ns.CleanupUI then
+        ns.CleanupUI:toggle()
+      end
+    end },
+  { id = "why", page = "general", inMenu = true, label = ns.L["WHY_PICK"] or "Why this step",
+    tip = "Prints to chat why the current step was picked, and the next candidates.",
+    slash = "/tl why",
+    run = function()
+      ns.Slash.run("why")
+    end },
+  { id = "skipped", page = "general", inMenu = true, label = "Skipped quests",
+    tip = "Prints your skipped quests to chat, numbered. /tl unskip <n> brings one back.",
+    slash = "/tl skipped",
+    run = function()
+      ns.Slash.run("skipped")
+    end },
+  { id = "resync", page = "general", inMenu = false, label = ns.L["SYNC"] or "Resync from quest log",
+    tip = "Recomputes the current step from your quest log, zone and level.",
+    slash = "/tl resync",
+    run = function()
+      ns.App:resync("manual")
+    end },
+  { id = "help", page = "general", inMenu = true, label = "Help",
+    tip = "Prints every /tl command to chat.",
+    slash = "/tl help",
+    run = function()
+      ns.Slash.run("help")
+    end },
+  { id = "resetWindow", page = "window", inMenu = false, label = "Reset window position",
+    tip = "Moves the guide window back to its default place and size.",
+    run = function()
+      ns.Progress.resetWindowLayout()
+      if ns.UI then
+        ns.UI:resetLayout()
+      end
+      ns.print("Window position and size reset.")
+    end },
+}
+
+-- Tooltip body for an option or tool row: its tip, then its slash command.
+function SettingsUI.tipLines(row)
+  local lines = { row.tip }
+  if row.slash then
+    lines[#lines + 1] = "Slash: " .. row.slash
+  end
+  return lines
+end
+
+local function attachTip(frame, title, lines)
+  local hook = frame.HookScript and "HookScript" or "SetScript"
+  frame[hook](frame, "OnEnter", function(self)
+    ns.Compat.showTooltip(self, title, lines)
+  end)
+  frame[hook](frame, "OnLeave", function()
+    ns.Compat.hideTooltip()
+  end)
+  frame._tip = lines
+end
+
+-- Row heights for the page cursor.
+local ROW_HEIGHT = { check = 26, slider = 50, cycle = 30, button = 28, heading = 24 }
+
+local function checkbox(parent, row, y)
+  local key, invert = row.key, row.invert
   local b = CreateFrame("CheckButton", nil, parent)
   b:SetPoint("TOPLEFT", 16, y)
   b:SetSize(24, 24)
@@ -140,7 +370,11 @@ local function checkbox(parent, label, key, y, invert)
   b:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
   local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   fs:SetPoint("LEFT", b, "RIGHT", 6, 1)
-  fs:SetText(label)
+  fs:SetText(row.label)
+  -- The label is part of the hit area, so hovering it shows the tooltip
+  -- and clicking it toggles the box.
+  local labelWidth = fs:GetStringWidth() or 0
+  b:SetHitRectInsets(0, -(labelWidth + 8), 0, 0)
   b._key = key
   b._invert = invert
   b._refresh = function()
@@ -164,18 +398,19 @@ local function checkbox(parent, label, key, y, invert)
   return b
 end
 
-local function slider(parent, label, key, y, minV, maxV, step, fmt, clampFn)
+local function slider(parent, row, y)
+  local key, clampFn, fmt = row.key, row.clamp, row.fmt
   local name = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   name:SetPoint("TOPLEFT", 20, y)
-  name:SetText(label)
+  name:SetText(row.label)
   local valueFs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   valueFs:SetPoint("LEFT", name, "RIGHT", 8, 0)
   local s = CreateFrame("Slider", nil, parent)
   s:SetPoint("TOPLEFT", 20, y - 18)
   s:SetSize(280, 16)
   s:SetOrientation("HORIZONTAL")
-  s:SetMinMaxValues(minV, maxV)
-  s:SetValueStep(step or 0.05)
+  s:SetMinMaxValues(row.min, row.max)
+  s:SetValueStep(row.step or 0.05)
   if s.SetObeyStepOnDrag then
     s:SetObeyStepOnDrag(true)
   end
@@ -215,17 +450,16 @@ local function slider(parent, label, key, y, minV, maxV, step, fmt, clampFn)
     ns.Settings.set(key, value)
     valueFs:SetText(string.format(fmt or "%.2f", value))
   end)
+  s._key = key
   s._refresh = paint
   return s
 end
 
-local EFFICIENCY_MODES = { "balanced", "maxxp", "complete" }
-local ACCEPT_MODES = { "route", "all", "off" }
-
-local function cycle(parent, label, key, y, values, nameFn)
+local function cycle(parent, row, y)
+  local key, values, nameFn = row.key, row.values, row.nameFn
   local name = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   name:SetPoint("TOPLEFT", 20, y)
-  name:SetText(label)
+  name:SetText(row.label)
   local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
   b:SetSize(200, 22)
   b:SetPoint("TOPLEFT", 160, y + 2)
@@ -253,175 +487,184 @@ local function cycle(parent, label, key, y, values, nameFn)
       ns.App:resolve("settings")
     end
   end)
+  b._key = key
   b._refresh = paint
   return b
+end
+
+local BUILDERS = { check = checkbox, slider = slider, cycle = cycle }
+
+local function toolButton(parent, tool, y)
+  local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+  b:SetSize(200, 22)
+  b:SetPoint("TOPLEFT", 20, y)
+  b:SetText(tool.label)
+  b:SetScript("OnClick", function()
+    tool.run()
+  end)
+  attachTip(b, tool.label, SettingsUI.tipLines(tool))
+  return b
+end
+
+-- A registered page: `host` is what Options shows; it holds a scroll frame
+-- whose child `content` is where rows go. Built at load, out of combat,
+-- nothing protected.
+local function newPage(globalName)
+  local host = CreateFrame("Frame", globalName)
+  host:Hide()
+  local scroll = CreateFrame("ScrollFrame", globalName and (globalName .. "Scroll"), host, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", 4, -6)
+  scroll:SetPoint("BOTTOMRIGHT", -28, 6)
+  local content = CreateFrame("Frame", nil, scroll)
+  content:SetSize(520, 600)
+  scroll:SetScrollChild(content)
+  scroll:EnableMouseWheel(true)
+  scroll:SetScript("OnSizeChanged", function(_, w)
+    if w and w > 100 then
+      content:SetWidth(w)
+    end
+  end)
+  return host, content
+end
+
+-- Other addons: built on first show, because addons that load after
+-- TrueLevel are not known when the pages are created.
+local function buildOther(page, y)
+  if page.otherBuilt or not ns.Coexist then
+    return
+  end
+  page.otherBuilt = true
+  local content = page.content
+  local rows = ns.Coexist.byFeature(ns.Coexist.detect())
+  if #rows == 0 then
+    local none = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    none:SetPoint("TOPLEFT", 20, y)
+    none:SetText("No loaded addon overlaps TrueLevel.")
+    return
+  end
+  for i = 1, #rows do
+    local r = rows[i]
+    local b = CreateFrame("CheckButton", nil, content)
+    b:SetPoint("TOPLEFT", 16, y)
+    b:SetSize(24, 24)
+    b:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
+    b:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
+    b:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight")
+    b:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    local label = "Use TrueLevel's " .. r.label .. " (also in " .. table.concat(r.addons, ", ") .. ")"
+    local fs = content:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    fs:SetPoint("LEFT", b, "RIGHT", 6, 1)
+    fs:SetText(label)
+    b._refresh = function()
+      b:SetChecked(ns.Coexist.featureOn(r.feature))
+    end
+    b._refresh()
+    b:SetScript("OnClick", function(self)
+      ns.Coexist.setFeature(r.feature, self:GetChecked() and true or false)
+      if ns.App then
+        ns.App:resolve("settings")
+      end
+    end)
+    attachTip(b, label, {
+      "Off leaves the " .. r.label .. " to " .. table.concat(r.addons, ", ") .. ".",
+      "Slash: /tl addons off " .. r.feature .. " (or on)",
+    })
+    page.widgets[#page.widgets + 1] = b
+    SettingsUI.widgets[#SettingsUI.widgets + 1] = b
+    y = y - ROW_HEIGHT.check
+  end
+end
+
+-- Lays one page out top to bottom with a running y cursor: header, its
+-- OPTIONS rows, its TOOLS buttons, its note.
+local function buildPage(page, isFirst)
+  local content = page.content
+  local y = -16
+  local title = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+  title:SetPoint("TOPLEFT", 16, y)
+  title:SetText(isFirst and "TrueLevel" or ("TrueLevel: " .. page.def.title))
+  y = y - 24
+  if isFirst then
+    local sub = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    sub:SetPoint("TOPLEFT", 16, y)
+    sub:SetText("v" .. tostring(ns.version or "0.3.0") .. "  ·  Forever  ·  drag the guide window, or this panel's sliders")
+    y = y - 22
+  end
+  y = y - 8
+
+  for i = 1, #SettingsUI.OPTIONS do
+    local row = SettingsUI.OPTIONS[i]
+    if row.page == page.def.id then
+      local w = BUILDERS[row.kind](content, row, y)
+      attachTip(w, row.label, SettingsUI.tipLines(row))
+      page.widgets[#page.widgets + 1] = w
+      SettingsUI.widgets[#SettingsUI.widgets + 1] = w
+      y = y - ROW_HEIGHT[row.kind]
+    end
+  end
+
+  local headed = false
+  for i = 1, #SettingsUI.TOOLS do
+    local tool = SettingsUI.TOOLS[i]
+    if tool.page == page.def.id then
+      if not headed and page.def.toolsHeading then
+        y = y - 8
+        local head = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+        head:SetPoint("TOPLEFT", 16, y)
+        head:SetText(page.def.toolsHeading)
+        y = y - ROW_HEIGHT.heading
+      end
+      headed = true
+      toolButton(content, tool, y)
+      y = y - ROW_HEIGHT.button
+    end
+  end
+
+  local text = SettingsUI.NOTES[page.def.id]
+  if text then
+    y = y - 8
+    local note = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    note:SetPoint("TOPLEFT", 20, y)
+    note:SetPoint("RIGHT", -20, 0)
+    note:SetJustifyH("LEFT")
+    note:SetText(text)
+    y = y - 48
+  end
+  page.nextY = y
+  content:SetHeight(math.max(400, -y + 40))
 end
 
 function SettingsUI:create()
   if self.panel then
     return
   end
-  -- 0.13.0: the options are taller than any canvas or the fallback frame,
-  -- so `host` (what the Settings canvas registers, or the standalone frame)
-  -- holds a scroll frame and `panel` is its tall content. Built at load,
-  -- out of combat, nothing protected.
-  local host = CreateFrame("Frame", "TrueLevelOptionsPanel")
-  host.name = "TrueLevel"
-  host:Hide()
-  local scroll = CreateFrame("ScrollFrame", "TrueLevelOptionsScroll", host, "UIPanelScrollFrameTemplate")
-  scroll:SetPoint("TOPLEFT", 4, -6)
-  scroll:SetPoint("BOTTOMRIGHT", -28, 6)
-  local panel = CreateFrame("Frame", nil, scroll)
-  panel:SetSize(520, 1800)
-  scroll:SetScrollChild(panel)
-  scroll:EnableMouseWheel(true)
-  scroll:SetScript("OnSizeChanged", function(_, w)
-    if w and w > 100 then
-      panel:SetWidth(w)
-    end
-  end)
-
-  local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-  title:SetPoint("TOPLEFT", 16, -16)
-  title:SetText("TrueLevel")
-
-  local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-  sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
-  sub:SetText("v" .. tostring(ns.version or "0.3.0") .. "  ·  Forever  ·  drag the guide window, or this panel's sliders")
-
-  local widgets = {}
-  widgets[#widgets + 1] = checkbox(panel, "Show guide window", "hidden", -70, true)
-  widgets[#widgets + 1] = checkbox(panel, "Lock window (no drag / resize)", "locked", -96)
-  widgets[#widgets + 1] = checkbox(panel, "Show next step", "showNext", -122)
-  widgets[#widgets + 1] = checkbox(panel, "Show waypoint arrow", "showArrow", -148)
-  widgets[#widgets + 1] = checkbox(panel, "Show objective text under the arrow", "showArrowObjective", -174)
-  widgets[#widgets + 1] = checkbox(panel, "Hide window and arrow in combat", "hideInCombat", -200)
-  widgets[#widgets + 1] = checkbox(panel, "Show minimap button", "showMinimap", -226)
-  widgets[#widgets + 1] = checkbox(panel, "Show map pins (pickups, turn-ins, talk-to)", "showMapPins", -252)
-  widgets[#widgets + 1] = checkbox(panel, "Show area highlights (kill / loot / objects)", "showAreaHighlights", -278)
-  widgets[#widgets + 1] = checkbox(panel, "Auto-resync when the log disagrees", "autoResync", -304)
-  widgets[#widgets + 1] = checkbox(panel, "Record quest/NPC positions (owner, local only)", "recorder", -330)
-
-  widgets[#widgets + 1] = cycle(panel, "Auto-accept", "autoAccept", -356, ACCEPT_MODES, ns.Display.autoAcceptLabel)
-  widgets[#widgets + 1] = checkbox(panel, "Auto turn-in (Shift pauses)", "autoTurnin", -382)
-  widgets[#widgets + 1] = checkbox(panel, "Auto-pick highest vendor-value reward", "autoPickReward", -408)
-  widgets[#widgets + 1] = checkbox(panel, "Trainer reminders (new spells, riding at 40)", "trainerReminders", -882)
-  widgets[#widgets + 1] = checkbox(panel, "Crowded objective: switch to the alternate for 10 min", "crowdAutoSwitch", -908)
-  widgets[#widgets + 1] = checkbox(panel, "Auto-skip grey quests (grey quests in your log are named once)", "autoSkipGrey", -934)
-  widgets[#widgets + 1] = checkbox(panel, "Show leveling timer (time on level, XP/h, next level)", "showTimer", -960)
-
-  -- 0.13.0 vendor stops (Core/Vendor.lua)
-  widgets[#widgets + 1] = checkbox(panel, "Auto-sell grey items at any merchant", "autoSellJunk", -986)
-  widgets[#widgets + 1] = checkbox(panel, "Auto-repair when affordable", "autoRepair", -1012)
-  widgets[#widgets + 1] = checkbox(panel, "Repair stop when durability is low", "repairReminder", -1038)
-  widgets[#widgets + 1] = checkbox(panel, "Restock stops (hunter ammo, food, water)", "restockReminders", -1064)
-  widgets[#widgets + 1] = slider(panel, "Repair below durability %", "repairThreshold", -1100, 5, 90, 5, "%.0f", ns.Vendor.clampRepairThreshold)
-  widgets[#widgets + 1] = slider(panel, "Ammo below", "ammoThreshold", -1150, 0, 1000, 50, "%.0f", ns.Vendor.clampAmmoThreshold)
-  widgets[#widgets + 1] = slider(panel, "Food / water below", "foodThreshold", -1200, 0, 40, 1, "%.0f", ns.Vendor.clampFoodThreshold)
-
-  -- 0.14.0 class quests (Planner.includeClassQuests)
-  widgets[#widgets + 1] = checkbox(panel, "Include class quests (far ones show as a line)", "includeClassQuests", -1246)
-
-  -- 0.15.0 target button (Core/Targeting.lua)
-  widgets[#widgets + 1] = checkbox(panel, "Show Target button (keybind: Target quest mob)", "showTargetButton", -1272)
-
-  -- 0.16.0 party sync (Core/Party.lua)
-  widgets[#widgets + 1] = checkbox(panel, "Party sync (share step and quest progress with TrueLevel party members)", "partySync", -1298)
-  widgets[#widgets + 1] = checkbox(panel, "Party-aware routing (prefer quests shared with a member in your zone)", "partyRouting", -1324)
-
-  -- 0.17.5 mount savings (Core/Mount.lua)
-  widgets[#widgets + 1] = checkbox(panel, "Mount savings line from level 30 (gold for riding at 40)", "showMount", -1350)
-
-  -- 0.17.11 guide window Info footer ([+] / [-] on the window too)
-  widgets[#widgets + 1] = checkbox(panel, "Collapse the Info footer to a summary line", "infoCollapsed", -1376)
-
-  widgets[#widgets + 1] = cycle(panel, "Efficiency", "efficiencyMode", -440, EFFICIENCY_MODES, ns.Display.efficiencyModeLabel)
-  widgets[#widgets + 1] = slider(panel, "Max quest level above you", "overLevel", -468, 0, 10, 1, "%.0f", ns.Display.clampOverLevel)
-  widgets[#widgets + 1] = slider(panel, "Max mob level above you", "overMobLevel", -518, 0, 10, 1, "%.0f", ns.Display.clampOverMobLevel)
-
-  widgets[#widgets + 1] = slider(panel, "Window scale", "scale", -568, 0.7, 1.6, 0.05, "%.2f", ns.Display.clampScale)
-  widgets[#widgets + 1] = slider(panel, "Font size", "fontScale", -618, 0.8, 1.6, 0.05, "%.2f", ns.Display.clampFontScale)
-  widgets[#widgets + 1] = slider(panel, "Backdrop opacity", "backdropAlpha", -668, 0.35, 0.95, 0.05, "%.2f", ns.Display.clampBackdropAlpha)
-  widgets[#widgets + 1] = slider(panel, "Arrow size", "arrowSize", -718, 36, 96, 2, "%.0f", ns.Display.clampArrowSize)
-  widgets[#widgets + 1] = slider(panel, "Area highlight opacity", "areaOpacity", -768, 0.1, 0.7, 0.05, "%.2f", ns.Display.clampAreaOpacity)
-
-  local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-  reset:SetSize(200, 22)
-  reset:SetPoint("TOPLEFT", 20, -820)
-  reset:SetText("Reset window position")
-  reset:SetScript("OnClick", function()
-    ns.Progress.resetWindowLayout()
-    if ns.UI then
-      ns.UI:resetLayout()
-    end
-    ns.print("Window position and size reset.")
-  end)
-
-  local note = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-  note:SetPoint("TOPLEFT", 20, -852)
-  note:SetPoint("RIGHT", -20, 0)
-  note:SetJustifyH("LEFT")
-  note:SetText("Hold Shift while talking to pause auto-accept / auto-turn-in. Never auto-accepts escorts, party shares, gold-cost, or elite quests (unless Auto-accept is All). Tracking stays log-driven. The recorder stays on your PC; nothing is uploaded.")
-
-  -- Other addons: built on first show, because addons that load after
-  -- TrueLevel are not known when this panel is created.
-  local otherY = -1452
-  local function buildOther()
-    if panel._otherBuilt or not ns.Coexist then
-      return
-    end
-    panel._otherBuilt = true
-    local head = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    head:SetPoint("TOPLEFT", 16, otherY)
-    head:SetText("Other addons")
-    local rows = ns.Coexist.byFeature(ns.Coexist.detect())
-    local y = otherY - 22
-    if #rows == 0 then
-      local none = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-      none:SetPoint("TOPLEFT", 20, y)
-      none:SetText("No loaded addon overlaps TrueLevel.")
-      return
-    end
-    for i = 1, #rows do
-      local r = rows[i]
-      local b = CreateFrame("CheckButton", nil, panel)
-      b:SetPoint("TOPLEFT", 16, y)
-      b:SetSize(24, 24)
-      b:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
-      b:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
-      b:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight")
-      b:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
-      local fs = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-      fs:SetPoint("LEFT", b, "RIGHT", 6, 1)
-      fs:SetText("Use TrueLevel's " .. r.label .. " (also in " .. table.concat(r.addons, ", ") .. ")")
-      b._refresh = function()
-        b:SetChecked(ns.Coexist.featureOn(r.feature))
+  self.widgets = {}
+  self.pages = {}
+  local parent
+  for i = 1, #self.PAGES do
+    local def = self.PAGES[i]
+    local host, content = newPage(i == 1 and "TrueLevelOptionsPanel" or nil)
+    local page = { def = def, host = host, content = content, widgets = {} }
+    self.pages[i] = page
+    buildPage(page, i == 1)
+    host:SetScript("OnShow", function()
+      if def.id == "other" then
+        buildOther(page, page.nextY)
       end
-      b._refresh()
-      b:SetScript("OnClick", function(self)
-        ns.Coexist.setFeature(r.feature, self:GetChecked() and true or false)
-        if ns.App then
-          ns.App:resolve("settings")
+      for j = 1, #page.widgets do
+        if page.widgets[j]._refresh then
+          page.widgets[j]._refresh()
         end
-      end)
-      widgets[#widgets + 1] = b
-      y = y - 26
-    end
-    widgets[#widgets + 1] = checkbox(panel, "Show the login note about other addons", "coexistMuted", y, true)
-  end
-
-  host:SetScript("OnShow", function()
-    buildOther()
-    for i = 1, #widgets do
-      if widgets[i]._refresh then
-        widgets[i]._refresh()
       end
+    end)
+    if i == 1 then
+      parent = host
+      self.kind = ns.Compat.registerOptionsCategory(host, "TrueLevel")
+    else
+      ns.Compat.registerOptionsSubcategory(parent, host, def.title)
     end
-  end)
-
-  self.kind = ns.Compat.registerOptionsCategory(host, "TrueLevel")
-  self.panel = host
-  self.widgets = widgets
+  end
+  self.panel = parent
 end
 
 function SettingsUI:toggle()
@@ -431,7 +674,8 @@ function SettingsUI:toggle()
   if ns.Compat.openOptionsCategory(self.panel) then
     return
   end
-  -- Standalone fallback if neither Settings nor Interface Options exists.
+  -- Standalone fallback if neither Settings nor Interface Options exists:
+  -- shows the first (General) page only.
   local f = self.panel
   f:SetParent(UIParent)
   f:ClearAllPoints()
