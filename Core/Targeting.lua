@@ -6,7 +6,9 @@
     loot step in the same zone. Filtered by the same mob-level rule as the
     area circles (Areas.levelCap: player level + "Max mob level above you";
     an unknown level always fits; when none fit, only the easiest one),
-    lowest level first, at most MAX_NAMES, one entry per name.
+    at most MAX_NAMES, one entry per name. The current step's creatures
+    always come first (on-map first, then lowest level); the Next step's
+    only fill the slots left over (0.16.11).
   - Macrotext for the secure Target button and the TLTarget macro, capped
     at MACRO_MAX characters.
   - A small combat queue: secure attributes change only out of combat, so
@@ -148,12 +150,17 @@ function Targeting.fitCandidates(cands, cap)
   return { low }
 end
 
--- Merge per-step lists: one entry per name (the lowest level seen), on-map
--- creatures first, then lowest level first, at most maxN.
+-- Merge per-step lists in step order (current step first): each step's
+-- names are ranked on their own (on-map first, then lowest level) and a
+-- later step only fills the slots left over, so the Next step can never
+-- push the current step's creatures out (0.16.11). One entry per name: a
+-- name already listed by an earlier step keeps its place there (taking
+-- the lowest level seen). At most maxN.
 function Targeting.select(stepLists, cap, maxN)
   maxN = maxN or Targeting.MAX_NAMES
-  local byName, merged = {}, {}
+  local byName, out = {}, {}
   for s = 1, #stepLists do
+    local group = {}
     local fit = Targeting.fitCandidates(stepLists[s], cap)
     for i = 1, #fit do
       local c = fit[i]
@@ -161,7 +168,7 @@ function Targeting.select(stepLists, cap, maxN)
       if not have then
         local e = { name = c.name, level = c.level, npc = c.npc, far = c.far }
         byName[c.name] = e
-        merged[#merged + 1] = e
+        group[#group + 1] = e
       else
         if c.level and (not have.level or c.level < have.level) then
           have.level, have.npc = c.level, c.npc
@@ -171,11 +178,13 @@ function Targeting.select(stepLists, cap, maxN)
         end
       end
     end
-  end
-  sortByLevel(merged)
-  local out = {}
-  for i = 1, math.min(maxN, #merged) do
-    out[i] = merged[i]
+    sortByLevel(group)
+    for i = 1, #group do
+      if #out >= maxN then
+        return out
+      end
+      out[#out + 1] = group[i]
+    end
   end
   return out
 end
@@ -367,7 +376,7 @@ function Targeting.report(list)
     for i = 1, #list do
       lines[#lines + 1] = string.format("  %d. %s%s", i, list[i].name, list[i].level and (" (level " .. list[i].level .. ")") or "")
     end
-    table.insert(lines, 1, "Targets (lowest level first):")
+    table.insert(lines, 1, "Targets (current step first, then lowest level):")
   end
   lines[#lines + 1] = "/tl target macro creates or updates the " .. Targeting.MACRO_NAME .. " character macro."
   return lines

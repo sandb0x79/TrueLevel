@@ -56,8 +56,10 @@ H.describe("0.15.0 targeting: name list", function()
     }
     local out = T.select(lists, 60, 4)
     H.eq(#out, 4)
-    H.eq(table.concat(T.names(out), ","), "B,A,C,D")
-    H.eq(out[1].level, 1, "duplicate name keeps its lowest level")
+    H.eq(table.concat(T.names(out), ","), "A,B,E,F", "0.16.11: the first step fills first")
+    out = T.select({ { c("B", 2), c("A", 1) }, { c("C", 3), c("B", 1) } }, 60, 4)
+    H.eq(table.concat(T.names(out), ","), "A,B,C")
+    H.eq(out[2].level, 1, "duplicate name keeps its lowest level")
   end)
 
   H.it("current kill step lists its DB creatures, filtered by player level", function()
@@ -82,6 +84,33 @@ H.describe("0.15.0 targeting: name list", function()
     -- The cap applies to Next too: at level 7 (cap 9) Prowler drops out.
     local low = ns.Snapshot.fromTest({ level = 7, mapID = 1429 })
     H.eq(table.concat(T.names(T.list({ current = cur, next = sameZone }, low)), ","), "Kobold Vermin,Young Forest Bear")
+  end)
+
+  H.it("0.16.11: the current step's creatures come first, Next only fills the rest", function()
+    -- Seen live: Tiger Mastery (187, Elder Stranglethorn Tiger, level 35)
+    -- with Next Bloodscalp Ears (189, eleven Bloodscalps, four at level
+    -- 34). A merged lowest-first sort filled all four slots with level-34
+    -- Bloodscalps and dropped the tiger.
+    local cur = { id = "q187-c", kind = "complete", quest = 187, where = { mapID = 1434 } }
+    local nxt = { id = "q189-c", kind = "complete", quest = 189, where = { mapID = 1434 } }
+    local world = ns.Snapshot.fromTest({ level = 33, mapID = 1434 })
+    local names = T.names(T.list({ current = cur, next = nxt }, world))
+    H.eq(#names, 4)
+    H.eq(names[1], "Elder Stranglethorn Tiger", "the current step's mob leads")
+    H.eq(names[2], "Bloodscalp Warrior", "Next fills the rest, lowest level first")
+    -- Negative control: without Next the tiger is the whole list.
+    H.eq(table.concat(T.names(T.list({ current = cur }, world)), ","), "Elder Stranglethorn Tiger")
+  end)
+
+  H.it("0.16.11: current step names keep their slots even when Next is easier", function()
+    local out = T.select({ { c("Hard", 9) }, { c("E1", 1), c("E2", 2), c("E3", 3), c("E4", 4) } }, 60, 4)
+    H.eq(table.concat(T.names(out), ","), "Hard,E1,E2,E3")
+    -- A name in both steps stays in the current step's group.
+    out = T.select({ { c("Both", 9), c("Cur", 5) }, { c("Both", 1), c("Nxt", 2) } }, 60, 4)
+    H.eq(table.concat(T.names(out), ","), "Cur,Both,Nxt")
+    -- The macro writes the current step's name last (most wanted runs last).
+    local text = T.macrotext(T.names(T.select({ { c("Hard", 9) }, { c("E1", 1) } }, 60, 4)))
+    H.eq(text, "/cleartarget [dead]\n/targetexact E1\n/targetexact Hard")
   end)
 
   H.it("a finished kill objective's mob drops out; unknown progress keeps all", function()
