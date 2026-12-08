@@ -14,8 +14,10 @@
       SavedVariables. Auto-sell junk opens every merchant you pass, so the
       table fills as you play. DB/Vendors.lua has no repair flags and the
       server dump is not shipped, so no repair coordinates are guessed.
-    - Innkeepers in DB/Inns.lua (ns.TravelDB.innkeepers) sell food and
-      water, so they serve food / water stops before any visit.
+    - Innkeepers in DB/Inns.lua and DB/InnkeepersGen.lua
+      (ns.TravelDB.innkeepers) sell food and water, so they serve food /
+      water stops before any visit, on the player's side only
+      (Travel.innSideOk).
 
   Priority (Planner.nearbyWeight): a stop within NEAR_YARDS weighs
   VENDOR_NEAR_WEIGHT (49) plus a little for distance, so it beats far steps
@@ -91,9 +93,6 @@ Vendor.AMMO_IDS = idSet(Vendor.ARROW_TIERS, Vendor.SHOT_TIERS)
 -- Item classes (GetItemInfoInstant): 0/5 Food & Drink, 6 Projectile.
 Vendor.CLASS_CONSUMABLE, Vendor.SUBCLASS_FOOD_DRINK, Vendor.CLASS_PROJECTILE = 0, 5, 6
 
--- DB/Inns.lua innkeepers carry no faction; these two are Horde, the rest
--- of that table is Alliance.
-Vendor.HORDE_INNS = { ["The Crossroads"] = true, ["Tarren Mill"] = true }
 
 Vendor.NEED_ORDER = { "repair", "ammo", "food", "water" }
 
@@ -399,8 +398,7 @@ function Vendor.spotsIn(kind, mapID, world)
       for i = 1, #names do
         local name = names[i]
         local k = keepers[name]
-        local hordeInn = Vendor.HORDE_INNS[name] and true or false
-        local sideOk = faction == nil or hordeInn == (faction == "Horde")
+        local sideOk = ns.Travel.innSideOk(k, faction)
         if inns[name] == mapID and sideOk then
           out[#out + 1] = { npc = k[1], x = k[2], y = k[3], mapID = mapID, map = name }
         end

@@ -58,6 +58,12 @@ python3 tools/extract_vendors.py \
     --sql /tmp/serverdb/ClassicDB_1_12_1_z2815.sql.gz \
     --maps tools/vendor/conversion.json \
     --out DB/Vendors.lua
+
+# Innkeepers for the set-hearth reminder (NpcFlags 0x80; hand rows in
+# DB/Inns.lua stay authoritative; unmatched spawns are listed on stderr)
+python3 tools/extract_innkeepers.py \
+    --sql /tmp/serverdb/ClassicDB_1_12_1_z2815.sql.gz \
+    --out DB/InnkeepersGen.lua
 ```
 
 `tools/fetch_*.sh` is **not** required at addon load time. It only

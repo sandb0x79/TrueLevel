@@ -63,6 +63,7 @@ H.describe("addon zip layout", function()
     H.isTrue(listing:find("TrueLevel/DB/Crafted.lua", 1, true) ~= nil)
     H.isTrue(listing:find("TrueLevel/DB/Escorts.lua", 1, true) ~= nil)
     H.isTrue(listing:find("TrueLevel/DB/Inns.lua", 1, true) ~= nil)
+    H.isTrue(listing:find("TrueLevel/DB/InnkeepersGen.lua", 1, true) ~= nil)
     H.isTrue(listing:find("TrueLevel/DB/FlightMasters.lua", 1, true) ~= nil)
     H.isTrue(listing:find("TrueLevel/Core/Travel.lua", 1, true) ~= nil)
     for _, rel in ipairs({ "Core/Trainer.lua", "Core/Coexist.lua", "Core/Crowd.lua", "Core/Party.lua", "UI/HearthButton.lua", "UI/FlightMarker.lua", "Core/Timer.lua", "Core/Vendor.lua", "Core/Targeting.lua", "UI/TargetButton.lua", "Bindings.xml" }) do
