@@ -10,6 +10,13 @@ Usage:
     --sql /tmp/serverdb/ClassicDB_1_12_1_z2815.sql.gz \\
     --maps tools/vendor/conversion.json \\
     --out tools/cache/server.lua
+
+  python3 tools/extract_serverdb.py --selfcheck
+
+The extractor exits non-zero when more than MAX_UNRESOLVED_LOOT of the
+gameobject loot rows name a loot template that no chest or node uses (see
+check_loot_resolution). --selfcheck runs the pipeline on a tiny built-in
+dump and proves the guard trips.
 """
 
 from __future__ import annotations
@@ -18,6 +25,7 @@ import argparse
 import gzip
 import os
 import sys
+import tempfile
 from collections import defaultdict
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -39,6 +47,21 @@ WANTED = {
     "gameobject_loot_template",
     "item_loot_template",
 }
+
+# Largest share of gameobject_loot_template rows allowed to name a loot id
+# that no gameobject_template data1 uses. ClassicDB z2815 (2026-12-08):
+# 0 of 12548 unresolved. Reading data1 from the wrong column (index 8) gave
+# 12473 of 12548 (99.4%), and reading the loot table before the templates
+# without the deferred resolve gave 100%. 2% leaves room for a few orphan
+# templates in another dump release and still trips on either bug.
+MAX_UNRESOLVED_LOOT = 0.02
+
+# Gameobject types whose data1 is a loot template id: 3 chest (also herb
+# and ore nodes) and 25 fishing hole. Type 2 (questgiver) was listed here
+# before 0.17.15, but its data1 is a quest list, so Corrupted Songflower
+# and Beached Sea Turtle were linked to The Book of Ur and Burning Blade
+# Stash loot. Type 57 does not exist in classic.
+LOOT_GO_TYPES = (3, 25)
 
 # Forever-verified guide points (Human 1-10). Used as a conversion sanity check.
 KNOWN = {
@@ -176,12 +199,30 @@ def i(row, idx, default=0):
         return default
 
 
-def main() -> int:
+def check_loot_resolution(total: int, unresolved: int, n_loot_ids: int) -> Optional[str]:
+    """Return an error message when loot resolution looks broken, else None."""
+    if total and not n_loot_ids:
+        return ("gameobject loot rows were read but no gameobject_template "
+                "row gave a loot id: check the data1 column and table order")
+    if total and unresolved > total * MAX_UNRESOLVED_LOOT:
+        return ("%d of %d gameobject loot rows (%.1f%%) name no chest or node, "
+                "over the %.0f%% bound: check the data1 column and table order"
+                % (unresolved, total, 100.0 * unresolved / total, 100 * MAX_UNRESOLVED_LOOT))
+    return None
+
+
+def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sql", required=True)
+    ap.add_argument("--sql")
     ap.add_argument("--maps", default="tools/vendor/conversion.json")
     ap.add_argument("--out", default="tools/cache/server.lua")
-    args = ap.parse_args()
+    ap.add_argument("--selfcheck", action="store_true",
+                    help="run on a built-in fixture dump and exit")
+    args = ap.parse_args(argv)
+    if args.selfcheck:
+        return selfcheck(args.maps)
+    if not args.sql:
+        ap.error("--sql is required")
 
     transforms = load_transforms(args.maps)
     print("transforms", len(transforms), file=sys.stderr)
@@ -266,10 +307,13 @@ def main() -> int:
                 name = row[3] if len(row) > 3 and isinstance(row[3], str) else ""
                 if eid:
                     obj_name[eid] = name or ""
-                    # chests / gather nodes: data1 is loot template
+                    # chests / gather nodes: data1 is loot template.
+                    # ClassicDB columns: entry, type, displayId, name,
+                    # faction, flags, ExtraFlags, size, data0, data1, ...
+                    # so data1 is index 9 (ExtraFlags sits before size).
                     gtype = i(row, 1)
                     data1 = i(row, 9)
-                    if gtype in (2, 3, 25, 57) and data1 > 0:
+                    if gtype in LOOT_GO_TYPES and data1 > 0:
                         obj_loot_id[eid] = data1
                         go_loot_to_obj[data1].append(eid)
         elif table == "creature":
@@ -326,6 +370,10 @@ def main() -> int:
 
     # Loot template id -> gameobject ids, now that every template is read.
     # An entry no chest or node names is dropped, never kept as an object id.
+    # Guard: an empty lookup here means every row below goes unresolved.
+    if go_loot_rows and not go_loot_to_obj:
+        print("ERROR: no gameobject_template loot ids before resolving loot rows", file=sys.stderr)
+        return 2
     unresolved = 0
     for entry, item in go_loot_rows:
         oids = go_loot_to_obj.get(entry)
@@ -335,6 +383,10 @@ def main() -> int:
         for oid in oids:
             obj_drops[item].append(oid)
     print("gameobject loot rows", len(go_loot_rows), "unresolved", unresolved, file=sys.stderr)
+    problem = check_loot_resolution(len(go_loot_rows), unresolved, len(go_loot_to_obj))
+    if problem:
+        print("ERROR:", problem, file=sys.stderr)
+        return 2
 
     print("parsed inserts", n_inserts, "quests", len(quests), "npc templates", len(npc_name), file=sys.stderr)
 
@@ -469,6 +521,60 @@ def main() -> int:
 
     print("wrote", args.out, "quests", len(quests), "npcs", len(npcs), "objects", len(objects), file=sys.stderr)
     return 0
+
+
+def _fixture_sql(chest_loot_id: int, loot_entry: int) -> str:
+    """A minimal dump in the real file order: gameobject_loot_template is
+    alphabetically before gameobject_template, so only the deferred resolve
+    makes the link work."""
+    q = [0] * 60
+    q[0], q[3], q[5], q[30] = 9001, 1, 1, "'Selfcheck Quest'"
+    q[40] = 7001  # required item
+    go_t = [0] * 32
+    go_t[0], go_t[1], go_t[3], go_t[9] = 6001, 3, "'Selfcheck Chest'", chest_loot_id
+    # A questgiver whose data1 (a quest list) collides with the loot id.
+    giver = [0] * 32
+    giver[0], giver[1], giver[3], giver[9] = 6002, 2, "'Selfcheck Questgiver'", chest_loot_id
+    return "\n".join([
+        "INSERT INTO `gameobject_loot_template` VALUES (%d,7001,-100,0,1,1,0,'');" % loot_entry,
+        "INSERT INTO `gameobject_template` VALUES (%s),(%s);" % (
+            ",".join(str(v) for v in go_t), ",".join(str(v) for v in giver)),
+        "INSERT INTO `gameobject` VALUES (1,6001,0,1,-9000,250,50,0,0,0,0,0,300,300);",
+        "INSERT INTO `quest_template` VALUES (%s);" % ",".join(str(v) for v in q),
+        "",
+    ])
+
+
+def selfcheck(maps: str) -> int:
+    """Pass: a chest whose data1 names loot 500 yields objDrops={6001}, and
+    a questgiver (type 2) with the same data1 is not linked.
+    Negative control: a loot row for template 999 that no chest names is
+    100% unresolved, so the extractor must exit non-zero."""
+    failures = []
+    with tempfile.TemporaryDirectory() as tmp:
+        sql = os.path.join(tmp, "fixture.sql")
+        out = os.path.join(tmp, "server.lua")
+        with open(sql, "w", encoding="utf-8") as f:
+            f.write(_fixture_sql(500, 500))
+        rc = main(["--sql", sql, "--maps", maps, "--out", out])
+        text = open(out, encoding="utf-8").read() if os.path.exists(out) else ""
+        objects = text.split("objects={", 1)[-1].split("items={", 1)[0]
+        if rc != 0:
+            failures.append("good fixture exited %d" % rc)
+        if "[7001]={npcDrops=n,objDrops={6001}}" not in text:
+            failures.append("item 7001 did not link to object 6001")
+        if "[500]=" in objects:
+            failures.append("loot id 500 was written as an object id")
+
+        with open(sql, "w", encoding="utf-8") as f:
+            f.write(_fixture_sql(500, 999))
+        rc = main(["--sql", sql, "--maps", maps, "--out", out])
+        if rc == 0:
+            failures.append("negative control: unresolved loot did not fail")
+    for msg in failures:
+        print("SELFCHECK FAIL:", msg, file=sys.stderr)
+    print("selfcheck", "FAIL" if failures else "ok", file=sys.stderr)
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

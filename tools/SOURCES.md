@@ -23,6 +23,14 @@ lua5.1 tools/build_questdb.lua \
 # Questie-free build (reports coverage lost):
 lua5.1 tools/build_questdb.lua --no-questie --server tools/cache/server.lua --out /tmp/db-no-questie
 
+# Extractor self-check: exits non-zero if gameobject loot stops resolving.
+python3 tools/extract_serverdb.py --selfcheck
+
+# Refresh only item-to-object links (I[] rows) from a new server.lua when
+# the Questie snapshot a full build needs is not at hand, then the areas:
+lua5.1 tools/refresh_item_links.lua --server tools/cache/server.lua --out DB
+lua5.1 tools/build_areas.lua --out DB
+
 # Vendor-only quest reagents (npc_vendor, no creature/object loot)
 python3 tools/extract_vendors.py \
     --sql /tmp/serverdb/ClassicDB_1_12_1_z2815.sql.gz \

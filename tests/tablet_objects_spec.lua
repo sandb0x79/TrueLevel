@@ -63,21 +63,33 @@ H.describe("0.17.14 Kurzen's Mystery tablets", function()
   end)
 end)
 
--- Item rows still mismatched on 2026-12-08 whose true object cannot be
--- proven from object names (listed in the 0.17.14 report). Shrink only.
-local KNOWN_UNPROVEN = {
-  738, 739, 740, 743, 841, 910, 921, 1349, 2634, 2640, 2658, 2659, 2660, 2661,
-  2779, 2784, 2798, 2846, 2998, 3418, 3502, 3517, 3564, 3657, 3900, 3906, 3907,
-  3920, 3921, 4094, 4278, 4470, 4471, 4483, 4485, 4487, 4488, 4489, 4490, 4492,
-  4521, 4530, 4531, 4532, 5167, 5169, 5464, 5519, 5690, 5798, 5833, 5836, 5862,
-  7249, 8684, 12383, 12411, 12732, 13422, 19803, 19805, 19806, 19807, 19813,
-  19814, 19815, 19816, 19817, 19818, 19819, 19820, 19821,
+-- Item rows still mismatched whose true object cannot be proven from object
+-- names. 2026-12-08: 72 ids before the I[] regeneration from the fixed
+-- extractor; these two are Forever-only quest 80001 rows the server dump
+-- does not carry. Shrink only.
+local KNOWN_UNPROVEN = { 4470, 4471 }
+
+-- Item rows the guard flags although the link is right: regenerated from
+-- the server dump on 2026-12-08 and checked by object name (Rune of
+-- Beth'Amara for Arcane Runes, Krom Stoutarm's Chest for Reclaimed
+-- Treasures, ...). Cross-zone fetch quests: the object sits off every map
+-- of the quest's own NPCs. Shrink only; a new off-map row still fails.
+local VERIFIED_OFF_MAP = {
+  738, 739, 740, 743, 2319, 2779, 2784, 2998, 3659, 3900, 4278, 4304, 4371,
+  4521, 4611, 4631, 5339, 5359, 5570, 5860, 5862, 6288, 6535, 6800, 6808,
+  6848, 6849, 6931, 6997, 7070, 7079, 7080, 7247, 7249, 7266, 7308, 7309,
+  8026, 8027, 8073, 8431, 8526, 8564, 8683, 10556, 10563, 10564, 10565,
+  10566, 10819, 11724, 12383, 12954, 12955, 13313, 13422, 13585, 15043,
+  16745, 22094, 22201, 22338, 22434,
 }
 
 local function newMismatches(QD)
   local known = {}
   for i = 1, #KNOWN_UNPROVEN do
     known[KNOWN_UNPROVEN[i]] = true
+  end
+  for i = 1, #VERIFIED_OFF_MAP do
+    known[VERIFIED_OFF_MAP[i]] = true
   end
   local out = {}
   local bad = guard(QD.Q, QD.N, QD.O, QD.I)
@@ -106,20 +118,25 @@ H.describe("0.17.14 guard: item-to-object links lie on a quest map", function()
     H.eq(fresh[1], 2006)
   end)
 
-  H.it("KNOWN_UNPROVEN only shrinks", function()
-    local LIMIT = 72 -- may only shrink: lower this when you remove ids
+  H.it("KNOWN_UNPROVEN and VERIFIED_OFF_MAP only shrink", function()
+    local LIMIT = 2 -- may only shrink: lower this when you remove ids
     H.isTrue(#KNOWN_UNPROVEN <= LIMIT, "KNOWN_UNPROVEN has " .. #KNOWN_UNPROVEN .. " ids, limit is " .. LIMIT)
+    local OFF_MAP_LIMIT = 63 -- may only shrink
+    H.isTrue(#VERIFIED_OFF_MAP <= OFF_MAP_LIMIT,
+      "VERIFIED_OFF_MAP has " .. #VERIFIED_OFF_MAP .. " ids, limit is " .. OFF_MAP_LIMIT)
   end)
 
-  H.it("every KNOWN_UNPROVEN id is still flagged by the guard", function()
+  H.it("every listed id is still flagged by the guard", function()
     local flagged = {}
     local bad = guard(ns._QD.Q, ns._QD.N, ns._QD.O, ns._QD.I)
     for i = 1, #bad do
       flagged[bad[i]] = true
     end
-    for i = 1, #KNOWN_UNPROVEN do
-      local id = KNOWN_UNPROVEN[i]
-      H.isTrue(flagged[id], "remove id " .. id .. " from KNOWN_UNPROVEN")
+    for _, list in ipairs({ { "KNOWN_UNPROVEN", KNOWN_UNPROVEN }, { "VERIFIED_OFF_MAP", VERIFIED_OFF_MAP } }) do
+      for i = 1, #list[2] do
+        local id = list[2][i]
+        H.isTrue(flagged[id], "remove id " .. id .. " from " .. list[1])
+      end
     end
   end)
 end)

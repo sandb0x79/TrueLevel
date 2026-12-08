@@ -47,6 +47,10 @@ end
 if not (ns._QD and ns._QD.Lv) and exists(OUT .. "/MobLevels.lua") then
   dofile(OUT .. "/MobLevels.lua")
 end
+-- Core modules call ns.Util (0.16.2 memo), so it must load first.
+if not ns.Util then
+  dofile("Core/Util.lua")
+end
 if not ns.QuestDB then
   dofile("Core/QuestDB.lua")
 end
