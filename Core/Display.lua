@@ -472,6 +472,8 @@ function Display.stripObjectiveCount(text)
   end
   local name = text:gsub("%s*:%s*%d+%s*/%s*%d+%s*$", "")
   name = name:gsub("%s+%d+%s*/%s*%d+%s*$", "")
+  -- Forever puts the count first: "2/10 Shadowmaw Panther slain".
+  name = name:gsub("^%s*%d+%s*/%s*%d+%s*", "")
   return name
 end
 

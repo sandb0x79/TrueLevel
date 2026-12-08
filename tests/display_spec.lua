@@ -236,6 +236,55 @@ H.describe("layout clamps and minimap math", function()
     H.eq(math.floor(y2 + 0.5), 80)
   end)
 
+  H.it("strips objective counts at the start or the end of the text", function()
+    local S = ns.Display.stripObjectiveCount
+    H.eq(S("2/10 Shadowmaw Panther slain"), "Shadowmaw Panther slain")
+    H.eq(S("Shadowmaw Panther slain: 2/10"), "Shadowmaw Panther slain")
+    H.eq(S("Drum of Crude Oil: 0/4"), "Drum of Crude Oil")
+    H.eq(S("0/4 Drum of Crude Oil"), "Drum of Crude Oil")
+    H.eq(ns.Display.objectiveLine({ text = "2/10 Shadowmaw Panther slain", numFulfilled = 2, numRequired = 10 }),
+      "Shadowmaw Panther slain  2/10")
+  end)
+
+  -- Guard: a digits-slash-digits pattern in Core/UI source belongs in
+  -- Display.stripObjectiveCount only. Allowlist: Party parses its own wire
+  -- format (two lines), not objective text.
+  local function countPatternLines(src)
+    local n = 0
+    for line in (src .. "\n"):gmatch("([^\n]*)\n") do
+      if line:find("%d+%s*/%s*%d+", 1, true) or line:find("%d+)/(%d+", 1, true) then
+        n = n + 1
+      end
+    end
+    return n
+  end
+  H.it("keeps objective count parsing inside stripObjectiveCount", function()
+    local root = _G.TrueLevelRoot or "."
+    local allow = { ["Core/Display.lua"] = 3, ["Core/Party.lua"] = 2 }
+    local bad, seen = {}, 0
+    for line in io.lines(root .. "/TrueLevel.toc") do
+      line = line:gsub("\r", ""):gsub("\\", "/")
+      if line:find("^Core/.*%.lua$") or line:find("^UI/.*%.lua$") then
+        seen = seen + 1
+        local f = assert(io.open(root .. "/" .. line, "rb"))
+        local src = f:read("*a")
+        f:close()
+        local got = countPatternLines(src)
+        if got ~= (allow[line] or 0) then
+          bad[#bad + 1] = line .. " has " .. got .. " count pattern line(s), allowed " .. (allow[line] or 0)
+        end
+      end
+    end
+    H.isTrue(seen > 20, "scanned " .. seen .. " files")
+    H.eq(#bad, 0, table.concat(bad, "; "))
+  end)
+
+  H.it("negative control: the count-pattern scanner flags a synthetic site", function()
+    H.eq(countPatternLines('local n = t:gsub("%s+%d+%s*/%s*%d+%s*$", "")'), 1)
+    H.eq(countPatternLines('local a, b = t:match("(%d+)/(%d+)")'), 1)
+    H.eq(countPatternLines('local a = t:match("^(%d+):(%d+)$")'), 0)
+  end)
+
   H.it("keeps wrapped content width inside the frame", function()
     H.isTrue(ns.Display.contentWidth(300) < 300)
     H.isTrue(ns.Display.contentWidth(240) >= 160)
