@@ -1,5 +1,5 @@
 --[[
-  Target list and quest-mob marking (0.15.0). No UI types.
+  Target list for the Target button and TLTarget macro (0.15.0). No UI types.
 
   - Target list: the objective creatures (kill targets and loot-drop
     sources) of the current step, plus the Next step when it is a kill /
@@ -9,7 +9,6 @@
     lowest level first, at most MAX_NAMES, one entry per name.
   - Macrotext for the secure Target button and the TLTarget macro, capped
     at MACRO_MAX characters.
-  - The mark decision for a targeted or moused-over unit.
   - A small combat queue: secure attributes change only out of combat, so
     a wish made in combat waits for PLAYER_REGEN_ENABLED.
 
@@ -24,26 +23,6 @@ Targeting.MAX_NAMES = 4
 Targeting.MACRO_MAX = 255
 Targeting.MACRO_NAME = "TLTarget"
 Targeting.CLEAR_LINE = "/cleartarget [dead]"
-Targeting.DEFAULT_ICON = 8 -- skull
-
--- Raid target icons 1..8, in the client's order.
-Targeting.ICON_NAMES = { "Star", "Circle", "Diamond", "Triangle", "Moon", "Square", "Cross", "Skull" }
-
-function Targeting.clampIcon(v)
-  v = tonumber(v)
-  if not v then
-    return Targeting.DEFAULT_ICON
-  end
-  v = math.floor(v)
-  if v < 1 or v > 8 then
-    return Targeting.DEFAULT_ICON
-  end
-  return v
-end
-
-function Targeting.iconName(v)
-  return Targeting.ICON_NAMES[Targeting.clampIcon(v)]
-end
 
 -- A step whose objective is killing or looting creatures.
 function Targeting.isKillLootStep(step)
@@ -292,129 +271,6 @@ function Targeting.macrotext(names, maxLen)
   return table.concat(lines, "\n"), kept
 end
 
--- Set of listed names for marking.
-function Targeting.nameSet(list)
-  local set = {}
-  for i = 1, #(list or {}) do
-    set[list[i].name] = true
-  end
-  return set
-end
-
---[[
-  Mark decision. info fields (each read through Compat, nil = unknown):
-    name       plain name, nil when secret or unreadable
-    isPlayer, isDead, tapDenied   true / false / nil
-    icon       0 for no raid icon, 1..8 for an icon, nil unknown
-    role       "solo", "lead", "assist", "member", or nil unknown
-  Returns mark (bool), reason.
-]]
-function Targeting.shouldMark(info, set, enabled)
-  if enabled == false then
-    return false, "off"
-  end
-  if not info or not info.name then
-    return false, "no readable name"
-  end
-  if not set or not set[info.name] then
-    return false, "not listed"
-  end
-  if info.isPlayer == true then
-    return false, "player"
-  end
-  if info.isDead == true then
-    return false, "dead"
-  end
-  if info.icon == nil then
-    return false, "icon unknown"
-  end
-  if info.icon ~= 0 then
-    return false, "already marked"
-  end
-  if info.tapDenied ~= false then
-    return false, info.tapDenied and "tapped by others" or "tap unknown"
-  end
-  if info.role ~= "solo" and info.role ~= "lead" and info.role ~= "assist" then
-    return false, "group: not leader or assist"
-  end
-  return true, "mark"
-end
-
-function Targeting.readUnit(unit)
-  local C = ns.Compat
-  if not C or not unit or C.unitExists(unit) ~= true then
-    return nil
-  end
-  return {
-    name = C.unitName(unit),
-    isPlayer = C.unitIsPlayer(unit),
-    isDead = C.unitIsDead(unit),
-    tapDenied = C.unitIsTapDenied(unit),
-    icon = C.raidTargetIndex(unit),
-    role = C.groupRole(),
-  }
-end
-
--- GUID of the unit we marked last (nil = none). Only one is tracked, so a
--- second mark never lands while the first is still alive.
-Targeting.markedGUID = nil
-
-function Targeting.resetMarked()
-  Targeting.markedGUID = nil
-end
-
--- True while the unit we marked is readable on a target / mouseover /
--- nameplate token, alive, and still wearing an icon. False when it died,
--- lost the icon or is on no readable token (gone).
-function Targeting.markStillHeld()
-  local C = ns.Compat
-  local guid = Targeting.markedGUID
-  if not guid then
-    return false
-  end
-  local tokens = { "target", "mouseover" }
-  local plates = C.nameplateUnits and C.nameplateUnits() or {}
-  for i = 1, #plates do
-    tokens[#tokens + 1] = plates[i]
-  end
-  for i = 1, #tokens do
-    local t = tokens[i]
-    if C.unitExists(t) == true and C.unitGUID(t) == guid then
-      return C.unitIsDead(t) ~= true and C.raidTargetIndex(t) ~= 0
-    end
-  end
-  return false
-end
-
--- Event hook (target / mouseover). Returns true when a mark was set.
--- Mouseover marks only with the "Mark on mouseover" setting (default off).
-function Targeting.markUnit(unit, list)
-  local enabled = ns.Settings and ns.Settings.get("markTargets")
-  if enabled == false or not list or #list == 0 then
-    return false
-  end
-  if unit == "mouseover" and not (ns.Settings and ns.Settings.get("markMouseover") == true) then
-    return false
-  end
-  local info = Targeting.readUnit(unit)
-  local ok = Targeting.shouldMark(info, Targeting.nameSet(list), enabled ~= false)
-  if not ok then
-    return false
-  end
-  if Targeting.markedGUID then
-    if Targeting.markStillHeld() then
-      return false
-    end
-    Targeting.markedGUID = nil
-  end
-  local icon = Targeting.clampIcon(ns.Settings and ns.Settings.get("markIcon"))
-  if not ns.Compat.setRaidTarget(unit, icon) then
-    return false
-  end
-  Targeting.markedGUID = ns.Compat.unitGUID(unit)
-  return true
-end
-
 --[[
   Combat queue for the secure button. A wish is { text = macrotext,
   show = bool }. request returns the wish to apply now, or nil when it is
@@ -513,8 +369,6 @@ function Targeting.report(list)
     end
     table.insert(lines, 1, "Targets (lowest level first):")
   end
-  local mark = ns.Settings and ns.Settings.get("markTargets")
-  lines[#lines + 1] = "Mark quest mobs: " .. ((mark == false) and "off" or ("on, " .. Targeting.iconName(ns.Settings and ns.Settings.get("markIcon"))))
   lines[#lines + 1] = "/tl target macro creates or updates the " .. Targeting.MACRO_NAME .. " character macro."
   return lines
 end

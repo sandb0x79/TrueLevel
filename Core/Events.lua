@@ -425,10 +425,6 @@ handlers.PLAYER_TARGET_CHANGED = function()
   if ns.Recorder then
     ns.Recorder.onUnit("target")
   end
-  -- 0.15.0 quest-mob marking (Settings "Mark quest mobs").
-  if ns.Targeting and ns.lastResult then
-    ns.Targeting.markUnit("target", ns.lastResult.targets)
-  end
   if ns.QuestDB and ns.QuestDB.learnUnitLevel then
     if ns.QuestDB.learnUnitLevel("target") then
       -- A learned level can change Later; one coalesced resolve covers it.
@@ -450,9 +446,6 @@ end
 handlers.UPDATE_MOUSEOVER_UNIT = function()
   if ns.Recorder then
     ns.Recorder.onUnit("mouseover")
-  end
-  if ns.Targeting and ns.lastResult then
-    ns.Targeting.markUnit("mouseover", ns.lastResult.targets)
   end
   if ns.QuestDB and ns.QuestDB.learnUnitLevel then
     if ns.QuestDB.learnUnitLevel("mouseover") then

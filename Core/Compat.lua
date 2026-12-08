@@ -292,46 +292,6 @@ function Compat.unitIsTapDenied(unit)
   return unitFlag(UnitIsTapDenied, unit)
 end
 
--- 0.15.0 quest-mob marking and the TLTarget macro. Unverified on Forever;
--- every one is listed in /tl apicheck and pcall-guarded.
-function Compat.unitIsDead(unit)
-  return unitFlag(UnitIsDead, unit)
-end
-
--- 0 for no raid icon, 1..8 for an icon, nil when unknown (no API, an
--- error or a secret value). Callers mark only on a plain 0.
-function Compat.raidTargetIndex(unit)
-  if not unit or type(GetRaidTargetIndex) ~= "function" then
-    return nil
-  end
-  local ok, v = pcall(GetRaidTargetIndex, unit)
-  if not ok or Compat.isSecret(v) then
-    return nil
-  end
-  if v == nil then
-    return 0
-  end
-  return type(v) == "number" and v or nil
-end
-
--- "solo", "lead", "assist" or "member"; nil when unknown.
-function Compat.groupRole()
-  local inGroup = unitFlag(IsInGroup)
-  if inGroup == nil then
-    return nil
-  end
-  if not inGroup then
-    return "solo"
-  end
-  if unitFlag(UnitIsGroupLeader, "player") then
-    return "lead"
-  end
-  if unitFlag(UnitIsGroupAssistant, "player") then
-    return "assist"
-  end
-  return "member"
-end
-
 -- 0.16.0 party sync (Core/Party.lua). Unverified on Forever; every call
 -- is pcall-guarded and listed in /tl apicheck.
 
@@ -446,16 +406,6 @@ function Compat.sendAddonMessage(prefix, text, channel)
   end
   local E = type(Enum) == "table" and Enum.SendAddonMessageResult or nil
   return true, v, type(E) == "table" and E or nil
-end
-
--- SetRaidTarget is believed unprotected; pcall keeps a blocked call (in
--- combat or otherwise) from raising. True when the call returned.
-function Compat.setRaidTarget(unit, icon)
-  if not unit or type(SetRaidTarget) ~= "function" then
-    return false
-  end
-  local ok = pcall(SetRaidTarget, unit, icon)
-  return ok and true or false
 end
 
 -- File id of the INV_Misc_QuestionMark icon.
@@ -1687,13 +1637,7 @@ Compat.API_CHECK = {
   { "RepairAllItems", function() return RepairAllItems end },
   { "GetMerchantNumItems", function() return GetMerchantNumItems end },
   { "GetMerchantItemID", function() return GetMerchantItemID end },
-  -- 0.15.0 target button, quest-mob marking and the TLTarget macro
-  { "SetRaidTarget", function() return SetRaidTarget end },
-  { "GetRaidTargetIndex", function() return GetRaidTargetIndex end },
-  { "IsInGroup", function() return IsInGroup end },
-  { "UnitIsGroupLeader", function() return UnitIsGroupLeader end },
-  { "UnitIsGroupAssistant", function() return UnitIsGroupAssistant end },
-  { "UnitIsDead", function() return UnitIsDead end },
+  -- 0.15.0 target button and the TLTarget macro
   { "CreateMacro", function() return CreateMacro end },
   { "EditMacro", function() return EditMacro end },
   { "GetMacroIndexByName", function() return GetMacroIndexByName end },
@@ -1701,6 +1645,7 @@ Compat.API_CHECK = {
   { "MAX_CHARACTER_MACROS", function() return MAX_CHARACTER_MACROS end },
   { "MAX_ACCOUNT_MACROS", function() return MAX_ACCOUNT_MACROS end },
   -- 0.16.0 party sync (Core/Party.lua)
+  { "IsInGroup", function() return IsInGroup end },
   { "C_ChatInfo.RegisterAddonMessagePrefix", function() return C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix end },
   { "C_ChatInfo.SendAddonMessage", function() return C_ChatInfo and C_ChatInfo.SendAddonMessage end },
   { "Enum.SendAddonMessageResult", function() return type(Enum) == "table" and Enum.SendAddonMessageResult end },

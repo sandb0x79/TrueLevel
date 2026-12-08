@@ -10,7 +10,7 @@
 local addonName, ns = ...
 TrueLevel = ns
 ns.addonName = addonName
-ns.version = "0.16.0"
+ns.version = "0.16.1"
 ns.debug = false
 
 local function printMsg(msg)
@@ -130,8 +130,8 @@ function App:resolve(reason)
   end
   ns.Progress.saveGuide(guide.id, progress)
   result.guideId = guide.id
-  -- 0.15.0: one target list per resolve; the window line, the Target
-  -- button and quest-mob marking all read result.targets.
+  -- 0.15.0: one target list per resolve; the window line and the Target
+  -- button both read result.targets.
   if ns.Targeting then
     result.targets = ns.Targeting.list(result, world)
   end

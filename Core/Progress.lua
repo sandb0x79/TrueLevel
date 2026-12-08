@@ -70,11 +70,8 @@ function Progress.defaultsAccount()
       foodThreshold = 10,
       -- 0.14.0 class quests (Planner.includeClassQuests)
       includeClassQuests = true,
-      -- 0.15.0 target button and quest-mob marking (Core/Targeting.lua)
+      -- 0.15.0 target button (Core/Targeting.lua)
       showTargetButton = true,
-      markTargets = true,
-      markIcon = 8,
-      markMouseover = false,
       -- 0.16.0 party sync (Core/Party.lua)
       partySync = true,
       partyRouting = true,
