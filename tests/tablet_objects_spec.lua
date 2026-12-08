@@ -105,6 +105,23 @@ H.describe("0.17.14 guard: item-to-object links lie on a quest map", function()
     H.eq(#fresh, 1)
     H.eq(fresh[1], 2006)
   end)
+
+  H.it("KNOWN_UNPROVEN only shrinks", function()
+    local LIMIT = 72 -- may only shrink: lower this when you remove ids
+    H.isTrue(#KNOWN_UNPROVEN <= LIMIT, "KNOWN_UNPROVEN has " .. #KNOWN_UNPROVEN .. " ids, limit is " .. LIMIT)
+  end)
+
+  H.it("every KNOWN_UNPROVEN id is still flagged by the guard", function()
+    local flagged = {}
+    local bad = guard(ns._QD.Q, ns._QD.N, ns._QD.O, ns._QD.I)
+    for i = 1, #bad do
+      flagged[bad[i]] = true
+    end
+    for i = 1, #KNOWN_UNPROVEN do
+      local id = KNOWN_UNPROVEN[i]
+      H.isTrue(flagged[id], "remove id " .. id .. " from KNOWN_UNPROVEN")
+    end
+  end)
 end)
 
 -- Arrow: an open object objective (a tablet) and a mob nameplate.

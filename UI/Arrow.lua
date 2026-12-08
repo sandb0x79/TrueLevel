@@ -902,8 +902,9 @@ function Arrow:tick()
       return
     end
     if self:inCombat() then
-      -- 0.17.6: mid-fight the nearest spawn is usually the mob you are
-      -- fighting, so do not aim at another spot; resume after combat.
+      -- Intentional: the arrow keeps aiming at the open objective while a
+      -- mob is in view, and a nearby mob no longer replaces it. Hiding in
+      -- combat is governed by hideInCombat alone.
       self:pauseQuiet()
       self:showInCombat()
       return
