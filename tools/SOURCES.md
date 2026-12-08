@@ -47,6 +47,11 @@ QDB_REF=<commit sha> tools/fetch_questdb.sh /tmp/qdb-src
 luajit tools/refresh_forever.lua --src /tmp/qdb-src --out DB --dry-run
 luajit tools/refresh_forever.lua --src /tmp/qdb-src --out DB
 luajit tools/build_areas.lua --out DB
+# After any tools/build_questdb.lua run, re-run tools/refresh_forever.lua (then
+# build_areas): build_questdb's Questie loader does not read the Forever item
+# base, traces or fixes.
+# fetch_questdb.sh checks each file's sha256 against the table below when
+# QDB_REF is the commit pinned there, and exits nonzero on a mismatch.
 
 # Vendor-only quest reagents (npc_vendor, no creature/object loot)
 python3 tools/extract_vendors.py \

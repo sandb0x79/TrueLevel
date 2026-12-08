@@ -88,10 +88,9 @@ local VERIFIED_OFF_MAP = {
 -- 81947..81956 and 84395..84402, the pylon shards for 96010, a hammer,
 -- a helm and two stashes. Object names match the item; not checked in
 -- game. Shrink only.
+-- Cross-zone fetches, arrow follows the object's zone, not checked in game.
 local QUESTIE_OFF_MAP = {
-  220345, 220346, 220347, 220348, 220349, 220350, 220352, 220353, 227686,
-  228132, 228133, 228134, 228135, 228136, 228138, 228140, 228141, 254392,
-  255656, 255657, 275709, 275882,
+  227686, 254392, 255656, 255657, 275709, 275882,
 }
 
 local function newMismatches(QD)
@@ -138,7 +137,7 @@ H.describe("0.17.14 guard: item-to-object links lie on a quest map", function()
     local OFF_MAP_LIMIT = 63 -- may only shrink
     H.isTrue(#VERIFIED_OFF_MAP <= OFF_MAP_LIMIT,
       "VERIFIED_OFF_MAP has " .. #VERIFIED_OFF_MAP .. " ids, limit is " .. OFF_MAP_LIMIT)
-    local QUESTIE_LIMIT = 22 -- may only shrink
+    local QUESTIE_LIMIT = 6 -- may only shrink
     H.isTrue(#QUESTIE_OFF_MAP <= QUESTIE_LIMIT,
       "QUESTIE_OFF_MAP has " .. #QUESTIE_OFF_MAP .. " ids, limit is " .. QUESTIE_LIMIT)
   end)

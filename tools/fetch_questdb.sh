@@ -31,4 +31,17 @@ fetch src/corrections/Forever/foreverItemFixes.lua foreverItemFixes.lua
 fetch src/corrections/Forever/foreverQuestFixes.lua foreverQuestFixes.lua
 fetch src/corrections/enum/zones.lua zones.lua
 fetch src/corrections/enum/expansions.lua expansions.lua
+# Verify each file against the sha256 table in tools/SOURCES.md. The table
+# belongs to one commit, so it is checked only when QDB_REF is that commit;
+# any other ref (including master) is reported as unchecked.
+PINNED=f6192072275b54a910ce0d50873fd17e0356e0aa
+SOURCES="$(dirname "$0")/SOURCES.md"
+if [ "$REF" = "$PINNED" ]; then
+  SUMS="$DEST/.sha256"
+  grep -E '^\| `[^`]+` \| `[0-9a-f]{64}` \|' "$SOURCES" |
+    sed -E 's#^\| `([^`]*/)?([^`/]+)` \| `([0-9a-f]{64})` \|.*#\3  \2#' > "$SUMS"
+  (cd "$DEST" && sha256sum -c .sha256) || { echo "sha256 mismatch against tools/SOURCES.md" >&2; exit 1; }
+else
+  echo "note: QDB_REF is not the commit pinned in tools/SOURCES.md; sha256 not checked"
+fi
 echo "ok $DEST"

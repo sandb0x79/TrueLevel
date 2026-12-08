@@ -44,6 +44,16 @@ local function fallback(t)
   return setmetatable(t, { __index = function(tbl, k) rawset(tbl, k, k) return k end })
 end
 
+-- Copy of a host library table, minus the named keys, so a data file cannot
+-- reach or edit the host's own tables (string.dump is the one to drop).
+local function shallow(t, drop)
+  local o = {}
+  for k, v in pairs(t) do
+    if k ~= drop then o[k] = v end
+  end
+  return o
+end
+
 local questKeys = fallback({
   name = 1, startedBy = 2, finishedBy = 3, requiredLevel = 4, questLevel = 5,
   requiredRaces = 6, requiredClasses = 7, objectivesText = 8, triggerEnd = 9,
@@ -116,6 +126,10 @@ local function load_blob(path, log)
     log[#log + 1] = "missing " .. path
     return {}
   end
+  if text:byte(1) == 27 then
+    log[#log + 1] = "binary chunk rejected " .. path
+    return {}
+  end
   -- One row per line, "[id] = {...},". Rows are read one at a time because
   -- the NPC blob as a whole has more constants than one Lua chunk may hold.
   local data, bad = {}, 0
@@ -174,9 +188,14 @@ local function load_provider(path, modName, ctx, log)
     Questie = fallback({}),
     QuestieLoader = loader, pairs = pairs, ipairs = ipairs, next = next,
     type = type, tostring = tostring, tonumber = tonumber, select = select,
-    unpack = unpack, math = math, string = string, table = table,
+    unpack = unpack, math = shallow(math), string = shallow(string, "dump"),
+    table = shallow(table),
     bit = { bor = function(a, b) return a + b end },
   }
+  if text:byte(1) == 27 then
+    log[#log + 1] = "binary chunk rejected " .. path
+    return {}
+  end
   local fn, err = loadstring(text, path)
   if not fn then
     log[#log + 1] = "parse fail " .. path .. ": " .. tostring(err)

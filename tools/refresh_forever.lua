@@ -32,13 +32,14 @@
   the written rows match a full build, and unchanged rows round-trip.
 ]]
 
-local SRC, OUT, DRY = nil, "DB", false
+local SRC, OUT, DRY, SELFTEST = nil, "DB", false, false
 for i = 1, #arg do
   if arg[i] == "--src" then SRC = arg[i + 1] end
   if arg[i] == "--out" then OUT = arg[i + 1] or OUT end
   if arg[i] == "--dry-run" then DRY = true end
+  if arg[i] == "--selftest" then SELFTEST, DRY = true, true end
 end
-assert(SRC, "usage: refresh_forever.lua --src <questiedb dir> [--out DB] [--dry-run]")
+assert(SRC, "usage: refresh_forever.lua --src <questiedb dir> [--out DB] [--dry-run] [--selftest]")
 
 local FOREVER = 80000
 local QUESTIE = 1 -- tools/provenance.lua M.QUESTIE
@@ -320,6 +321,35 @@ local function spawn_key(p)
   return table.concat(b, "|")
 end
 
+-- Content snapshots for the self-check: every Q row (fields 1..20) and the
+-- content key of every N/O/I row, taken before any edit.
+local function ser(v)
+  if type(v) ~= "table" then
+    return type(v) .. ":" .. tostring(v)
+  end
+  local ks = {}
+  for k in pairs(v) do ks[#ks + 1] = k end
+  table.sort(ks, function(a, b) return tostring(a) < tostring(b) end)
+  local b = {}
+  for i, k in ipairs(ks) do b[i] = tostring(k) .. "=" .. ser(v[k]) end
+  return "{" .. table.concat(b, ",") .. "}"
+end
+local function row_key(T, row)
+  if T == I then
+    return key(row[1]) .. "/" .. key(row[2])
+  end
+  return tostring(row[1]) .. "#" .. spawn_key(row[2])
+end
+local snapQAll, snapKey = {}, { [N] = {}, [O] = {}, [I] = {} }
+for id, q in pairs(Q) do
+  local f = {}
+  for i = 1, 20 do f[i] = ser(q[i]) end
+  snapQAll[id] = f
+end
+for T, keys in pairs(snapKey) do
+  for id, row in pairs(T) do keys[id] = row_key(T, row) end
+end
+
 local stats = {
   qObjChanged = 0, qOtherDiffers = 0, qSkippedProv = 0, qMissing = 0,
   nAdded = 0, nFilled = 0, nKept = 0, oAdded = 0, oFilled = 0, oKept = 0,
@@ -379,10 +409,29 @@ for id, q in pairs(Q) do
     for _, x in ipairs(q[19] or {}) do foreverItems[x] = true end
   end
 end
+-- A Forever quest's own start object (Q field 10, starterObjs) is not a drop
+-- source for that quest's item objectives: the object only hands out the
+-- quest, so linking it would send the arrow there.
+local startObjOf = {}
+for id, q in pairs(Q) do
+  if id >= FOREVER and q[10] and #q[10] > 0 then
+    for _, iid in ipairs(q[19] or {}) do
+      startObjOf[iid] = startObjOf[iid] or {}
+      for _, x in ipairs(q[10]) do startObjOf[iid][x] = true end
+    end
+  end
+end
 -- I rows first, so their sources join the N/O pass.
 for iid in pairs(foreverItems) do
   local row = db.items[iid]
   local nd, od = row and ids_of(row[2]), row and ids_of(row[3])
+  if od and startObjOf[iid] then
+    local kept = {}
+    for _, x in ipairs(od) do
+      if not startObjOf[iid][x] then kept[#kept + 1] = x end
+    end
+    od = #kept > 0 and kept or nil
+  end
   if nd or od then
     local cur = I[iid]
     if classicI[iid] then
@@ -425,18 +474,31 @@ for id in pairs(foreverO) do
 end
 
 -- Self-check: no row a classic quest references may differ from the snapshot.
-for id, q in pairs(Q) do
-  if id < FOREVER and snapQ[id] then
-    stats.classicTouched = stats.classicTouched + 1
-  end
-end
-for _, T in ipairs({ { N, snapN, classicN }, { O, snapO, classicO }, { I, snapI, classicI } }) do
-  for id in pairs(T[3]) do
-    if T[2][id] ~= T[1][id] then
-      stats.classicTouched = stats.classicTouched + 1
+-- Every Q id is compared field by field with the snapshot: ids below 80000
+-- on all of fields 1..20, Forever ids on 1..16 and 20 (17..19 are the
+-- objective fields this tool writes). N/O/I rows a classic quest references
+-- are compared by content key, not table identity.
+local function selfcheck()
+  local bad = 0
+  for id, f in pairs(snapQAll) do
+    local q = Q[id]
+    for i = 1, 20 do
+      if (id < FOREVER or i < 17 or i > 19) and (not q or ser(q[i]) ~= f[i]) then
+        bad = bad + 1
+      end
     end
   end
+  for _, T in ipairs({ { N, classicN }, { O, classicO }, { I, classicI } }) do
+    for id in pairs(T[2]) do
+      local row = T[1][id]
+      if (row and row_key(T[1], row) or nil) ~= snapKey[T[1]][id] then
+        bad = bad + 1
+      end
+    end
+  end
+  return bad
 end
+stats.classicTouched = selfcheck()
 
 local after = census()
 local gainedNone, gainedSome = 0, 0
@@ -462,6 +524,21 @@ print(string.format("O added %d filled %d kept-differs %d", stats.oAdded, stats.
 print(string.format("I added %d filled %d kept-differs %d", stats.iAdded, stats.iFilled, stats.iKept))
 print("classic rows touched " .. stats.classicTouched)
 assert(stats.classicTouched == 0, "a row a classic quest references changed")
+
+if SELFTEST then
+  -- Edit one classic Q row after the snapshot; the check must now fire.
+  local victim = math.huge
+  for id in pairs(Q) do
+    if id < FOREVER and id < victim then victim = id end
+  end
+  Q[victim][2] = (Q[victim][2] or 0) + 1
+  if selfcheck() > 0 then
+    print("selftest ok: edit of classic Q[" .. victim .. "] was caught")
+    os.exit(0)
+  end
+  print("selftest FAILED: edit of classic Q[" .. victim .. "] was not caught")
+  os.exit(1)
+end
 
 if DRY then
   print("dry run: nothing written")
