@@ -544,9 +544,13 @@ end
 
 -- True when questID has a kill or mob-loot objective: only those place
 -- the player near a spawn when progress counts. Bag items, mail, bank and
--- flight progress are not spots.
+-- flight progress are not spots. An item objective the DB has no place for
+-- (QuestDB.objectiveNoData) is sampled too: the spot is all we will know.
 function Recorder.killLootQuest(questID)
   local QD = ns.QuestDB
+  if QD and QD.objectiveNoData and QD.objectiveNoData(questID) then
+    return true
+  end
   return QD and QD.isKillLootObjective and QD.isKillLootObjective(questID) and true or false
 end
 
@@ -559,6 +563,13 @@ function Recorder.onObjective(questID)
     return
   end
   if not Recorder.killLootQuest(questID) then
+    return
+  end
+  -- A quest sampled only because the DB has no place for its item: AH,
+  -- mail, bank, trade and vendor progress is not a spot.
+  local QD = ns.QuestDB
+  local isKill = QD and QD.isKillLootObjective and QD.isKillLootObjective(questID)
+  if not isKill and C and C.serviceFrameOpen and C.serviceFrameOpen() then
     return
   end
   local ui = Recorder.playerPos()

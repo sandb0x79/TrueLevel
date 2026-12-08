@@ -1147,6 +1147,27 @@ function Areas.widen(clusters)
   return out
 end
 
+-- The first unfinished objective's name from the live log ("Drum of Crude
+-- Oil: 0/4" gives "Drum of Crude Oil"), or nil when the log is unknown.
+function Areas.openObjectiveName(questID, world)
+  local q = world and world.onQuest and world.onQuest[questID]
+  local objs = q and q.objectives
+  if type(objs) ~= "table" then
+    return nil
+  end
+  for i = 1, #objs do
+    local text = objs[i].text
+    if not objs[i].finished and type(text) == "string" and text ~= "" then
+      -- Only an "Item: N/M" count names an item; "Kobold slain" is a kill.
+      local name, n = text:gsub("%s*:%s*%d+%s*/%s*%d+%s*$", "")
+      if n > 0 and name ~= "" then
+        return name
+      end
+    end
+  end
+  return nil
+end
+
 function Areas.applyToStep(step, world, headingWhere)
   if not step then
     return step
@@ -1211,7 +1232,12 @@ function Areas.applyToStep(step, world, headingWhere)
     local kill = step.kill
       or (ns.QuestDB and ns.QuestDB.isKillLootObjective
         and ns.QuestDB.isKillLootObjective(step.quest))
-    if not kill then
+    -- A DB step whose items have no known place (no I[] row) used to keep
+    -- the giver's spot from QuestDB.makeStep, so the arrow aimed at Gnaz
+    -- for the Drums of Crude Oil. A guide step keeps its own loc.
+    local noData = not kill and step.fromDB and ns.QuestDB and ns.QuestDB.objectiveNoData
+      and ns.QuestDB.objectiveNoData(step.quest)
+    if not kill and not noData then
       -- Vendor / talk / hand-in-at-giver completes keep the curated pin.
       return step
     end
@@ -1220,11 +1246,13 @@ function Areas.applyToStep(step, world, headingWhere)
     copy.preciseArrow = false
     copy.area = nil
     copy.areaKind = nil
+    copy.noData = true
+    copy.noDataName = Areas.openObjectiveName(step.quest, world)
     local where = cloneWhere(copy.where)
     -- Keep the zone name; drop a fake kill pin so the arrow cannot sit at 0 yd.
     where.x = nil
     where.y = nil
-    if where.coordsVerified ~= true then
+    if noData or where.coordsVerified ~= true then
       where.npc = nil
     end
     copy.where = where

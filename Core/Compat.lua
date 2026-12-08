@@ -763,6 +763,19 @@ function Compat.dialogueOpen()
   return false
 end
 
+-- True while a mailbox, bank, auction house, merchant or trade window is
+-- up. Objective progress then comes from a service, not from a spot.
+function Compat.serviceFrameOpen()
+  local frames = { MailFrame, BankFrame, AuctionFrame, MerchantFrame, TradeFrame }
+  for i = 1, 5 do
+    local f = frames[i]
+    if type(f) == "table" and type(f.IsShown) == "function" and f:IsShown() then
+      return true
+    end
+  end
+  return false
+end
+
 -- Is the unit within the client's short interact check (index 3, about
 -- 10 yards)? true / false, or nil when the client has no such check or
 -- refuses it (it is restricted in combat on some clients).
@@ -1819,6 +1832,11 @@ end
 -- /tl apicheck: which Mainline C_ functions and classic globals answer on
 -- this client. One line each, "yes" or "no".
 Compat.API_CHECK = {
+  { "MerchantFrame", function() return MerchantFrame end },
+  { "MailFrame", function() return MailFrame end },
+  { "BankFrame", function() return BankFrame end },
+  { "AuctionFrame", function() return AuctionFrame end },
+  { "TradeFrame", function() return TradeFrame end },
   { "C_Spell.GetSpellCooldown", function() return C_Spell and C_Spell.GetSpellCooldown end },
   { "C_Spell.GetSpellInfo", function() return C_Spell and C_Spell.GetSpellInfo end },
   { "C_Item.GetItemInfo", function() return C_Item and C_Item.GetItemInfo end },

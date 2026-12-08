@@ -1466,6 +1466,31 @@ local function isKillLootObjectiveUncached(id)
 end
 QuestDB.isKillLootObjective = perResolveById("killLoot", isKillLootObjectiveUncached)
 
+-- True when the quest lists objectives the DB has no place for: items with
+-- no I[] drop or object link, not crafted, not sold by a vendor (Forever's
+-- Reduce, Reuse, Reconcile and its Drum of Crude Oil). The giver's spot is
+-- not where those items are, so the step must not aim there.
+local function objectiveNoDataUncached(id)
+  local q = QuestDB.row(id)
+  if not q or not nonemptyIds(q[19]) then
+    return false
+  end
+  if nonemptyIds(q[17]) or nonemptyIds(q[18]) then
+    return false
+  end
+  if QuestDB.isCraftedObjective(id) or QuestDB.talkToOtherNpc(id) then
+    return false
+  end
+  for i = 1, #q[19] do
+    local itemId = q[19][i]
+    if QuestDB.itemHasDrops(itemId) or QuestDB.vendorRow(itemId) then
+      return false
+    end
+  end
+  return true
+end
+QuestDB.objectiveNoData = perResolveById("noData", objectiveNoDataUncached)
+
 function QuestDB.starterNpcId(id)
   local q = QuestDB.row(id)
   if not q or not nonemptyIds(q[9]) then
