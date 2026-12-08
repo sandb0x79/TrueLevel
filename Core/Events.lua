@@ -312,21 +312,69 @@ local function dialogueNpc()
   return npcId, npcName
 end
 
-local function onDialogue(reason)
+-- True once a gossip or greeting list opened in the current NPC
+-- interaction. A quest frame reached by clicking in that list shows one of
+-- several offers; a quest frame that opens straight from the right-click
+-- (no list first) is the NPC's whole offer: the client skips the list when
+-- there is only one thing to show.
+local listSeen = false
+local interactionToken = 0
+
+function Events.interactionEnded()
+  listSeen = false
+end
+
+-- GOSSIP_CLOSED / QUEST_FINISHED: the gossip frame also closes when a click
+-- in it opens the quest frame, so the interaction only ends when, a moment
+-- later, no NPC window is open.
+local function maybeInteractionEnded()
+  interactionToken = interactionToken + 1
+  local token = interactionToken
+  ns.Compat.after(0.5, function()
+    if token == interactionToken and not (ns.Compat.dialogueOpen and ns.Compat.dialogueOpen()) then
+      Events.interactionEnded()
+    end
+  end)
+end
+
+-- Availability's view of a dialogue. reason: gossip, greeting, detail,
+-- progress or complete.
+local function noteDialogue(reason)
   local C = ns.Compat
   local world = ns.lastWorld or {}
   local npcId, npcName = dialogueNpc()
+  local isList = reason == "gossip" or reason == "greeting"
+  if isList then
+    listSeen = true
+    -- A list (re)opened: the interaction is live, cancel a pending end.
+    interactionToken = interactionToken + 1
+  end
   -- gossip and greeting are different frames with different APIs; detail
-  -- has no list of its own, so it asks with no kind.
-  local kind = (reason == "gossip" or reason == "greeting") and reason or nil
-  local available = C and C.availableQuests and C.availableQuests(kind) or {}
+  -- has no list of its own, so it asks with no kind. Progress and complete
+  -- frames list nothing.
+  local available = {}
+  if reason ~= "progress" and reason ~= "complete" then
+    local kind = isList and reason or nil
+    available = C and C.availableQuests and C.availableQuests(kind) or {}
+  end
   local dialogQuestID = C and C.dialogQuestID and C.dialogQuestID()
-  -- Only gossip / greeting list every offer. QUEST_DETAIL shows one quest,
-  -- so it may confirm that quest but must never mark the others missing.
-  local fullList = reason == "gossip" or reason == "greeting"
+  -- Only gossip / greeting list every offer. A quest frame reached from
+  -- that list shows one quest, so it may confirm that quest but must never
+  -- mark the others missing. A quest frame opened directly from a real NPC
+  -- (no list this interaction) IS the whole offer: just that one quest.
+  local fullList = isList
+  if not isList and not listSeen and dialogQuestID and C and C.unitNpcId
+    and (C.unitNpcId("questnpc") or C.unitNpcId("npc")) then
+    available = { { questID = dialogQuestID } }
+    fullList = true
+  end
   if ns.Availability and ns.Availability.onDialogue then
     ns.Availability.onDialogue(world, available, npcId, npcName, dialogQuestID, fullList)
   end
+end
+
+local function onDialogue(reason)
+  noteDialogue(reason)
   if ns.Automate then
     if reason == "detail" and ns.Automate.onDetail then
       ns.Automate.onDetail()
@@ -347,6 +395,7 @@ handlers.QUEST_DETAIL = function()
   return onDialogue("detail")
 end
 handlers.QUEST_PROGRESS = function()
+  noteDialogue("progress")
   if ns.Automate and ns.Automate.onProgress then
     ns.Automate.onProgress()
   end
@@ -375,11 +424,22 @@ handlers.QUEST_LOG_CRITERIA_UPDATE = function(questID)
   return questEvent("criteria")()
 end
 handlers.QUEST_COMPLETE = function()
+  noteDialogue("complete")
   if ns.Automate and ns.Automate.onComplete then
     ns.Automate.onComplete()
   end
   return questEvent("complete-dialog")()
 end
+handlers.GOSSIP_CLOSED = maybeInteractionEnded
+handlers.QUEST_FINISHED = maybeInteractionEnded
+
+-- NPC windows outside the quest dialogue path. Each one voids the
+-- no-dialogue watch in the dispatcher below.
+Events.WINDOW_EVENTS = {
+  MERCHANT_SHOW = true,
+  TRAINER_SHOW = true,
+  TAXIMAP_OPENED = true,
+}
 handlers.QUEST_AUTOCOMPLETE = questEvent("autocomplete")
 handlers.PLAYER_LEVEL_UP = function(level)
   local newLevel = not ns.Compat.isSecret(level) and tonumber(level) or nil
@@ -523,6 +583,10 @@ handlers.PLAYER_TARGET_CHANGED = function()
       queueResolve("moblevel")
     end
   end
+  -- A new target with no NPC window open starts a new interaction.
+  if not (ns.Compat.dialogueOpen and ns.Compat.dialogueOpen()) then
+    Events.interactionEnded()
+  end
   if not Events.unitChanged("target") then
     return
   end
@@ -531,6 +595,13 @@ handlers.PLAYER_TARGET_CHANGED = function()
     local step = ns.lastResult and ns.lastResult.current
     if world and step and ns.Availability.proximityMiss(world, step) then
       return resolveNow("unavailable")
+    end
+    -- The giver up close with nothing to say: no window opens at all, so
+    -- watch for one (Core/Availability.lua watchGiver).
+    if world and step and ns.Availability.watchGiver then
+      ns.Availability.watchGiver(world, step, function()
+        resolveNow("unavailable")
+      end)
     end
   end
   return queueResolve("target")
@@ -631,6 +702,11 @@ frame:SetScript("OnEvent", function(_, event, ...)
   -- 0.17.1: names only, for /tl blocked (Core/Blocked.lua).
   if ns.Blocked then
     ns.Blocked.crumb(event)
+  end
+  -- Windows that do not pass through Availability.onDialogue still prove
+  -- the interaction did something (Availability.watchGiver).
+  if Events.WINDOW_EVENTS[event] and ns.Availability and ns.Availability.dialogueSeen then
+    ns.Availability.dialogueSeen()
   end
   local fn = handlers[event]
   if fn then

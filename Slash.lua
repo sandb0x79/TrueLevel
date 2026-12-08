@@ -176,6 +176,12 @@ function ns.Slash.run(msg)
     if result and result.whyPick and result.whyPick ~= "" then
       ns.print(result.whyPick)
     end
+    -- Pickups set aside because the giver opened no window at all.
+    local emptyLines = ns.Availability and ns.Availability.formatNoDialogue
+      and ns.Availability.formatNoDialogue() or {}
+    for i = 1, #emptyLines do
+      ns.print(emptyLines[i])
+    end
     local lines = ns.Planner and ns.Planner.formatWhy(whyList) or { "Planner is not loaded." }
     ns.print("why (top " .. tostring(#lines) .. "):")
     for i = 1, #lines do

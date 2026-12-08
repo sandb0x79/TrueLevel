@@ -1252,22 +1252,7 @@ function Planner.matchesLiveNpc(step, world)
   end
   local npcId = world.talkNpcId or world.targetNpcId or world.mouseoverNpcId
   local npcName = world.talkNpcName or world.targetNpcName or world.mouseoverNpcName
-  if npcId then
-    local ids = Planner.npcIdsForStep(step)
-    if type(ids) == "table" then
-      for i = 1, #ids do
-        if ids[i] == npcId then
-          return true
-        end
-      end
-    end
-  end
-  if npcName and step.where and step.where.npc then
-    if string.lower(npcName) == string.lower(step.where.npc) then
-      return true
-    end
-  end
-  return false
+  return ns.Availability.stepGiverMatches(step, npcId, npcName)
 end
 
 -- Lower is better. Required givers at your feet beat optional givers at
