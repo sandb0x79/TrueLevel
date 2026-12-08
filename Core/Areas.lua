@@ -1147,20 +1147,23 @@ function Areas.widen(clusters)
   return out
 end
 
--- The first unfinished objective's name from the live log ("Drum of Crude
--- Oil: 0/4" gives "Drum of Crude Oil"), or nil when the log is unknown.
-function Areas.openObjectiveName(questID, world)
+-- The first unfinished item objective's name from the live log ("0/4 Drum
+-- of Crude Oil" or "Drum of Crude Oil: 0/4" give "Drum of Crude Oil"), or
+-- nil when the log is unknown or the open objective is a kill. Uses the
+-- log's objective type: Forever puts the count first and kills carry counts
+-- too. Separate from Areas.openObjectiveName (0.17.7), which the in-area
+-- aim relies on to return "Objective" rather than nil.
+function Areas.noDataObjectiveName(questID, world)
   local q = world and world.onQuest and world.onQuest[questID]
   local objs = q and q.objectives
   if type(objs) ~= "table" then
     return nil
   end
   for i = 1, #objs do
-    local text = objs[i].text
-    if not objs[i].finished and type(text) == "string" and text ~= "" then
-      -- Only an "Item: N/M" count names an item; "Kobold slain" is a kill.
-      local name, n = text:gsub("%s*:%s*%d+%s*/%s*%d+%s*$", "")
-      if n > 0 and name ~= "" then
+    local o = objs[i]
+    if not o.finished and o.type == "item" and type(o.text) == "string" then
+      local name = ns.Display.stripObjectiveCount(o.text)
+      if name ~= "" then
         return name
       end
     end
@@ -1247,7 +1250,7 @@ function Areas.applyToStep(step, world, headingWhere)
     copy.area = nil
     copy.areaKind = nil
     copy.noData = true
-    copy.noDataName = Areas.openObjectiveName(step.quest, world)
+    copy.noDataName = Areas.noDataObjectiveName(step.quest, world)
     local where = cloneWhere(copy.where)
     -- Keep the zone name; drop a fake kill pin so the arrow cannot sit at 0 yd.
     where.x = nil
