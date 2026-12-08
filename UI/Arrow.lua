@@ -416,6 +416,7 @@ function Arrow:setArrival(on)
   tex:SetAlpha(1)
   self.arrived = true
   self.arrivedStepId = self.step and self.step.id
+  self.arrivedStep = self.step
   self.spinClock = 0
   self.spinCell = nil
   self:advanceSpin(0)
@@ -483,7 +484,8 @@ function Arrow:update(step, world)
   end
   -- A different step drops the arrival look; a re-plan that keeps the
   -- same step keeps it, so the hysteresis survives the re-plan.
-  if self.arrived and (step and step.id) ~= self.arrivedStepId then
+  if self.arrived and step ~= self.arrivedStep
+      and (not step or step.id == nil or step.id ~= self.arrivedStepId) then
     self:setArrival(false)
   end
   -- Area objectives use clustered overlays, not a Blizzard pin. Drop a
@@ -733,6 +735,10 @@ function Arrow:debugLines()
     local frame = ns.Util.arrowFrame(aim.rotation)
     add(string.format("  sheet frame %d / %d  (SetTexCoord, no SetRotation)",
       frame, ns.Util.ARROW_FRAMES or 64))
+  end
+  if self.arrived then
+    add(string.format("  arrival spin cell %s  (ArrowDown sheet, heading unused)",
+      tostring(self.spinCell)))
   end
   return lines
 end
