@@ -529,6 +529,20 @@ handlers.PLAYER_REGEN_ENABLED = function()
   queueResolve("regen")
 end
 
+-- 0.16.8: a kill marks that mob's nearby in-area spots checked, so the
+-- arrow moves on to the next camp (UI/Arrow.lua markKilled). The combat
+-- log fires constantly; with no in-area list built nothing is read.
+handlers.COMBAT_LOG_EVENT_UNFILTERED = function()
+  local A = ns.Arrow
+  if not A or not A.inAreaList then
+    return
+  end
+  local name = ns.Compat.combatLogKill()
+  if name then
+    A:markKilled(name)
+  end
+end
+
 frame:SetScript("OnEvent", function(_, event, ...)
   local fn = handlers[event]
   if fn then

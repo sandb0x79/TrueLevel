@@ -199,7 +199,50 @@ local function frameWorld(f, x, y)
   return f.ox + x * f.xX + y * f.yX, f.oy + x * f.xY + y * f.yY
 end
 
--- { mapID, continent, points = { {wx, wy, name}, ... } }
+-- 0.16.8: spots you already checked. The DB only knows where a mob can
+-- spawn, not whether one is alive there now, so a spot you walked within
+-- VISIT_YARDS of (or killed its mob near) is skipped for RESPAWN_SECONDS
+-- and the arrow picks the next nearest unchecked spot. The table is keyed
+-- by spot (map, coords rounded to 0.1 %, name) and lives for the session
+-- outside inAreaList, so a re-plan that rebuilds the list keeps it.
+-- Value: GetTime() when the cooldown ends. No SavedVariables.
+Arrow.VISIT_YARDS = 25
+Arrow.RESPAWN_SECONDS = 300
+-- A kill marks spots of the dead mob's name a little wider than a walk-by:
+-- a pulled or ranged mob died some yards from where it stood.
+Arrow.KILL_YARDS = 40
+-- Every spot checked: the arrow points at the one whose cooldown ends
+-- soonest, at this alpha, so there is still a direction.
+Arrow.ALL_CHECKED_ALPHA = 0.35
+local VISITED = {}
+Arrow.visited = VISITED
+
+local function now()
+  return GetTime and GetTime() or 0
+end
+
+local function spotKey(mapID, x, y, name)
+  return string.format("%s:%d:%d:%s", tostring(mapID), math.floor(x * 10 + 0.5), math.floor(y * 10 + 0.5), name)
+end
+
+local function markChecked(key, t)
+  VISITED[key] = t + Arrow.RESPAWN_SECONDS
+end
+
+-- True while the spot's cooldown runs; an expired entry is dropped.
+local function isChecked(key, t)
+  local untilT = VISITED[key]
+  if not untilT then
+    return false
+  end
+  if untilT > t then
+    return true
+  end
+  VISITED[key] = nil
+  return false
+end
+
+-- { mapID, continent, points = { {wx, wy, name, key}, ... } }
 function Arrow:buildInAreaTargets(step, px, py)
   local mapID = (step.where and step.where.mapID) or (self.world and self.world.mapID)
   local list = { mapID = mapID, points = {} }
@@ -209,14 +252,22 @@ function Arrow:buildInAreaTargets(step, px, py)
     list.continent = f.continent
     for i = 1, #raw do
       local wx, wy = frameWorld(f, raw[i].x, raw[i].y)
-      list.points[#list.points + 1] = { wx = wx, wy = wy, name = raw[i].name }
+      list.points[#list.points + 1] = {
+        wx = wx,
+        wy = wy,
+        name = raw[i].name,
+        key = spotKey(mapID, raw[i].x, raw[i].y, raw[i].name),
+      }
     end
   end
   return list
 end
 
--- Nearest cached point to the player at map percent (x, y) on usedMap:
--- point, yards. Nil when nothing is known or the player cannot be placed.
+-- Nearest unchecked cached point to the player at map percent (x, y) on
+-- usedMap: point, yards, player world x, y, allChecked. Points within
+-- VISIT_YARDS are marked checked first. When every point is checked, the
+-- one whose cooldown ends soonest comes back with allChecked = true. Nil
+-- when nothing is known or the player cannot be placed.
 function Arrow:nearestInArea(step, usedMap, x, y)
   if self.inAreaStep ~= step or not self.inAreaList then
     -- The player's map percent only ranks points for the cap when both
@@ -239,16 +290,65 @@ function Arrow:nearestInArea(step, usedMap, x, y)
     return nil
   end
   local pwx, pwy = frameWorld(frame, x, y)
+  local t = now()
+  local visit2 = Arrow.VISIT_YARDS * Arrow.VISIT_YARDS
   local best, bestD2
+  local soonest, soonestD2
   for i = 1, #list.points do
     local p = list.points[i]
     local dx, dy = p.wx - pwx, p.wy - pwy
     local d2 = dx * dx + dy * dy
-    if not bestD2 or d2 < bestD2 then
+    if d2 <= visit2 then
+      markChecked(p.key, t)
+    end
+    if isChecked(p.key, t) then
+      if not soonest or VISITED[p.key] < VISITED[soonest.key] then
+        soonest, soonestD2 = p, d2
+      end
+    elseif not bestD2 or d2 < bestD2 then
       best, bestD2 = p, d2
     end
   end
-  return best, math.sqrt(bestD2), pwx, pwy
+  if best then
+    return best, math.sqrt(bestD2), pwx, pwy, false
+  end
+  return soonest, math.sqrt(soonestD2), pwx, pwy, true
+end
+
+-- A mob named name died (Core/Events.lua, combat log). Marks cached spots
+-- of that name within KILL_YARDS of the player checked. This also runs
+-- while the arrow is hidden in combat, when no tick marks walk-bys. It
+-- uses the session map frame, so once cached it makes no client map
+-- conversion. Returns how many spots it marked.
+function Arrow:markKilled(name)
+  local list = self.inAreaList
+  if not list or #list.points == 0 or type(name) ~= "string" then
+    return 0
+  end
+  local usedMap, x, y = ns.Compat.playerXYForStep(list.mapID)
+  x, y = ns.Util.toPercent(x, y)
+  if not x or not y then
+    return 0
+  end
+  local frame = getFrame(usedMap or list.mapID)
+  if not frame or (frame.continent and list.continent and frame.continent ~= list.continent) then
+    return 0
+  end
+  local pwx, pwy = frameWorld(frame, x, y)
+  local t = now()
+  local kill2 = Arrow.KILL_YARDS * Arrow.KILL_YARDS
+  local n = 0
+  for i = 1, #list.points do
+    local p = list.points[i]
+    if p.name == name then
+      local dx, dy = p.wx - pwx, p.wy - pwy
+      if dx * dx + dy * dy <= kill2 then
+        markChecked(p.key, t)
+        n = n + 1
+      end
+    end
+  end
+  return n
 end
 
 -- Turn the arrow art to a rotation (nil: facing unknown, dim it).
@@ -268,9 +368,11 @@ function Arrow:pointAt(rotation)
   self.tex:SetAlpha(1)
 end
 
--- The in-area display: nearest open spawn, or one faded "In area" label.
+-- The in-area display: nearest unchecked open spawn; when every spot is
+-- checked, the one that comes off cooldown soonest, faded; with no known
+-- spawn, one faded "In area" label.
 function Arrow:showInArea(step, usedMap, x, y)
-  local p, yards, pwx, pwy = self:nearestInArea(step, usedMap, x, y)
+  local p, yards, pwx, pwy, allChecked = self:nearestInArea(step, usedMap, x, y)
   local label = ns.L["IN_AREA"] or "In area"
   if not p then
     self.tex:SetAlpha(0.22)
@@ -290,6 +392,9 @@ function Arrow:showInArea(step, usedMap, x, y)
     rotation = bearing - facing + (ns.Util.ARROW_ART_OFFSET or 0)
   end
   self:pointAt(rotation)
+  if allChecked then
+    self.tex:SetAlpha(Arrow.ALL_CHECKED_ALPHA)
+  end
   self.dist:SetText(ns.Display.formatYards(yards))
   self:setCaption(p.name)
 end

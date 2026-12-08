@@ -1079,6 +1079,25 @@ function Compat.mapName(mapID)
   return nil
 end
 
+-- 0.16.8: the name of the creature the current combat log event killed,
+-- or nil. Only UNIT_DIED and PARTY_KILL on a Creature GUID count; players,
+-- pets and every other sub-event read as nil. pcall-guarded, listed in
+-- /tl apicheck.
+function Compat.combatLogKill()
+  if not CombatLogGetCurrentEventInfo then
+    return nil
+  end
+  local ok, _, sub, _, _, _, _, _, destGUID, destName = pcall(CombatLogGetCurrentEventInfo)
+  if not ok or (sub ~= "UNIT_DIED" and sub ~= "PARTY_KILL") then
+    return nil
+  end
+  local guid = Compat.safeString(destGUID)
+  if not guid or guid:sub(1, 9) ~= "Creature-" then
+    return nil
+  end
+  return Compat.safeString(destName)
+end
+
 function Compat.playerFacing()
   if GetPlayerFacing then
     local f = GetPlayerFacing()
@@ -1594,6 +1613,8 @@ Compat.API_CHECK = {
   { "UnitName", function() return UnitName end },
   { "UnitOnTaxi", function() return UnitOnTaxi end },
   { "UnitGUID", function() return UnitGUID end },
+  -- 0.16.8 in-area arrow: a kill marks that mob's spots checked
+  { "CombatLogGetCurrentEventInfo", function() return CombatLogGetCurrentEventInfo end },
   { "GetBindLocation", function() return GetBindLocation end },
   { "C_Container.GetItemCooldown", function() return C_Container and C_Container.GetItemCooldown end },
   { "C_Trainer.GetTrainerServiceInfo", function() return C_Trainer and C_Trainer.GetTrainerServiceInfo end },

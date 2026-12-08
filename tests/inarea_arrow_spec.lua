@@ -62,6 +62,8 @@ local function with(db, fn, settings)
     player = _G.MockPlayer,
     wpm = ns.Compat.worldPosFromMap,
     accountDB = ns.accountDB,
+    now = _G.MockNow,
+    cleu = _G.CombatLogGetCurrentEventInfo,
   }
   ns._QD = db
   ns.accountDB = { settings = settings or {} }
@@ -89,6 +91,8 @@ local function with(db, fn, settings)
   _G.MockPlayer = saved.player
   ns.Compat.worldPosFromMap = saved.wpm
   ns.accountDB = saved.accountDB
+  _G.MockNow = saved.now
+  _G.CombatLogGetCurrentEventInfo = saved.cleu
   if not ok then
     error(err, 0)
   end
@@ -303,6 +307,145 @@ H.describe("0.16.4 in-area arrow points at the nearest open spawn", function()
       calls.n = 0
       A:tick()
       H.eq(calls.n, 0)
+    end)
+  end)
+end)
+
+-- 0.16.8: a spot you walked within VISIT_YARDS of, or killed its mob near,
+-- is skipped for RESPAWN_SECONDS. The DB only knows where mobs can spawn,
+-- so a camp you just cleared must not keep the arrow.
+H.describe("0.16.8 in-area arrow skips spots you already checked", function()
+  H.it("a walked-by spot is skipped until its cooldown ends", function()
+    with(fakeDB(), function(A, calls)
+      _G.MockNow = 0
+      H.eq(A.VISIT_YARDS, 25)
+      H.eq(A.RESPAWN_SECONDS, 300)
+      local step = areaStep()
+      standAt(41, 41)
+      A:update(step, world())
+      A:tick()
+      -- Negative control: unchecked, the Warrior at (40, 40) wins from here.
+      H.eq(A.obj.text, "Bloodscalp Warrior")
+      H.eq(A.dist.text, "57 yd", "57 yd is outside VISIT_YARDS, nothing marked")
+      -- Walk to 17 yd of (40, 40): checked, the arrow moves on.
+      standAt(40.3, 40.3)
+      calls.n = 0
+      A:tick()
+      H.eq(calls.n, 0, "marking costs no client map conversion")
+      H.eq(A.obj.text, "Troll Idol", "the checked spot is skipped")
+      H.eq(A.tex.alpha, 1, "unchecked spots remain: full alpha")
+      standAt(41, 41)
+      A:tick()
+      H.eq(A.obj.text, "Troll Idol", "still skipped after stepping back")
+      -- One second before the end of the cooldown: still skipped.
+      _G.MockNow = 299
+      A:tick()
+      H.eq(A.obj.text, "Troll Idol")
+      -- Cooldown over: the spot is back.
+      _G.MockNow = 301
+      A:tick()
+      H.eq(A.obj.text, "Bloodscalp Warrior", "expired cooldown restores the spot")
+      H.eq(A.dist.text, "57 yd")
+    end)
+  end)
+
+  H.it("checked spots survive a re-plan that rebuilds the list", function()
+    with(fakeDB(), function(A)
+      _G.MockNow = 0
+      local step = areaStep()
+      standAt(40.3, 40.3)
+      A:update(step, world())
+      A:tick()
+      H.eq(A.obj.text, "Troll Idol")
+      local oldList = A.inAreaList
+      A:update(step, world())
+      H.isNil(A.inAreaList, "update drops the list")
+      standAt(41, 41)
+      A:tick()
+      H.isTrue(A.inAreaList ~= nil and A.inAreaList ~= oldList, "the list was rebuilt")
+      H.eq(A.obj.text, "Troll Idol", "the checked spot is still skipped")
+    end)
+  end)
+
+  H.it("every spot checked: faded, pointing at the one that comes back soonest", function()
+    local db = fakeDB()
+    db.N[101][2] = { { MAP, { { 40, 40 }, { 40.4, 40 } } } }
+    db.N[102] = nil
+    db.N[103] = nil
+    db.O = {}
+    with(db, function(A)
+      _G.MockNow = 0
+      local step = areaStep()
+      standAt(39.5, 40) -- 20 yd from (40, 40), 36 yd from (40.4, 40)
+      A:update(step, world())
+      A:tick()
+      H.eq(A.obj.text, "Bloodscalp Warrior")
+      H.eq(A.dist.text, "36 yd", "(40, 40) checked, (40.4, 40) still open")
+      H.eq(A.tex.alpha, 1)
+      _G.MockNow = 100
+      standAt(40.9, 40) -- 20 yd from (40.4, 40): now every spot is checked
+      A:tick()
+      H.eq(A.tex.alpha, A.ALL_CHECKED_ALPHA, "all checked: faded")
+      H.eq(A.obj.text, "Bloodscalp Warrior", "still names a target, not In area")
+      -- (40, 40) was checked at 0 and comes back first, though (40.4, 40)
+      -- is nearer (20 yd): the negative control is the nearest pick.
+      H.eq(A.dist.text, "36 yd", "points at the soonest cooldown, not the nearest")
+      close(A.tex.rot, math.pi / 2 + OFFSET, "west, toward (40, 40)")
+      -- That cooldown ends: full alpha again.
+      _G.MockNow = 301
+      A:tick()
+      H.eq(A.tex.alpha, 1)
+      H.eq(A.dist.text, "36 yd")
+    end)
+  end)
+
+  H.it("a kill marks spots of that name near you checked", function()
+    with(fakeDB(), function(A, calls)
+      _G.MockNow = 0
+      H.eq(A.KILL_YARDS, 40)
+      local step = areaStep()
+      standAt(41, 41)
+      A:update(step, world())
+      A:tick()
+      H.eq(A.obj.text, "Bloodscalp Warrior")
+      local event = {}
+      _G.CombatLogGetCurrentEventInfo = function()
+        return 0, event.sub, false, "Player-1", "Me", 0, 0, event.guid, event.name
+      end
+      -- The real handler from Core/Events.lua, loaded fresh; ns.Events and
+      -- the event frame are put back so later specs see what they expect.
+      local savedEvents, savedFrame, savedCreate = ns.Events, ns.eventFrame, CreateFrame
+      CreateFrame = function()
+        return { RegisterEvent = function() end, SetScript = function() end }
+      end
+      local okLoad, loadErr = pcall(function()
+        assert(loadfile(root .. "/Core/Events.lua"))()
+      end)
+      local fire = ns.Events and ns.Events.handlers.COMBAT_LOG_EVENT_UNFILTERED
+      ns.Events, ns.eventFrame, CreateFrame = savedEvents, savedFrame, savedCreate
+      assert(okLoad, loadErr)
+      H.isTrue(type(fire) == "function", "Events.lua has a COMBAT_LOG_EVENT_UNFILTERED handler")
+      -- Negative controls: none of these mark anything.
+      event.sub, event.guid, event.name = "UNIT_DIED", "Creature-0-1-2-3-101-0", "Bloodscalp Warrior"
+      fire() -- 57 yd: outside KILL_YARDS
+      event.sub, event.guid, event.name = "UNIT_DIED", "Creature-0-1-2-3-102-0", "Bloodscalp Mystic"
+      standAt(40.6, 40.6) -- 34 yd from (40, 40): inside KILL_YARDS, outside VISIT_YARDS
+      fire() -- another name
+      event.sub, event.guid, event.name = "SPELL_DAMAGE", "Creature-0-1-2-3-101-0", "Bloodscalp Warrior"
+      fire() -- not a death
+      event.sub, event.guid, event.name = "UNIT_DIED", "Player-1-2", "Bloodscalp Warrior"
+      fire() -- a player of that name
+      H.isNil(next(A.visited), "nothing marked by the negative controls")
+      A:tick()
+      H.eq(A.obj.text, "Bloodscalp Warrior")
+      -- The real kill: the Warrior spot at 34 yd is checked.
+      event.sub, event.guid, event.name = "PARTY_KILL", "Creature-0-1-2-3-101-0", "Bloodscalp Warrior"
+      calls.n = 0
+      fire()
+      H.eq(calls.n, 0, "the kill uses the session map frame")
+      H.isTrue(next(A.visited) ~= nil, "the kill marked a spot")
+      A:tick()
+      H.eq(A.obj.text, "Troll Idol", "the killed mob's spot is skipped")
     end)
   end)
 end)
