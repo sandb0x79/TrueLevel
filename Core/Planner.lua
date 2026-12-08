@@ -2905,7 +2905,9 @@ function Planner.joinClassOffers(offers, cands, zone, byMap)
 end
 
 -- "Class quest available: <title> in <zone>", one per distinct title and
--- zone, at most CLASS_LINE_LIMIT. Highest quest level first.
+-- zone, at most CLASS_LINE_LIMIT. Highest quest level first. Returns
+-- lines, steps, all: `all` is the line for every distinct offer (0.17.12,
+-- slice S3: the window shows "+N" for the rest and lists them on hover).
 function Planner.classLines(offers)
   local sorted = {}
   for i = 1, #offers do
@@ -2917,7 +2919,7 @@ function Planner.classLines(offers)
     end
     return (a.quest or 0) < (b.quest or 0)
   end)
-  local lines, seen, steps = {}, {}, {}
+  local lines, seen, steps, all = {}, {}, {}, {}
   for i = 1, #sorted do
     local st = sorted[i]
     local zone = (st.where and st.where.map) or "another zone"
@@ -2925,12 +2927,14 @@ function Planner.classLines(offers)
     if not seen[key] then
       seen[key] = true
       steps[#steps + 1] = st
+      local line = "Class quest available: " .. (st.title or "?") .. " in " .. zone
+      all[#all + 1] = line
       if #lines < Planner.CLASS_LINE_LIMIT then
-        lines[#lines + 1] = "Class quest available: " .. (st.title or "?") .. " in " .. zone
+        lines[#lines + 1] = line
       end
     end
   end
-  return lines, steps
+  return lines, steps, all
 end
 
 -- Best class step for the zone-done moment: same continent as the player
@@ -3464,10 +3468,10 @@ function Planner.plan(guide, world, progress, reasons)
   -- 0.14.0 class quests. Far own-class pickups are window lines; they
   -- become the step only when this zone is done (the zone-done or travel
   -- advice step is the pick), never across the world while work is here.
-  local classLines, classSteps = Planner.classLines(classOffers)
+  local classLines, classSteps, classAll = Planner.classLines(classOffers)
   local classInfo
   if #classSteps > 0 then
-    classInfo = { lines = classLines, steps = classSteps, isCurrent = false }
+    classInfo = { lines = classLines, steps = classSteps, all = classAll, isCurrent = false }
     if not escort and current and (current.zoneDone or current.zoneAdvice) then
       -- The travel advice stays the pick. A class quest takes over only
       -- inside the advised leg (the advised zone, or the same continent as
@@ -3495,10 +3499,12 @@ function Planner.plan(guide, world, progress, reasons)
           currentIndex = 970000
           nextStep = nil
           classInfo.isCurrent = true
-          classInfo.lines = Planner.classLines(rest)
+          local restLines, _, restAll = Planner.classLines(rest)
+          classInfo.lines, classInfo.all = restLines, restAll
         elseif not nextStep then
           nextStep = pick
-          classInfo.lines = Planner.classLines(rest)
+          local restLines, _, restAll = Planner.classLines(rest)
+          classInfo.lines, classInfo.all = restLines, restAll
         end
       end
     end

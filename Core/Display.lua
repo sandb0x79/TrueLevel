@@ -95,12 +95,24 @@ function Display.vendorLine(result)
 end
 
 -- 0.14.0 "Class quest available: <title> in <zone>" lines (Planner.classLines).
+-- 0.17.12 (S3): Planner caps the lines; classQuests.all holds every offer's
+-- line, so the text ends with "  +N" for the rest. Returns text, detail,
+-- shown (see Display.overflowJoin).
 function Display.classLine(result)
   local c = result and result.classQuests
   if not c or not c.lines or #c.lines == 0 then
     return nil
   end
-  return table.concat(c.lines, "\n")
+  local text = table.concat(c.lines, "\n")
+  local detail = {}
+  local all = c.all or c.lines
+  for i = 1, #all do
+    detail[i] = all[i]
+  end
+  if #detail > #c.lines then
+    text = text .. "  +" .. (#detail - #c.lines)
+  end
+  return text, detail, #c.lines
 end
 
 -- 0.16.0 Party block (Core/Party.lua windowLines): nil when solo or off.
@@ -524,61 +536,110 @@ function Display.nextHint(step)
   return prefix .. ": " .. Display.kindLabel(step) .. "  " .. ns.Util.stepTitle(step)
 end
 
+--[[
+  0.17.12 (slice S3, ruling 5 of docs/plans/2026-12-08-guide-window-design.md):
+  lists never drop silently. Display.overflowJoin(items, maxN, sep) joins
+  the first maxN strings with sep and, when items were left out, ends with
+  "  +N". Returns text, detail, shown: detail is a copy of every item (the
+  row's hover tooltip), shown is how many of them the text holds (the
+  first `shown` entries of detail). Pure.
+]]
+Display.OVERFLOW_MAX = 3 -- items a Pick up or Targets row shows before "+N"
+
+function Display.overflowJoin(items, maxN, sep)
+  items = items or {}
+  maxN = maxN or Display.OVERFLOW_MAX
+  local shown, detail = {}, {}
+  for i = 1, #items do
+    detail[i] = items[i]
+    if i <= maxN then
+      shown[i] = items[i]
+    end
+  end
+  local text = table.concat(shown, sep or " · ")
+  if #items > #shown then
+    text = text .. "  +" .. (#items - #shown)
+  end
+  return text, detail, #shown
+end
+
+-- "Pick up: A · B · C  +5". Returns text, detail, shown (Display.overflowJoin);
+-- the number of pick-ups is #detail.
 function Display.pickupHint(pickups, maxN)
   if not pickups or #pickups == 0 then
     return ""
   end
-  maxN = maxN or 3
   local L = ns.L or {}
   local names = {}
-  local n = #pickups
-  if n > maxN then
-    n = maxN
+  for i = 1, #pickups do
+    names[i] = ns.Util.stepTitle(pickups[i])
   end
-  for i = 1, n do
-    names[#names + 1] = ns.Util.stepTitle(pickups[i])
-  end
-  return (L["PICK_UP"] or "Pick up") .. ": " .. table.concat(names, " · ")
+  local text, detail, shown = Display.overflowJoin(names, maxN, " · ")
+  return (L["PICK_UP"] or "Pick up") .. ": " .. text, detail, shown
 end
 
+-- "Targets: A, B, C  +1" or nil for an empty list. Returns text, detail,
+-- shown like Display.pickupHint.
+function Display.targetsHint(list, maxN)
+  local names = ns.Targeting and ns.Targeting.names(list) or {}
+  if #names == 0 then
+    return nil
+  end
+  local text, detail, shown = Display.overflowJoin(names, maxN, ", ")
+  return "Targets: " .. text, detail, shown
+end
+
+-- A Later step's ready level, or nil.
+local function laterLevel(s)
+  local at = s.readyAt
+  if not at and ns.Planner and ns.Planner.readyAtLevel then
+    at = ns.Planner.readyAtLevel(s, ns.lastWorld)
+  end
+  return at
+end
+
+-- "Later (36): Title  +2". Returns text, detail ("Title (36)" per Later
+-- step), shown (1).
 function Display.laterHint(later)
   if not later or #later == 0 then
     return ""
   end
   local L = ns.L or {}
-  local s = later[1]
-  local at = s.readyAt
-  if not at and ns.Planner and ns.Planner.readyAtLevel then
-    at = ns.Planner.readyAtLevel(s, ns.lastWorld)
-  end
-  local title = ns.Util.stepTitle(s)
   local prefix = L["LATER"] or "Later"
-  if at then
-    return prefix .. " (" .. tostring(at) .. "): " .. title
+  local detail = {}
+  for i = 1, #later do
+    local at = laterLevel(later[i])
+    local title = ns.Util.stepTitle(later[i])
+    detail[i] = at and (title .. " (" .. tostring(at) .. ")") or title
   end
-  return prefix .. ": " .. title
+  local at = laterLevel(later[1])
+  local title = ns.Util.stepTitle(later[1])
+  local text
+  if at then
+    text = prefix .. " (" .. tostring(at) .. "): " .. title
+  else
+    text = prefix .. ": " .. title
+  end
+  if #later > 1 then
+    text = text .. "  +" .. (#later - 1)
+  end
+  return text, detail, 1
 end
 
-function Display.awayHint(away)
-  if not away or #away == 0 then
-    return ""
-  end
-  local L = ns.L or {}
-  local s = away[1]
-  for i = 1, #away do
-    local cand = away[i]
-    if cand.kind == "complete" and ns.QuestDB and ns.QuestDB.isCraftedObjective
-      and ns.QuestDB.isCraftedObjective(cand.quest) then
-      s = cand
-      break
-    end
-  end
+-- A log quest that needs a crafted item (its objective is made, not looted).
+local function isCrafted(s)
+  return s.kind == "complete" and ns.QuestDB and ns.QuestDB.isCraftedObjective
+    and ns.QuestDB.isCraftedObjective(s.quest) and true or false
+end
+
+-- One Away step for the hover list: "Title (map)", or for a crafted
+-- objective "Needs crafted item: Title (npc, map)".
+local function awayItem(s, L)
   local title = ns.Util.stepTitle(s)
-  if s.kind == "complete" and ns.QuestDB and ns.QuestDB.isCraftedObjective
-    and ns.QuestDB.isCraftedObjective(s.quest) then
+  local npc = s.where and s.where.npc
+  local map = s.where and s.where.map
+  if isCrafted(s) then
     local bit = (L["NEEDS_CRAFTED"] or "Needs crafted item") .. ": " .. title
-    local npc = s.where and s.where.npc
-    local map = s.where and s.where.map
     if npc and npc ~= "" and map and map ~= "" then
       return bit .. " (" .. npc .. ", " .. map .. ")"
     end
@@ -587,11 +648,42 @@ function Display.awayHint(away)
     end
     return bit
   end
-  local map = s.where and s.where.map
   if map and map ~= "" then
-    return (L["OUT_OF_WAY"] or "Out of the way") .. ": " .. title .. " (" .. map .. ")"
+    return title .. " (" .. map .. ")"
   end
-  return (L["OUT_OF_WAY"] or "Out of the way") .. ": " .. title
+  return title
+end
+
+-- "Out of the way: Title (map)  +N" (a crafted objective is preferred and
+-- reads "Needs crafted item: ..."). Returns text, detail, shown (1).
+function Display.awayHint(away)
+  if not away or #away == 0 then
+    return ""
+  end
+  local L = ns.L or {}
+  local s = away[1]
+  for i = 1, #away do
+    if isCrafted(away[i]) then
+      s = away[i]
+      break
+    end
+  end
+  -- 0.17.12 (S3): the shown step first in detail, then the rest in order;
+  -- the text ends with "  +N" for them.
+  local detail = { awayItem(s, L) }
+  for i = 1, #away do
+    if away[i] ~= s then
+      detail[#detail + 1] = awayItem(away[i], L)
+    end
+  end
+  local text = detail[1]
+  if not isCrafted(s) then
+    text = (L["OUT_OF_WAY"] or "Out of the way") .. ": " .. text
+  end
+  if #away > 1 then
+    text = text .. "  +" .. (#away - 1)
+  end
+  return text, detail, 1
 end
 
 local FRAME_MIN_W, FRAME_MAX_W = 240, 520
@@ -952,11 +1044,6 @@ local function colorize(hex, text)
   return "|cff" .. hex .. text .. "|r"
 end
 
--- Lines in a "\n"-joined text.
-local function lineCount(text)
-  local _, n = text:gsub("\n", "")
-  return n + 1
-end
 
 -- Meta line: "Turn in  ·  Optional  ·  <npc>".
 function Display.metaLine(step)
@@ -1003,8 +1090,11 @@ end
   { mapID, x, y }, for the yards on the Where row). Rows come in build order; the window
   draws them grouped by Display.tierOrder. An urgent row's `tier` is
   "soon" and `home` keeps its table tier ("info"). A labelled row's text
-  is the builder's text without the "<label>: " prefix. detail stays nil
-  until overflow counts (S3). The leveling timer is not a row:
+  is the builder's text without the "<label>: " prefix. 0.17.12 (slice
+  S3, ruling 5): Targets, Pick up, Later, Away and Class rows show the
+  first items plus "+N"; `detail` is the full list (hover tooltip),
+  `shown` how many of its first entries the text holds, and `count` the
+  list length. The leveling timer is not a row:
   UI:syncTimer redraws it on its own beat.
   0.17.11 (slice S2): Later, Away, Class, Party and Skipped rows carry a
   `count` for the summary. With opts.infoCollapsed the non-urgent Info
@@ -1039,6 +1129,16 @@ function Display.windowModel(result, world, opts)
       end
     end
     rows[#rows + 1] = row
+    return row
+  end
+  -- 0.17.12 (S3): a list row. The builder returns text, detail, shown
+  -- (Display.overflowJoin); the row keeps the full list as `detail` (the
+  -- hover tooltip), `shown` items of it in the text, and counts them all.
+  local function addList(key, step, text, detail, shown)
+    local row = add(key, text, step, detail and #detail or nil)
+    if row then
+      row.detail, row.shown = detail, shown
+    end
   end
 
   local guide = opts.guide
@@ -1055,13 +1155,13 @@ function Display.windowModel(result, world, opts)
   add("travel", Display.travelLine(result))
   add("body", Display.bodyText(step))
   add("objectives", Display.objectivesText(step, world), step)
-  add("targets", ns.Targeting and ns.Targeting.line(result.targets) or nil)
+  addList("targets", nil, Display.targetsHint(result.targets))
   if opts.showNext and result.next then
     add("next", Display.nextHint(result.next), result.next)
   end
-  add("pickups", Display.pickupHint(result.pickups, 3))
-  add("later", Display.laterHint(result.later), result.later and result.later[1] or nil, result.later and #result.later)
-  add("away", Display.awayHint(result.away), nil, result.away and #result.away)
+  addList("pickups", nil, Display.pickupHint(result.pickups))
+  addList("later", result.later and result.later[1] or nil, Display.laterHint(result.later))
+  addList("away", nil, Display.awayHint(result.away))
   -- Same order as Display.reminderLines.
   add("logFull", Display.logFullLine(result))
   add("crowd", Display.crowdLine(result))
@@ -1070,8 +1170,7 @@ function Display.windowModel(result, world, opts)
   local repairText, vendorText = Display.vendorParts(result)
   add("repair", repairText)
   add("vendor", vendorText)
-  local classText = Display.classLine(result)
-  add("classQuests", classText, nil, classText and lineCount(classText))
+  addList("classQuests", nil, Display.classLine(result))
   add("mount", Display.mountLine(result))
   local partyText, needText = Display.partyParts(result)
   add("party", partyText, nil, Display.partyMemberCount(result))
@@ -1084,6 +1183,21 @@ function Display.windowModel(result, world, opts)
     rows = Display.collapseInfo(rows, opts.infoWidth)
   end
   return rows
+end
+
+-- 0.17.12 (slice S3): the gold header of a list row's hover tooltip, its
+-- label (or summary word) and the list length: "Pick up (8)". nil for a
+-- row with no detail list.
+function Display.rowTipTitle(row)
+  if not row or not row.detail then
+    return nil
+  end
+  local entry = Display.ROW_TIERS[row.key] or {}
+  local name = row.label or entry.label or entry.short
+  if not name then
+    return nil
+  end
+  return name .. " (" .. #row.detail .. ")"
 end
 
 -- Party members in the party block: its lines minus "Shared:" and the
@@ -1188,6 +1302,12 @@ function Display.collapseInfo(rows, width)
       for line in (row.text .. "\n"):gmatch("([^\n]*)\n") do
         if line ~= "" then
           detail[#detail + 1] = line
+        end
+      end
+      -- 0.17.12 (S3): the items a list row's "+N" stands for, indented.
+      if row.detail then
+        for j = (row.shown or 0) + 1, #row.detail do
+          detail[#detail + 1] = "  " .. row.detail[j]
         end
       end
     else

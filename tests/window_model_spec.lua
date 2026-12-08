@@ -127,7 +127,7 @@ H.describe("0.17.7 window model (S0)", function()
     H.eq(r.objectives.text, "|cffffffff" .. objs[1].text .. "|r\n|cff888888" .. objs[2].text .. "|r")
     -- 0.17.9 labelled Soon rows: label column plus value equals the builder.
     H.eq(r.targets.label, "Targets")
-    H.eq(r.targets.label .. ": " .. r.targets.text, ns.Targeting.line(result.targets))
+    H.eq(r.targets.label .. ": " .. r.targets.text, (D.targetsHint(result.targets)))
     H.eq(r.next.label, "Next")
     H.eq(r.next.label .. ": " .. r.next.text, D.nextHint(result.next))
     H.eq(r.pickups.label, "Pick up")
@@ -371,5 +371,164 @@ H.describe("0.17.11 Info footer summary (S2)", function()
       end
     end
     H.isTrue(table.concat(all, " "):find("Party 2", 1, true) ~= nil, table.concat(all, " | "))
+  end)
+end)
+
+-- 0.17.12 slice S3 (ruling 5): lists never drop silently. A list row shows
+-- the first items plus "+N"; its detail is the full list (hover tooltip).
+H.describe("0.17.12 overflow counts and hover detail (S3)", function()
+  local function pickups(n)
+    local out = {}
+    for i = 1, n do
+      out[i] = { id = "p" .. i, kind = "accept", quest = 500 + i, title = "Pickup " .. i }
+    end
+    return out
+  end
+
+  -- The first item of `want` missing from `detail`, or nil when every one
+  -- is there. This is the check the cases below rely on.
+  local function missing(detail, want)
+    local have = {}
+    for i = 1, #(detail or {}) do
+      have[detail[i]] = true
+    end
+    for i = 1, #want do
+      if not have[want[i]] then
+        return want[i]
+      end
+    end
+    return nil
+  end
+
+  local function titles(n)
+    local out = {}
+    for i = 1, n do
+      out[i] = "Pickup " .. i
+    end
+    return out
+  end
+
+  local function model(result)
+    return byKey(D.windowModel(result, busyWorld(), { guide = guide, showNext = true }))
+  end
+
+  H.it("0 pick-ups: no Pick up row and an empty hint", function()
+    local result = busyResult()
+    result.pickups = {}
+    H.eq(D.pickupHint(result.pickups), "")
+    H.isNil(model(result).pickups)
+  end)
+
+  H.it("3 pick-ups: all named, no +N, detail lists all 3", function()
+    local result = busyResult()
+    result.pickups = pickups(3)
+    local row = model(result).pickups
+    H.eq(row.label, "Pick up")
+    H.eq(row.text, "Pickup 1 · Pickup 2 · Pickup 3")
+    H.isNil(row.text:find("+", 1, true), "no +N when nothing is hidden")
+    H.eq(row.count, 3)
+    H.eq(#row.detail, 3)
+    H.isNil(missing(row.detail, titles(3)))
+  end)
+
+  H.it("8 pick-ups: first 3 plus +5, count 8, detail lists all 8", function()
+    local result = busyResult()
+    result.pickups = pickups(8)
+    local row = model(result).pickups
+    H.eq(row.text, "Pickup 1 · Pickup 2 · Pickup 3  +5")
+    H.eq(row.count, 8)
+    H.eq(row.shown, 3)
+    H.eq(#row.detail, 8)
+    H.isNil(missing(row.detail, titles(8)))
+    H.eq(D.rowTipTitle(row), "Pick up (8)")
+    local text, detail = D.pickupHint(result.pickups)
+    H.eq(text, "Pick up: Pickup 1 · Pickup 2 · Pickup 3  +5")
+    H.eq(#detail, 8)
+  end)
+
+  H.it("4 targets: first 3 plus +1, detail lists all 4", function()
+    local result = busyResult()
+    result.targets = { { name = "A" }, { name = "B" }, { name = "C" }, { name = "D" } }
+    local row = model(result).targets
+    H.eq(row.label, "Targets")
+    H.eq(row.text, "A, B, C  +1")
+    H.eq(row.count, 4)
+    H.isNil(missing(row.detail, { "A", "B", "C", "D" }))
+    -- The busy fixture's two targets fit: no +N.
+    H.eq(model(busyResult()).targets.text, "Stranglethorn Raptor, Lashtail Raptor")
+  end)
+
+  H.it("Later, Away and class quests show +N and list the rest", function()
+    local result = busyResult()
+    result.later = {
+      { id = "l1", kind = "accept", quest = 205, title = "The Green Hills", readyAt = 37 },
+      { id = "l2", kind = "accept", quest = 207, title = "Raptor Mastery", readyAt = 38 },
+      { id = "l3", kind = "accept", quest = 208, title = "Big Game Hunter", readyAt = 40 },
+    }
+    result.away = {
+      { id = "a1", kind = "turnin", quest = 206, title = "Deliver the Thread", where = { map = "Duskwood" } },
+      { id = "a2", kind = "turnin", quest = 209, title = "Old Letters", where = { map = "Wetlands" } },
+    }
+    result.classQuests = {
+      lines = { "Class quest available: A in B", "Class quest available: C in D" },
+      all = { "Class quest available: A in B", "Class quest available: C in D",
+        "Class quest available: E in F", "Class quest available: G in H" },
+    }
+    local r = model(result)
+    H.eq(r.later.text, "Later (37): The Green Hills  +2")
+    H.eq(r.later.count, 3)
+    H.isNil(missing(r.later.detail, { "The Green Hills (37)", "Raptor Mastery (38)", "Big Game Hunter (40)" }))
+    H.eq(r.away.text, "Out of the way: Deliver the Thread (Duskwood)  +1")
+    H.isNil(missing(r.away.detail, { "Deliver the Thread (Duskwood)", "Old Letters (Wetlands)" }))
+    H.eq(r.classQuests.text, "Class quest available: A in B\nClass quest available: C in D  +2")
+    H.eq(r.classQuests.count, 4)
+    H.isNil(missing(r.classQuests.detail, result.classQuests.all))
+    -- A single item has no +N.
+    H.eq(model(busyResult()).later.text, "Later (37): The Green Hills")
+  end)
+
+  H.it("the collapsed footer's detail keeps the items behind +N", function()
+    local result = busyResult()
+    result.later = {
+      { id = "l1", kind = "accept", quest = 205, title = "The Green Hills", readyAt = 37 },
+      { id = "l2", kind = "accept", quest = 207, title = "Raptor Mastery", readyAt = 38 },
+    }
+    local rows = D.windowModel(result, busyWorld(), { guide = guide, showNext = true, infoCollapsed = true, infoWidth = 238 })
+    local detail
+    for i = 1, #rows do
+      if rows[i].key == "infoSummary" then
+        detail = table.concat(rows[i].detail, "\n")
+      end
+    end
+    H.notNil(detail, "summary row")
+    H.isTrue(detail:find("Raptor Mastery (38)", 1, true) ~= nil, detail)
+  end)
+
+  H.it("Planner.classLines caps the lines but returns every offer in all", function()
+    local offers = {}
+    for i = 1, 5 do
+      offers[i] = { quest = 600 + i, qlevel = 20 - i, title = "Class " .. i, where = { map = "Zone " .. i } }
+    end
+    local lines, steps, all = ns.Planner.classLines(offers)
+    H.eq(#lines, ns.Planner.CLASS_LINE_LIMIT)
+    H.eq(#steps, 5)
+    H.eq(#all, 5)
+    H.eq(all[5], "Class quest available: Class 5 in Zone 5")
+  end)
+
+  H.it("negative control: the checks fail when items are dropped", function()
+    local result = busyResult()
+    result.pickups = pickups(8)
+    local row = model(result).pickups
+    -- A detail missing one pick-up is caught.
+    local dropped = {}
+    for i = 1, #row.detail - 1 do
+      dropped[i] = row.detail[i]
+    end
+    H.eq(missing(dropped, titles(8)), "Pickup 8")
+    -- The pre-S3 text (three names, nothing more) does not pass the 8 case.
+    local old = "Pickup 1 · Pickup 2 · Pickup 3"
+    H.isFalse(old == row.text, "the old silent-drop text must not match")
+    H.isNil(old:find("+5", 1, true))
   end)
 end)
