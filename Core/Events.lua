@@ -23,8 +23,10 @@ local function autoResync()
   end
 end
 
--- 0.16.7: every event re-plans through App:requestResolve, which spreads
+-- 0.16.7: event bursts re-plan through App:requestResolve, which spreads
 -- the work across frames (Core/Replan.lua) so a re-plan never hitches.
+-- Accept / turn-in / progress re-plan at once (resolveNow) so automation
+-- reads a fresh result.
 local function doResolve(reason)
   ns.App:requestResolve(reason, autoResync)
 end
@@ -42,11 +44,14 @@ local function queueResolve(reason)
   end)
 end
 
--- Accept / turn-in / talking to a giver should re-plan this frame, not
--- 150 ms later, so the step under the cursor becomes current immediately.
+-- Accept / turn-in / progress / talking to a giver re-plan synchronously,
+-- in this frame, so automation (Core/Automate.lua) reads a fresh
+-- ns.lastResult. App:resolve cancels any sliced run in flight and drops a
+-- queued rerun with it.
 local function resolveNow(reason)
   queued = false
-  doResolve(reason)
+  autoResync()
+  return ns.App:resolve(reason)
 end
 
 -- Last NPC seen per unit token. Mouseover and target fire many times a

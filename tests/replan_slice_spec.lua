@@ -467,6 +467,41 @@ H.describe("0.16.7 sliced re-plan: App", function()
     end)
   end)
 
+  H.it("accept / turn-in re-plan at once and cancel the run in flight", function()
+    withApp(function(App, applies)
+      local Events = ns.Events
+      local saved = ns.Recorder
+      ns.Recorder = nil
+      local ok, err = pcall(function()
+        withClock(0.25, function()
+          ns.lastResult = nil
+          App:requestResolve("bags")
+          R.tick()
+          H.isTrue(R.busy(), "setup: a sliced run is in flight")
+          App:requestResolve("bags")
+          H.isTrue(R.queued(), "setup: a rerun is queued")
+          Events.handlers.QUEST_TURNED_IN(1)
+          H.notNil(ns.lastResult, "the fresh result is there with no frame advanced")
+          H.isFalse(R.busy(), "the run in flight is cancelled")
+          H.isFalse(R.queued(), "and so is the queued rerun")
+          H.eq(drain(), 0)
+          H.eq(applies(), 1, "nothing re-applied an older result")
+        end)
+        -- Negative control: routed through requestResolve, the result
+        -- stays stale until frames run.
+        withClock(0.25, function()
+          ns.lastResult = nil
+          App:requestResolve("turnin")
+          H.isNil(ns.lastResult, "requestResolve leaves ns.lastResult stale")
+        end)
+      end)
+      ns.Recorder = saved
+      if not ok then
+        error(err, 0)
+      end
+    end)
+  end)
+
   H.it("a synchronous App:resolve cancels the run in flight", function()
     withApp(function(App, applies)
       withClock(0.25, function()
