@@ -231,6 +231,7 @@ local function stepGiverMatches(step, npcId, npcName)
   end
   return false
 end
+Availability.stepGiverMatches = stepGiverMatches
 
 -- Accepts this NPC should be offering. A quest already marked "not-offered"
 -- is still listed, so a later offer can confirm it and clear the mark.
@@ -399,6 +400,9 @@ end
 function Availability.watchGiver(world, step, onMarked)
   giverWatch = nil
   if not world or not step or step.kind ~= "accept" or not step.quest then
+    return false
+  end
+  if not (ns.Compat and ns.Compat.hasTimer and ns.Compat.hasTimer()) then
     return false
   end
   if Availability.isConfirmed(step.quest) or not quietMoment() then

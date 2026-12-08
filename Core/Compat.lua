@@ -2001,6 +2001,11 @@ function Compat.inCombatLockdown()
   return false
 end
 
+-- True when a real timer exists (Compat.after otherwise runs fn at once).
+function Compat.hasTimer()
+  return (C_Timer and C_Timer.After) ~= nil
+end
+
 function Compat.after(seconds, fn)
   if C_Timer and C_Timer.After then
     C_Timer.After(seconds, fn)
