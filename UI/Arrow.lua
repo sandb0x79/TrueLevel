@@ -208,7 +208,7 @@ end
 -- Value: GetTime() when the cooldown ends. No SavedVariables.
 Arrow.VISIT_YARDS = 25
 Arrow.RESPAWN_SECONDS = 300
--- A kill marks spots of the dead mob's name a little wider than a walk-by:
+-- A kill marks spots of the dead mob's npc id a little wider than a walk-by:
 -- a pulled or ranged mob died some yards from where it stood.
 Arrow.KILL_YARDS = 40
 -- Every spot checked: the arrow points at the one whose cooldown ends
@@ -242,7 +242,7 @@ local function isChecked(key, t)
   return false
 end
 
--- { mapID, continent, points = { {wx, wy, name, key}, ... } }
+-- { mapID, continent, points = { {wx, wy, name, npc, key}, ... } }
 function Arrow:buildInAreaTargets(step, px, py)
   local mapID = (step.where and step.where.mapID) or (self.world and self.world.mapID)
   local list = { mapID = mapID, points = {} }
@@ -256,6 +256,7 @@ function Arrow:buildInAreaTargets(step, px, py)
         wx = wx,
         wy = wy,
         name = raw[i].name,
+        npc = raw[i].npc,
         key = spotKey(mapID, raw[i].x, raw[i].y, raw[i].name),
       }
     end
@@ -315,14 +316,14 @@ function Arrow:nearestInArea(step, usedMap, x, y)
   return soonest, math.sqrt(soonestD2), pwx, pwy, true
 end
 
--- A mob named name died (Core/Events.lua, combat log). Marks cached spots
--- of that name within KILL_YARDS of the player checked. This also runs
+-- The creature npcId died (Core/Events.lua, combat log, PARTY_KILL). Marks
+-- cached spots of that npc id within KILL_YARDS of the player checked. This also runs
 -- while the arrow is hidden in combat, when no tick marks walk-bys. It
 -- uses the session map frame, so once cached it makes no client map
 -- conversion. Returns how many spots it marked.
-function Arrow:markKilled(name)
+function Arrow:markKilled(npcId)
   local list = self.inAreaList
-  if not list or #list.points == 0 or type(name) ~= "string" then
+  if not list or #list.points == 0 or type(npcId) ~= "number" then
     return 0
   end
   local usedMap, x, y = ns.Compat.playerXYForStep(list.mapID)
@@ -340,7 +341,7 @@ function Arrow:markKilled(name)
   local n = 0
   for i = 1, #list.points do
     local p = list.points[i]
-    if p.name == name then
+    if p.npc == npcId then
       local dx, dy = p.wx - pwx, p.wy - pwy
       if dx * dx + dy * dy <= kill2 then
         markChecked(p.key, t)
@@ -405,6 +406,13 @@ function Arrow:update(step, world)
   -- A new resolve rebuilds the in-area targets on the next in-area tick.
   self.inAreaList = nil
   self.inAreaStep = nil
+  -- 0.16.10: once per resolve, drop checked spots whose cooldown ended.
+  local t = now()
+  for key, untilT in pairs(VISITED) do
+    if untilT <= t then
+      VISITED[key] = nil
+    end
+  end
   -- Area objectives use clustered overlays, not a Blizzard pin. Drop a
   -- leftover waypoint TrueLevel placed so a previous pickup does not stick.
   -- clearWaypoint never touches a waypoint the player set themselves.

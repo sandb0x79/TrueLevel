@@ -426,26 +426,60 @@ H.describe("0.16.8 in-area arrow skips spots you already checked", function()
       assert(okLoad, loadErr)
       H.isTrue(type(fire) == "function", "Events.lua has a COMBAT_LOG_EVENT_UNFILTERED handler")
       -- Negative controls: none of these mark anything.
-      event.sub, event.guid, event.name = "UNIT_DIED", "Creature-0-1-2-3-101-0", "Bloodscalp Warrior"
+      event.sub, event.guid, event.name = "PARTY_KILL", "Creature-0-1-2-3-101-0", "Bloodscalp Warrior"
       fire() -- 57 yd: outside KILL_YARDS
-      event.sub, event.guid, event.name = "UNIT_DIED", "Creature-0-1-2-3-102-0", "Bloodscalp Mystic"
+      event.sub, event.guid, event.name = "PARTY_KILL", "Creature-0-1-2-3-102-0", "Bloodscalp Mystic"
       standAt(40.6, 40.6) -- 34 yd from (40, 40): inside KILL_YARDS, outside VISIT_YARDS
-      fire() -- another name
+      fire() -- another npc id
       event.sub, event.guid, event.name = "SPELL_DAMAGE", "Creature-0-1-2-3-101-0", "Bloodscalp Warrior"
       fire() -- not a death
-      event.sub, event.guid, event.name = "UNIT_DIED", "Player-1-2", "Bloodscalp Warrior"
-      fire() -- a player of that name
+      event.sub, event.guid, event.name = "UNIT_DIED", "Creature-0-1-2-3-101-0", "Bloodscalp Warrior"
+      fire() -- a stranger's kill: UNIT_DIED marks nothing
+      event.sub, event.guid, event.name = "PARTY_KILL", "Player-1-2", "Bloodscalp Warrior"
+      fire() -- a player
       H.isNil(next(A.visited), "nothing marked by the negative controls")
       A:tick()
       H.eq(A.obj.text, "Bloodscalp Warrior")
       -- The real kill: the Warrior spot at 34 yd is checked.
-      event.sub, event.guid, event.name = "PARTY_KILL", "Creature-0-1-2-3-101-0", "Bloodscalp Warrior"
+      -- The localized destName is ignored: the npc id from the GUID matches.
+      event.sub, event.guid, event.name = "PARTY_KILL", "Creature-0-1-2-3-101-0", "Guerrier Cranesang"
       calls.n = 0
       fire()
       H.eq(calls.n, 0, "the kill uses the session map frame")
       H.isTrue(next(A.visited) ~= nil, "the kill marked a spot")
       A:tick()
       H.eq(A.obj.text, "Troll Idol", "the killed mob's spot is skipped")
+    end)
+  end)
+
+  H.it("a non-kill sub-event returns before the full combat log read", function()
+    with(fakeDB(), function(A)
+      local reads = 0
+      local sub = "SPELL_DAMAGE"
+      _G.CombatLogGetCurrentEventInfo = function()
+        reads = reads + 1
+        return 0, sub, false, "Player-1", "Me", 0, 0, "Creature-0-1-2-3-101-0", "x"
+      end
+      H.isNil(ns.Compat.combatLogKill())
+      H.eq(reads, 1, "one read for a non-kill sub-event")
+      sub, reads = "PARTY_KILL", 0
+      H.eq(ns.Compat.combatLogKill(), 101)
+      H.eq(reads, 2, "the kill reads the GUID too")
+      H.isNil(ns.Compat.npcIdFromGuid("Pet-0-1-2-3-101-0"))
+      H.isNil(ns.Compat.npcIdFromGuid("Player-1-2"))
+    end)
+  end)
+
+  H.it("update wipes expired checked spots and keeps live ones", function()
+    with(fakeDB(), function(A)
+      _G.MockNow = 100
+      A.visited.old = 50
+      A.visited.edge = 100
+      A.visited.live = 400
+      A:update(areaStep(), world())
+      H.isNil(A.visited.old)
+      H.isNil(A.visited.edge)
+      H.eq(A.visited.live, 400)
     end)
   end)
 end)

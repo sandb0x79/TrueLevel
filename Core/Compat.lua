@@ -1079,23 +1079,36 @@ function Compat.mapName(mapID)
   return nil
 end
 
--- 0.16.8: the name of the creature the current combat log event killed,
--- or nil. Only UNIT_DIED and PARTY_KILL on a Creature GUID count; players,
--- pets and every other sub-event read as nil. pcall-guarded, listed in
--- /tl apicheck.
+-- 0.16.10: the npc id from a Creature GUID, or nil. A GUID reads
+-- Creature-0-<server>-<instance>-<zone>-<npcId>-<spawnUid>; npcId is the
+-- sixth dash field. Players, pets, vehicles and objects read as nil.
+function Compat.npcIdFromGuid(guid)
+  if type(guid) ~= "string" then
+    return nil
+  end
+  local id = guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
+  return id and tonumber(id) or nil
+end
+
+-- 0.16.8: the npc id of the creature the current combat log event killed,
+-- or nil (0.16.10: id not name, so a localized client matches the English
+-- database). Only PARTY_KILL (a kill by you or your party) on a Creature
+-- GUID counts; every other sub-event returns after reading just the
+-- sub-event, since the combat log fires constantly. pcall-guarded, listed
+-- in /tl apicheck.
 function Compat.combatLogKill()
   if not CombatLogGetCurrentEventInfo then
     return nil
   end
-  local ok, _, sub, _, _, _, _, _, destGUID, destName = pcall(CombatLogGetCurrentEventInfo)
-  if not ok or (sub ~= "UNIT_DIED" and sub ~= "PARTY_KILL") then
+  local ok, _, sub = pcall(CombatLogGetCurrentEventInfo)
+  if not ok or sub ~= "PARTY_KILL" then
     return nil
   end
-  local guid = Compat.safeString(destGUID)
-  if not guid or guid:sub(1, 9) ~= "Creature-" then
+  local ok2, _, _, _, _, _, _, _, destGUID = pcall(CombatLogGetCurrentEventInfo)
+  if not ok2 then
     return nil
   end
-  return Compat.safeString(destName)
+  return Compat.npcIdFromGuid(Compat.safeString(destGUID))
 end
 
 -- 0.16.9: true while the player is a released ghost. A corpse that has

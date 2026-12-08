@@ -807,7 +807,8 @@ end
 
 -- 0.16.4: what the arrow points at while you stand in the objective area.
 -- Every known spawn of the step's still-open objectives on mapID, as
--- { x =, y =, name = } map percents. Creatures come from the Targets: line
+-- { x =, y =, name =, npc = } map percents (npc is the creature id; objects
+-- have none and are never kill-marked). Creatures come from the Targets: line
 -- (Targeting.candidatesForQuest: open objectives only, named) after the
 -- area circles' mob-level rule (Targeting.fitCandidates + levelCap).
 -- Objects have no level: direct object objectives (q[18]) count while an
@@ -821,7 +822,7 @@ function Areas.inAreaPoints(step, world, mapID, px, py, cap)
   if not quest or not mapID or not QD or not QD.Q or not QD.Q[quest] then
     return out
   end
-  local function addEntity(row, name)
+  local function addEntity(row, name, npc)
     local packed = row and row[2]
     if type(packed) ~= "table" or type(name) ~= "string" or name == "" then
       return
@@ -832,7 +833,7 @@ function Areas.inAreaPoints(step, world, mapID, px, py, cap)
         for j = 1, #pts do
           local x, y = pts[j][1], pts[j][2]
           if x and y then
-            out[#out + 1] = { x = x, y = y, name = name }
+            out[#out + 1] = { x = x, y = y, name = name, npc = npc }
           end
         end
       end
@@ -843,7 +844,7 @@ function Areas.inAreaPoints(step, world, mapID, px, py, cap)
   if T and T.candidatesForQuest and T.fitCandidates and QD.N then
     local fit = T.fitCandidates(T.candidatesForQuest(quest, world), Areas.levelCap(world))
     for i = 1, #fit do
-      addEntity(QD.N[fit[i].npc], fit[i].name)
+      addEntity(QD.N[fit[i].npc], fit[i].name, fit[i].npc)
     end
   end
 

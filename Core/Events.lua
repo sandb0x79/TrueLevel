@@ -537,9 +537,9 @@ handlers.COMBAT_LOG_EVENT_UNFILTERED = function()
   if not A or not A.inAreaList then
     return
   end
-  local name = ns.Compat.combatLogKill()
-  if name then
-    A:markKilled(name)
+  local npc = ns.Compat.combatLogKill()
+  if npc then
+    A:markKilled(npc)
   end
 end
 
