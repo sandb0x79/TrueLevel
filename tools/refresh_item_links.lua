@@ -1,6 +1,13 @@
 --[[
-  Refresh item-to-object links (I[item][2]) in DB/Spawns.lua from a fresh
-  tools/cache/server.lua, without a full tools/build_questdb.lua run.
+  Refresh item drop links (I[item], both npcDrops and objDrops) in
+  DB/Spawns.lua from a fresh tools/cache/server.lua, without a full
+  tools/build_questdb.lua run.
+
+  WARNING: this OVERWRITES the whole I[id] row (both the creature and the
+  object column) for every item server.lua lists. It does not merge. If
+  the server dump omits a link that a Questie-derived or recorded build
+  had added to that row, the link is wiped. Review the I[] diff after
+  every run, and use the full build_questdb.lua when its inputs exist.
 
     luajit tools/refresh_item_links.lua --server tools/cache/server.lua --out DB
     luajit tools/build_areas.lua --out DB
@@ -11,8 +18,8 @@
   with; this tool changes only what the extractor fix explains:
     - I[id] for every item the server dump lists is replaced by the server
       row (npcDrops, objDrops), exactly as build_questdb's overlay does.
-    - An object a new link names that O[] lacks is added from the server
-      dump (name, spawns).
+    - An object or creature a new link names that O[] or N[] lacks is
+      added from the server dump (name, spawns).
   Every other N/O/I row is written back unchanged, with the same encoders
   build_questdb uses, so the rest of the file does not churn.
 ]]
@@ -44,7 +51,7 @@ local function list_or_nil(t)
   return t
 end
 
-local changed, added = 0, 0
+local changed, added, added_npc = 0, 0, 0
 local function key(t)
   return t and table.concat(t, ",") or ""
 end
@@ -62,6 +69,13 @@ for _, row in pairs(I) do
     if not O[oid] and so then
       O[oid] = { so.name or "", so.spawns }
       added = added + 1
+    end
+  end
+  for _, nid in ipairs(row[1] or {}) do
+    local sn = server.npcs and server.npcs[nid]
+    if not N[nid] and sn then
+      N[nid] = { sn.name or "", sn.spawns }
+      added_npc = added_npc + 1
     end
   end
 end
@@ -124,4 +138,5 @@ end
 local out = assert(io.open(path, "wb"))
 out:write(table.concat(sb))
 out:close()
-print("refresh_item_links: I rows changed " .. changed .. ", O rows added " .. added .. ", wrote " .. path)
+print("refresh_item_links: I rows changed " .. changed .. ", O rows added " .. added
+  .. ", N rows added " .. added_npc .. ", wrote " .. path)

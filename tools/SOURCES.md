@@ -23,7 +23,8 @@ lua5.1 tools/build_questdb.lua \
 # Questie-free build (reports coverage lost):
 lua5.1 tools/build_questdb.lua --no-questie --server tools/cache/server.lua --out /tmp/db-no-questie
 
-# Extractor self-check: exits non-zero if gameobject loot stops resolving.
+# Extractor self-check: exits non-zero if gameobject or creature loot
+# stops resolving.
 python3 tools/extract_serverdb.py --selfcheck
 
 # Refresh only item-to-object links (I[] rows) from a new server.lua when
@@ -54,6 +55,19 @@ from cMaNGOS (primary), Questie gap-fill, and recorded data.
 | `ClassicDB_1_12_1_z2815.sql.gz` | [cmangos/classic-db](https://github.com/cmangos/classic-db) `Full_DB/` | **GPL-3.0** (`LICENSE.md` in that repo) |
 | Extracted cache | `tools/extract_serverdb.py` → `tools/cache/server.lua` | GPL-3.0 (derived) |
 | Map bounds / Classic→Forever assignment | `tools/vendor/conversion.json` from [Questie/QuestieDB](https://github.com/Questie/QuestieDB) `data/Forever/conversion.json` | GPL-3.0 |
+
+The dump the current `DB/` was built from:
+
+- URL: <https://raw.githubusercontent.com/cmangos/classic-db/master/Full_DB/ClassicDB_1_12_1_z2815.sql.gz>
+- sha256: `4f92db520868ab4e566726f68b5b2e380ae781209beaf22237b4f7f04600d0c0`
+
+Loot links: a `gameobject_loot_template` entry is the template's `data1`
+(chest and fishing-hole types only), and a `creature_loot_template` entry
+is `creature_template.LootId`, never the entity id. Rows with a negative
+`mincountOrRef` point into `reference_loot_template` and are skipped, not
+expanded. In z2815 that leaves 31 quest items reachable only through a
+reference (mostly raid tokens and shared world-drop tables); expanding
+them would link generic items to hundreds of creatures.
 
 cMaNGOS `COPYRIGHT.md` notes that *World of Warcraft* is a Blizzard
 trademark and that the SQL is a fair-use demonstration of the

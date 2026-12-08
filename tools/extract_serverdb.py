@@ -14,7 +14,8 @@ Usage:
   python3 tools/extract_serverdb.py --selfcheck
 
 The extractor exits non-zero when more than MAX_UNRESOLVED_LOOT of the
-gameobject loot rows name a loot template that no chest or node uses (see
+gameobject or creature loot rows name a loot template that no
+gameobject_template data1 or creature_template LootId uses (see
 check_loot_resolution). --selfcheck runs the pipeline on a tiny built-in
 dump and proves the guard trips.
 """
@@ -48,13 +49,24 @@ WANTED = {
     "item_loot_template",
 }
 
-# Largest share of gameobject_loot_template rows allowed to name a loot id
-# that no gameobject_template data1 uses. ClassicDB z2815 (2026-12-08):
-# 0 of 12548 unresolved. Reading data1 from the wrong column (index 8) gave
-# 12473 of 12548 (99.4%), and reading the loot table before the templates
-# without the deferred resolve gave 100%. 2% leaves room for a few orphan
-# templates in another dump release and still trips on either bug.
+# Largest share of loot rows allowed to name a loot id that no template
+# uses. Applies to gameobject_loot_template (resolved through
+# gameobject_template data1) and creature_loot_template (resolved through
+# creature_template LootId). ClassicDB z2815 (2026-12-08): 0 of 12472
+# gameobject rows and 0 of 150884 creature rows unresolved (reference rows
+# excluded; 12548 gameobject rows with them). Reading data1 from the
+# wrong column (index 8) gave 12473 of 12548 (99.4%), and reading the loot
+# table before the templates without the deferred resolve gave 100%. 2%
+# leaves room for a few orphan templates in another dump release and still
+# trips on either bug.
 MAX_UNRESOLVED_LOOT = 0.02
+
+# creature_template column of LootId (Entry=0, Name=1, ... LootId=56 in the
+# ClassicDB z2815 CREATE TABLE). A creature's loot table is its LootId, not
+# its entry: Plague Slime (Blue), (Red) and (Green), 16783-16785, all use
+# LootId 16243, which is Plague Slime's entry. In z2815 those are the only
+# 3 of 10384 creatures whose nonzero LootId differs from the entry.
+CREATURE_LOOT_ID_COL = 56
 
 # Gameobject types whose data1 is a loot template id: 3 chest (also herb
 # and ore nodes) and 25 fishing hole. Type 2 (questgiver) was listed here
@@ -199,16 +211,33 @@ def i(row, idx, default=0):
         return default
 
 
-def check_loot_resolution(total: int, unresolved: int, n_loot_ids: int) -> Optional[str]:
-    """Return an error message when loot resolution looks broken, else None."""
+def check_loot_resolution(kind: str, total: int, unresolved: int, n_loot_ids: int) -> Optional[str]:
+    """Return an error message when loot resolution looks broken, else None.
+    kind names the loot table ("gameobject" or "creature") in the message."""
     if total and not n_loot_ids:
-        return ("gameobject loot rows were read but no gameobject_template "
-                "row gave a loot id: check the data1 column and table order")
+        return ("%s loot rows were read but no %s_template row gave a loot id: "
+                "check the loot id column and table order" % (kind, kind))
     if total and unresolved > total * MAX_UNRESOLVED_LOOT:
-        return ("%d of %d gameobject loot rows (%.1f%%) name no chest or node, "
-                "over the %.0f%% bound: check the data1 column and table order"
-                % (unresolved, total, 100.0 * unresolved / total, 100 * MAX_UNRESOLVED_LOOT))
+        return ("%d of %d %s loot rows (%.1f%%) name no template's loot id, "
+                "over the %.0f%% bound: check the loot id column and table order"
+                % (unresolved, total, kind, 100.0 * unresolved / total, 100 * MAX_UNRESOLVED_LOOT))
     return None
+
+
+def resolve_loot(kind: str, rows: List[tuple], loot_to_ids: Dict[int, List[int]],
+                 drops: Dict[int, List[int]]) -> Optional[str]:
+    """Add each (loot id, item) row to drops[item] as the ids that use that
+    loot id. A loot id no template names is counted and dropped, never kept
+    as an entity id. Returns an error message from check_loot_resolution."""
+    unresolved = 0
+    for loot_id, item in rows:
+        ids = loot_to_ids.get(loot_id)
+        if not ids:
+            unresolved += 1
+            continue
+        drops[item].extend(ids)
+    print(kind, "loot rows", len(rows), "unresolved", unresolved, file=sys.stderr)
+    return check_loot_resolution(kind, len(rows), unresolved, len(loot_to_ids))
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -241,6 +270,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     obj_drops: Dict[int, List[int]] = defaultdict(list)
     go_loot_to_obj: Dict[int, List[int]] = defaultdict(list)
     go_loot_rows: List[tuple] = []  # (loot entry, item), resolved after the pass
+    npc_loot_to_npc: Dict[int, List[int]] = defaultdict(list)
+    npc_loot_rows: List[tuple] = []  # (loot entry, item), resolved after the pass
 
     n_inserts = 0
     for table, stmt in iter_inserts(args.sql, WANTED):
@@ -301,6 +332,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                 name = row[1] if len(row) > 1 and isinstance(row[1], str) else ""
                 if eid and name:
                     npc_name[eid] = name
+                loot_id = i(row, CREATURE_LOOT_ID_COL)
+                if eid and loot_id > 0:
+                    npc_loot_to_npc[loot_id].append(eid)
         elif table == "gameobject_template":
             for row in parse_sql_tuples(body):
                 eid = i(row, 0)
@@ -346,14 +380,20 @@ def main(argv: Optional[List[str]] = None) -> int:
                 end_obj[i(row, 1)].append(i(row, 0))
         elif table == "creature_loot_template":
             for row in parse_sql_tuples(body):
-                entry, item, chance = i(row, 0), i(row, 1), row[2] if len(row) > 2 else 0
+                entry, item = i(row, 0), i(row, 1)
                 # Negative chance = quest-required drop; still a source.
-                if entry and item:
-                    npc_drops[item].append(entry)
+                # Negative mincountOrRef (column 4) makes the row a
+                # reference_loot_template pointer, so its item column is
+                # not an item; those rows are skipped (see SOURCES.md).
+                # The entry is a LootId, not a creature id, and
+                # creature_template comes after this table in the dump, so
+                # resolve after the pass like the gameobject rows below.
+                if entry and item and i(row, 4) >= 0:
+                    npc_loot_rows.append((entry, item))
         elif table == "gameobject_loot_template":
             for row in parse_sql_tuples(body):
                 entry, item = i(row, 0), i(row, 1)
-                if entry and item:
+                if entry and item and i(row, 4) >= 0:
                     # The entry is a loot template id (gameobject_template
                     # data1), not a gameobject id. The dump is alphabetical,
                     # so gameobject_loot_template is read BEFORE
@@ -368,25 +408,16 @@ def main(argv: Optional[List[str]] = None) -> int:
                 # containers: skip expanding for compactness
                 pass
 
-    # Loot template id -> gameobject ids, now that every template is read.
-    # An entry no chest or node names is dropped, never kept as an object id.
-    # Guard: an empty lookup here means every row below goes unresolved.
-    if go_loot_rows and not go_loot_to_obj:
-        print("ERROR: no gameobject_template loot ids before resolving loot rows", file=sys.stderr)
-        return 2
-    unresolved = 0
-    for entry, item in go_loot_rows:
-        oids = go_loot_to_obj.get(entry)
-        if not oids:
-            unresolved += 1
-            continue
-        for oid in oids:
-            obj_drops[item].append(oid)
-    print("gameobject loot rows", len(go_loot_rows), "unresolved", unresolved, file=sys.stderr)
-    problem = check_loot_resolution(len(go_loot_rows), unresolved, len(go_loot_to_obj))
-    if problem:
-        print("ERROR:", problem, file=sys.stderr)
-        return 2
+    # Loot template id -> gameobject / creature ids, now that every template
+    # is read. An entry no template names is dropped, never kept as an id.
+    for kind, rows, lookup, drops in (
+        ("gameobject", go_loot_rows, go_loot_to_obj, obj_drops),
+        ("creature", npc_loot_rows, npc_loot_to_npc, npc_drops),
+    ):
+        problem = resolve_loot(kind, rows, lookup, drops)
+        if problem:
+            print("ERROR:", problem, file=sys.stderr)
+            return 2
 
     print("parsed inserts", n_inserts, "quests", len(quests), "npc templates", len(npc_name), file=sys.stderr)
 
@@ -523,19 +554,33 @@ def main(argv: Optional[List[str]] = None) -> int:
     return 0
 
 
-def _fixture_sql(chest_loot_id: int, loot_entry: int) -> str:
-    """A minimal dump in the real file order: gameobject_loot_template is
-    alphabetically before gameobject_template, so only the deferred resolve
-    makes the link work."""
+def _fixture_sql(chest_loot_id: int, loot_entry: int, npc_loot_entry: int = 800) -> str:
+    """A minimal dump in the real file order: each *_loot_template table is
+    alphabetically before its *_template table, so only the deferred
+    resolve makes the links work."""
     q = [0] * 60
     q[0], q[3], q[5], q[30] = 9001, 1, 1, "'Selfcheck Quest'"
-    q[40] = 7001  # required item
+    q[40] = 7001  # required item, from a chest
+    q[41] = 7002  # required item, from creatures sharing LootId 800
+    q[42] = 7003  # required item named only by a reference row
     go_t = [0] * 32
     go_t[0], go_t[1], go_t[3], go_t[9] = 6001, 3, "'Selfcheck Chest'", chest_loot_id
     # A questgiver whose data1 (a quest list) collides with the loot id.
     giver = [0] * 32
     giver[0], giver[1], giver[3], giver[9] = 6002, 2, "'Selfcheck Questgiver'", chest_loot_id
+    # Two creatures whose entries differ from their shared LootId 800,
+    # like the Naxxramas Plague Slimes.
+    npcs = []
+    for eid, name in ((5001, "'Selfcheck Slime A'"), (5002, "'Selfcheck Slime B'")):
+        c = [0] * 60
+        # 56 is LootId's place in the real CREATE TABLE, written literally
+        # (not CREATURE_LOOT_ID_COL) so a wrong constant fails the check.
+        c[0], c[1], c[56] = eid, name, 800
+        npcs.append("(%s)" % ",".join(str(v) for v in c))
     return "\n".join([
+        "INSERT INTO `creature_loot_template` VALUES (%d,7002,-100,0,1,1,0,''),"
+        "(%d,7003,100,0,-7003,1,0,'');" % (npc_loot_entry, npc_loot_entry),
+        "INSERT INTO `creature_template` VALUES %s;" % ",".join(npcs),
         "INSERT INTO `gameobject_loot_template` VALUES (%d,7001,-100,0,1,1,0,'');" % loot_entry,
         "INSERT INTO `gameobject_template` VALUES (%s),(%s);" % (
             ",".join(str(v) for v in go_t), ",".join(str(v) for v in giver)),
@@ -547,9 +592,13 @@ def _fixture_sql(chest_loot_id: int, loot_entry: int) -> str:
 
 def selfcheck(maps: str) -> int:
     """Pass: a chest whose data1 names loot 500 yields objDrops={6001}, and
-    a questgiver (type 2) with the same data1 is not linked.
-    Negative control: a loot row for template 999 that no chest names is
-    100% unresolved, so the extractor must exit non-zero."""
+    a questgiver (type 2) with the same data1 is not linked. Creatures 5001
+    and 5002 sharing LootId 800 both drop item 7002, and loot id 800 is not
+    written as a creature id. A reference row (mincountOrRef < 0) is not
+    read as an item drop.
+    Negative controls: a gameobject loot row for template 999, and a
+    creature loot row for LootId 999, that no template names are 100%
+    unresolved, so the extractor must exit non-zero for each."""
     failures = []
     with tempfile.TemporaryDirectory() as tmp:
         sql = os.path.join(tmp, "fixture.sql")
@@ -565,12 +614,21 @@ def selfcheck(maps: str) -> int:
             failures.append("item 7001 did not link to object 6001")
         if "[500]=" in objects:
             failures.append("loot id 500 was written as an object id")
+        npcs = text.split("npcs={", 1)[-1].split("objects={", 1)[0]
+        if "[7002]={npcDrops={5001,5002},objDrops=n}" not in text:
+            failures.append("item 7002 did not link to both creatures sharing LootId 800")
+        if "[800]=" in npcs:
+            failures.append("LootId 800 was written as a creature id")
+        if "[7003]=" in text.split("items={", 1)[-1]:
+            failures.append("a reference row was read as a drop of item 7003")
 
-        with open(sql, "w", encoding="utf-8") as f:
-            f.write(_fixture_sql(500, 999))
-        rc = main(["--sql", sql, "--maps", maps, "--out", out])
-        if rc == 0:
-            failures.append("negative control: unresolved loot did not fail")
+        for label, fixture in (("gameobject", _fixture_sql(500, 999)),
+                               ("creature", _fixture_sql(500, 500, 999))):
+            with open(sql, "w", encoding="utf-8") as f:
+                f.write(fixture)
+            rc = main(["--sql", sql, "--maps", maps, "--out", out])
+            if rc == 0:
+                failures.append("negative control: unresolved %s loot did not fail" % label)
     for msg in failures:
         print("SELFCHECK FAIL:", msg, file=sys.stderr)
     print("selfcheck", "FAIL" if failures else "ok", file=sys.stderr)
