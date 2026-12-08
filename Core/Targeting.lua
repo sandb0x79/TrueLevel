@@ -228,14 +228,7 @@ function Targeting.names(list)
   return out
 end
 
--- "Targets: A, B" or nil for an empty list.
-function Targeting.line(list)
-  local names = Targeting.names(list)
-  if #names == 0 then
-    return nil
-  end
-  return "Targets: " .. table.concat(names, ", ")
-end
+-- The window's "Targets: A, B, C  +N" row is Display.targetsHint (0.17.12).
 
 -- A name safe for one macro line. A name with ";" or "[" (macro syntax) or
 -- a control character such as a line break is skipped, not repaired.

@@ -75,7 +75,7 @@ local ROW_CLICK = {
 }
 UI.ROW_CLICK = ROW_CLICK
 
-local function rowTip(click, detail)
+local function rowTip(click, detail, title)
   if click == "skips" then
     return "Skipped", "Click: list skips and unskip one"
   end
@@ -88,8 +88,23 @@ local function rowTip(click, detail)
     lines[#lines + 1] = "Click: show details"
     return "Details", lines
   end
-  return ns.L["SHOW_ON_MAP"] or "Click: show on map", "Shift-click: link the quest in chat"
+  local mapHint = ns.L["SHOW_ON_MAP"] or "Click: show on map"
+  local linkHint = "Shift-click: link the quest in chat"
+  if detail then
+    -- 0.17.12 (slice S3): a list row's full list, then its click hints.
+    local lines = {}
+    for i = 1, #detail do
+      lines[i] = detail[i]
+    end
+    if click == "map" then
+      lines[#lines + 1] = mapHint
+      lines[#lines + 1] = linkHint
+    end
+    return title or "Details", lines
+  end
+  return mapHint, linkHint
 end
+UI.rowTip = rowTip
 
 -- An invisible button over one pooled row (0.10.1 map click, moved onto
 -- the row pool in 0.17.9). w.click and w.step are set on every render, so
@@ -116,7 +131,7 @@ local function rowHitArea(parent, w)
     UI:overlayDragStop(parent)
   end)
   b:SetScript("OnEnter", function(self)
-    showTooltip(self, rowTip(w.click, w.detail))
+    showTooltip(self, rowTip(w.click, w.detail, w.tipTitle))
   end)
   b:SetScript("OnLeave", hideTooltip)
   b:Hide()
@@ -951,16 +966,17 @@ function UI:fillRows(rows)
     w.click = click
     w.step = row.step
     w.detail, w.detailKey = row.detail, detailKey
+    w.tipTitle = ns.Display.rowTipTitle(row)
     w.label:SetText(row.label or "")
     w.text:SetText(row.text)
   end
   for i = #self.rows + 1, #self.rowPool do
     local w = self.rowPool[i]
-    if w.click then
+    if w.click or w.detail then
       dropTooltipFor(w.hit)
     end
     w.click, w.step = nil, nil
-    w.detail, w.detailKey = nil, nil
+    w.detail, w.detailKey, w.tipTitle = nil, nil, nil
     w.label:SetText("")
     w.text:SetText("")
   end
@@ -1040,7 +1056,7 @@ function UI:layoutRows()
       else
         w.label:Hide()
       end
-      if w.click then
+      if w.click or w.detail then
         w.hit:Show()
       else
         dropTooltipFor(w.hit)

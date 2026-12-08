@@ -67,7 +67,7 @@ H.describe("0.15.0 targeting: name list", function()
     local world = ns.Snapshot.fromTest({ level = 2, mapID = 1429 })
     local list = T.list({ current = step }, world)
     H.eq(table.concat(T.names(list), ","), "Kobold Vermin")
-    H.eq(T.line(list), "Targets: Kobold Vermin")
+    H.eq((ns.Display.targetsHint(list)), "Targets: Kobold Vermin")
   end)
 
   H.it("Next joins only when it is a kill / loot step on the same map", function()
@@ -140,7 +140,7 @@ H.describe("0.15.0 targeting: name list", function()
   H.it("a non-kill current step has no targets", function()
     local step = { id = "a", kind = "accept", quest = 7, where = { mapID = 1429 } }
     H.eq(#T.list({ current = step }, ns.Snapshot.fromTest({ level = 2 })), 0)
-    H.isNil(T.line({}))
+    H.isNil(ns.Display.targetsHint({}))
   end)
 end)
 

@@ -561,3 +561,45 @@ H.describe("0.17.11 Info footer toggle (S2)", function()
     end)
   end)
 end)
+
+-- 0.17.12 slice S3: a list row with hidden items is hoverable and its
+-- tooltip lists every item, even though the row has no click action.
+H.describe("0.17.12 list rows hover their full list (S3)", function()
+  H.it("8 pick-ups: one row, +5, tooltip names all 8", function()
+    withWindow(1, function(UI)
+      local result = F.busyResult()
+      result.pickups = {}
+      for i = 1, 8 do
+        result.pickups[i] = { id = "p" .. i, kind = "accept", quest = 700 + i, title = "Pickup " .. i }
+      end
+      UI:render(F.guide, result, F.busyWorld())
+      local slot, n = nil, 0
+      for i = 1, UI.shownRows do
+        if UI.rows[i].key == "pickups" then
+          slot, n = UI.rowPool[i], n + 1
+        end
+      end
+      H.eq(n, 1, "one Pick up row")
+      H.notNil(slot, "pick up slot")
+      H.eq(slot.text.text, "Pickup 1 · Pickup 2 · Pickup 3  +5")
+      H.isTrue(slot.hit.shown, "hoverable without a click action")
+      local tip = { lines = {} }
+      local prevTip = _G.GameTooltip
+      _G.GameTooltip = {
+        SetOwner = function() end,
+        SetText = function(_, s) tip.title = s end,
+        AddLine = function(_, s) tip.lines[#tip.lines + 1] = s end,
+        Show = function() tip.shown = true end,
+        Hide = function() end,
+      }
+      local ok, err = pcall(slot.hit.scripts.OnEnter, slot.hit)
+      _G.GameTooltip = prevTip
+      H.isTrue(ok, tostring(err))
+      H.eq(tip.title, "Pick up (8)")
+      local all = table.concat(tip.lines, "\n")
+      for i = 1, 8 do
+        H.isTrue(all:find("Pickup " .. i, 1, true) ~= nil, "tooltip names Pickup " .. i)
+      end
+    end)
+  end)
+end)
