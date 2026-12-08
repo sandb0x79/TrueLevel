@@ -552,6 +552,41 @@ local function playerZoneOf(world)
   return mapID
 end
 
+-- 0.16.6: firstPoint remapped every spawn point of a giver or objective on
+-- every re-plan (about 3000 remapPoint calls live). The remapped points of
+-- one packed DB entry ({ uiMap, points }) depend only on that entry,
+-- preferMap and the bounds table B, so they are kept across resolves: weak
+-- keys on the entry (static DB data), dropped whenever B is swapped (tests).
+-- QuestDB.remappedBuilt counts real builds for the regression guard.
+local remappedCache, remappedB = setmetatable({}, { __mode = "k" }), nil
+QuestDB.remappedBuilt = 0
+
+local function remappedEntry(entry, preferMap)
+  local B = ns._QD and ns._QD.B
+  if B ~= remappedB then
+    remappedCache, remappedB = setmetatable({}, { __mode = "k" }), B
+  end
+  local byPrefer = remappedCache[entry]
+  if not byPrefer then
+    byPrefer = {}
+    remappedCache[entry] = byPrefer
+  end
+  local key = preferMap or false
+  local list = byPrefer[key]
+  if list then
+    return list
+  end
+  QuestDB.remappedBuilt = QuestDB.remappedBuilt + 1
+  list = {}
+  local ui0, pts = entry[1], entry[2]
+  for j = 1, #pts do
+    local ui, x, y = QuestDB.remapPoint(ui0, pts[j][1], pts[j][2], preferMap)
+    list[j] = { ui, x, y }
+  end
+  byPrefer[key] = list
+  return list
+end
+
 local function firstPoint(packed, world, preferMap)
   if type(packed) ~= "table" then
     return nil
@@ -559,11 +594,12 @@ local function firstPoint(packed, world, preferMap)
   local playerZone = playerZoneOf(world)
   local best, bestD, bestSame
   for i = 1, #packed do
-    local ui0 = packed[i][1]
     local pts = packed[i][2]
     if type(pts) == "table" then
+      local list = remappedEntry(packed[i], preferMap)
       for j = 1, #pts do
-        local ui, x, y = QuestDB.remapPoint(ui0, pts[j][1], pts[j][2], preferMap)
+        local r = list[j]
+        local ui, x, y = r[1], r[2], r[3]
         local same = playerZone and ui == playerZone
         local d = 9999
         if same and world and world.x and x then
@@ -940,6 +976,33 @@ function QuestDB.buySteps(world, cands)
   return out
 end
 
+-- 0.16.6: answers that depend only on the static DB, kept per quest id for
+-- one resolve (Util.memo scope). One re-plan asked objectiveMobLevel,
+-- isKillLootObjective and craftedObjectiveItem about the same quests
+-- hundreds of times (5000 npcMaxLevel reads). Outside a resolve the
+-- compute function runs every time.
+local MEMO_NIL = {}
+local function perResolveById(name, compute)
+  return function(id)
+    local memo = id and ns.Util and ns.Util.memo and ns.Util.memo(name)
+    if not memo then
+      return compute(id)
+    end
+    local hit = memo[id]
+    if hit == nil then
+      hit = compute(id)
+      if hit == nil then
+        hit = MEMO_NIL
+      end
+      memo[id] = hit
+    end
+    if hit == MEMO_NIL then
+      return nil
+    end
+    return hit
+  end
+end
+
 -- Max creature level among kill/loot targets. Sparse Lv from DB/MobLevels.lua.
 function QuestDB.npcMaxLevel(npcId)
   if not npcId or not ns._QD or not ns._QD.Lv then
@@ -948,7 +1011,7 @@ function QuestDB.npcMaxLevel(npcId)
   return ns._QD.Lv[npcId]
 end
 
-function QuestDB.objectiveMobLevel(id)
+local function objectiveMobLevelUncached(id)
   local q = QuestDB.row(id)
   if not q then
     return nil
@@ -978,6 +1041,7 @@ function QuestDB.objectiveMobLevel(id)
   end
   return best
 end
+QuestDB.objectiveMobLevel = perResolveById("objMobLv", objectiveMobLevelUncached)
 
 -- 0.10.1 easiest objective mob. DB/MobLevels.lua stores max level only,
 -- so real levels seen in game (target / mouseover) are learned per npc id
@@ -1190,7 +1254,7 @@ function QuestDB.isCraftedItem(itemId)
   return type(skill) == "string" and skill ~= ""
 end
 
-function QuestDB.craftedObjectiveItem(id)
+local function craftedObjectiveItemUncached(id)
   local q = QuestDB.row(id)
   if not q or not nonemptyIds(q[19]) then
     return nil
@@ -1206,6 +1270,7 @@ function QuestDB.craftedObjectiveItem(id)
   end
   return nil
 end
+QuestDB.craftedObjectiveItem = perResolveById("craftedObj", craftedObjectiveItemUncached)
 
 function QuestDB.isCraftedObjective(id)
   return QuestDB.craftedObjectiveItem(id) ~= nil
@@ -1283,7 +1348,7 @@ function QuestDB.pickAuctioneer(world)
   return best
 end
 
-function QuestDB.isKillLootObjective(id)
+local function isKillLootObjectiveUncached(id)
   local q = QuestDB.row(id)
   if not q then
     return false
@@ -1306,6 +1371,7 @@ function QuestDB.isKillLootObjective(id)
   end
   return false
 end
+QuestDB.isKillLootObjective = perResolveById("killLoot", isKillLootObjectiveUncached)
 
 function QuestDB.starterNpcId(id)
   local q = QuestDB.row(id)

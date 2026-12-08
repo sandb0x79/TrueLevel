@@ -6,10 +6,13 @@
 -- DB and times ns.Engine.resolve on it. Run from the addon root with the JIT
 -- off, which is the closest match to the WoW client's interpreter:
 --
---   luajit -joff tools/bench_resolve.lua [runs]
+--   luajit -joff tools/bench_resolve.lua [runs] [dense|sparse] [map|nomap] [maxxp|balanced|complete]
 --
 -- Prints ms per resolve and the chosen step, so a speed change that also
--- changed the pick is visible at once.
+-- changed the pick is visible at once. 0.16.6: it also prints the call
+-- counts of ONE resolve, counted the way /tl perf counts them in game
+-- (Perf.run wraps every module function), so the bench and a live
+-- /tl perf log can be compared number for number.
 
 local root = arg and arg[0] and arg[0]:match("(.+)[/\\]tools[/\\]") or "."
 _G.TrueLevelRoot = root
@@ -221,6 +224,10 @@ end
 
 _G.TrueLevelAccountDB = _G.TrueLevelAccountDB or { settings = {} }
 ns.accountDB = _G.TrueLevelAccountDB
+ns.accountDB.settings = ns.accountDB.settings or {}
+-- Efficiency mode (live report: maxxp). Default balanced, like a new install.
+local mode = arg and arg[4] or "balanced"
+ns.accountDB.settings.efficiencyMode = mode
 
 local world = buildWorld()
 -- Optional hooks for a driver script loaded with luajit -e: TL_BENCH_WORLD
@@ -268,6 +275,36 @@ for i = 1, #names do
   print(string.format("api %s per resolve=%d", names[i], apiCalls[names[i]] / runs))
 end
 print(string.format("ms_per_resolve=%.2f", per))
+
+-- Call counts of one resolve, wrapped exactly like /tl perf (a counter as
+-- the clock, so no timing noise). Printed after the timing so the wrappers
+-- never touch the timed runs.
+local HOT = {
+  "QuestDB.row", "QuestDB.remapPoint", "Planner.questLevel", "Planner.overLevelLimit",
+  "Compat.worldPosFromMap", "Planner.levelBand", "Planner.isDeferred", "Planner.mobFit",
+  "Compat.worldDistance", "Planner.stepYards", "Planner.shouldDeprioritize", "Planner.isGrey",
+  "Areas.applyToStep", "QuestDB.makeStep", "QuestDB.objectiveWhere",
+}
+local tick = 0
+local run = ns.Perf.run(function()
+  progress = ns.Progress.newEmpty()
+  ns.Engine.resolve(guide, world, progress)
+end, function()
+  tick = tick + 1
+  return tick
+end)
+if not run or not run.ok then
+  print("counts failed: " .. tostring(run and run.err))
+else
+  print(string.format("mode=%s wrapped_calls_per_resolve=%d", mode, run.calls))
+  for i = 1, #HOT do
+    local e = run.entries[HOT[i]]
+    print(string.format("count %-28s %6d", HOT[i], e and e.calls or 0))
+  end
+  if _G.TL_BENCH_COUNTS then
+    _G.TL_BENCH_COUNTS(run, ns)
+  end
+end
 if _G.TL_BENCH_DONE then
   _G.TL_BENCH_DONE(r, ns)
 end

@@ -67,10 +67,16 @@ Perf.SKIP_API = { debugprofilestop = true }
 -- Lua and WoW library tables whose functions are not ours.
 local LIBRARIES = { "math", "string", "table", "bit", "coroutine", "os" }
 
+-- 0.16.6: run.timeOnly (light mode) is a set of names; an entry outside
+-- it is counted but never timed, so its wrapper costs almost nothing.
 local function newEntry(run, kind, name)
   local e = run.entries[name]
   if not e then
-    e = { kind = kind, name = name, calls = 0, ms = 0 }
+    local timed = true
+    if run.timeOnly then
+      timed = run.timeOnly[name] == true
+    end
+    e = { kind = kind, name = name, calls = 0, ms = 0, timed = timed }
     run.entries[name] = e
   end
   return e
@@ -90,6 +96,10 @@ local function wrap(run, entry, fn)
     end
     entry.calls = entry.calls + 1
     run.calls = run.calls + 1
+    if not entry.timed then
+      return fn(...)
+    end
+    run.timedCalls = (run.timedCalls or 0) + 1
     local t0 = run.clock()
     return finish(run, entry, t0, fn(...))
   end
@@ -268,9 +278,34 @@ function Perf.restore(run)
   return failures
 end
 
+-- Cost of one timed wrapped call: N calls of an empty function through a
+-- real wrapper, minus N plain calls. 0.16.6: measured at the start of every
+-- run (it used to run after the run, and the saved log rounded it to 0.0).
+Perf.PROBE_CALLS = 5000
+
+local function wrapperCostMs(clock)
+  local probe = { active = true, clock = clock, calls = 0, entries = {} }
+  local empty = function() end
+  local w = wrap(probe, newEntry(probe, "probe", "probe"), empty)
+  local n = Perf.PROBE_CALLS
+  local t0 = clock()
+  for _ = 1, n do
+    w()
+  end
+  local t1 = clock()
+  for _ = 1, n do
+    empty()
+  end
+  local t2 = clock()
+  local per = ((t1 - t0) - (t2 - t1)) / n
+  return per > 0 and per or 0
+end
+Perf.wrapperCostMs = wrapperCostMs
+
 -- One instrumented resolve. resolve defaults to App:resolve("perf"); tests
--- pass their own. Returns the run (with total and ok / err) or nil, reason.
-function Perf.run(resolve, clock)
+-- pass their own. opts.timeOnly (light mode) limits timing to those names.
+-- Returns the run (with total and ok / err) or nil, reason.
+function Perf.run(resolve, clock, opts)
   if ns.Compat.inCombatLockdown() or ns.Compat.inCombat() then
     return nil, "out of combat only"
   end
@@ -278,6 +313,8 @@ function Perf.run(resolve, clock)
     return ns.App:resolve("perf")
   end
   local run = Perf.newRun(clock)
+  run.timeOnly = opts and opts.timeOnly or nil
+  run.wrapperMs = wrapperCostMs(run.clock)
   local ok, err = pcall(Perf.install, run)
   if ok then
     local t0 = run.clock()
@@ -296,16 +333,36 @@ function Perf.run(resolve, clock)
   return run
 end
 
--- Cost of one wrapped call, measured on an empty function after the run.
-local function wrapperCostMs(clock)
-  local probe = { active = true, clock = clock, calls = 0, entries = {} }
-  local w = wrap(probe, newEntry(probe, "probe", "probe"), function() end)
-  local n = 2000
-  local t0 = clock()
-  for _ = 1, n do
-    w()
+-- 0.16.6 /tl perf light: a first resolve only counts calls; the second
+-- times just the functions called at most LIGHT_MAX_CALLS times and counts
+-- the rest, so the timed numbers carry little wrapper overhead.
+Perf.LIGHT_MAX_CALLS = 100
+
+function Perf.runLight(resolve, clock)
+  local countRun, why = Perf.run(resolve, clock, { timeOnly = {} })
+  if not countRun then
+    return nil, why
   end
-  return (clock() - t0) / n
+  if not countRun.ok then
+    return countRun
+  end
+  local timeOnly = {}
+  for name, e in pairs(countRun.entries) do
+    if e.calls <= Perf.LIGHT_MAX_CALLS then
+      timeOnly[name] = true
+    end
+  end
+  -- Never time a name the count pass did not see (it may run hot now).
+  local run, why2 = Perf.run(resolve, clock, { timeOnly = timeOnly })
+  if run then
+    run.light = true
+  end
+  return run, why2
+end
+
+-- Estimated wrapper overhead inside the totals, in ms.
+local function overheadMs(run)
+  return (run.timedCalls or 0) * (run.wrapperMs or 0)
 end
 
 local function msOf(run, name)
@@ -375,8 +432,8 @@ function Perf.report(run)
     msOf(run, "MapOverlay.show"),
     msOf(run, "Targeting.list") + msOf(run, "TargetButton.update"),
     msOf(run, "Party.windowLines"))
-  lines[#lines + 1] = string.format("%d wrapped calls at about %.4f ms each (inside the numbers); ms/calls, inclusive:",
-    run.calls, wrapperCostMs(run.clock))
+  lines[#lines + 1] = string.format("%d wrapped calls, %d timed at about %.5f ms each (about %.1f ms inside the numbers)%s; ms/calls, inclusive:",
+    run.calls, run.timedCalls or 0, run.wrapperMs or 0, overheadMs(run), run.light and ", light" or "")
   listLines(lines, "Compat:", top(run, "compat", 10))
   listLines(lines, "client API:", top(run, "api", 10))
   listLines(lines, "modules:", top(run, "module", 10))
@@ -416,7 +473,10 @@ function Perf.summarize(run)
     targeting = msOf(run, "Targeting.list") + msOf(run, "TargetButton.update"),
     party = msOf(run, "Party.windowLines"),
     calls = run.calls,
-    wrapperMs = wrapperCostMs(run.clock),
+    timedCalls = run.timedCalls or 0,
+    wrapperMs = run.wrapperMs or 0,
+    overheadMs = overheadMs(run),
+    light = run.light and true or nil,
     compat = plainTop(run, "compat"),
     api = plainTop(run, "api"),
     modules = plainTop(run, "module"),
@@ -476,11 +536,15 @@ function Perf.chat()
 end
 
 -- The slash command: chat lines to print. arg is nil or "" (3 runs), a run
--- count (1 to 10), "chat" or "clear".
+-- count (1 to 10), "light" (3 light runs), "chat" or "clear".
 function Perf.command(arg)
   arg = arg and tostring(arg):lower() or nil
+  local light = false
   if arg == "chat" then
     return Perf.chat()
+  elseif arg == "light" then
+    light = true
+    arg = nil
   elseif arg == "clear" then
     local db = ns.accountDB or TrueLevelAccountDB
     if type(db) == "table" then
@@ -492,7 +556,12 @@ function Perf.command(arg)
   n = math.max(1, math.min(Perf.MAX_RUNS, n))
   local runs, totals = {}, {}
   for i = 1, n do
-    local run, why = Perf.run()
+    local run, why
+    if light then
+      run, why = Perf.runLight()
+    else
+      run, why = Perf.run()
+    end
     if not run then
       return { why }
     end
@@ -504,5 +573,6 @@ function Perf.command(arg)
   if not Perf.save(newReport(runs)) then
     return { "perf: no account log available, use /tl perf chat" }
   end
-  return { string.format("perf: %d runs, total ms %s saved, /reload to write the log", n, table.concat(totals, " / ")) }
+  return { string.format("perf: %d%s runs, total ms %s saved, /reload to write the log", n, light and " light" or "",
+    table.concat(totals, " / ")) }
 end

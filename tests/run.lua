@@ -58,6 +58,7 @@ dofile(root .. "/tests/class_spec.lua")
 dofile(root .. "/tests/targeting_spec.lua")
 dofile(root .. "/tests/guide_ids_spec.lua")
 dofile(root .. "/tests/replan_perf_spec.lua")
+dofile(root .. "/tests/replan_perf2_spec.lua")
 dofile(root .. "/tests/perf_command_spec.lua")
 dofile(root .. "/tests/package_spec.lua")
 

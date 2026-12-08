@@ -65,6 +65,53 @@ local function questWorkKind(kind)
   return kind == "accept" or kind == "complete" or kind == "turnin" or kind == "use" or kind == "buy"
 end
 
+-- 0.16.6: per-resolve step facts. One re-plan asked levelBand, mobFit,
+-- isDeferred, isGrey, shouldDeprioritize and isKillObjective about the
+-- same few dozen steps thousands of times (each ask re-reads the DB row,
+-- the settings and the mob tables). Inside Engine.resolve (Util.memo
+-- scope) the answers are kept per step table. An entry is only reused
+-- while every step and world field those answers read is unchanged (the
+-- signature below), so a step copied or edited mid-resolve is recomputed.
+-- Settings, the DB and the learned mob levels cannot change inside one
+-- resolve. Outside a resolve stepFacts returns nil and everything is
+-- computed fresh.
+local function stepFacts(step, world)
+  if not step then
+    return nil
+  end
+  local memo = ns.Util.memo("stepFacts")
+  if not memo then
+    return nil
+  end
+  local where = step.where
+  local f = memo[step]
+  -- The signature check is inline (no helper call): it runs thousands of
+  -- times per re-plan.
+  if f and f._world == world and f.where == where and f._mapID == (where and where.mapID)
+    and f._level == (world and world.level)
+    and f.quest == step.quest and f.kind == step.kind and f.qlevel == step.qlevel
+    and f.kill == step.kill and f.mobLevel == step.mobLevel and f.grey == step.grey
+    and f.elite == step.elite and f.group == step.group
+    and f.locationUnverified == step.locationUnverified and f.optional == step.optional
+    and f.verified == step.verified and f.title == step.title then
+    return f
+  end
+  local mapID = where and where.mapID
+  local level = world and world.level
+  -- Signature fields are stored under their own names; answers use an a_
+  -- prefix so they never collide with them.
+  f = {
+    _world = world, _level = level, _mapID = mapID,
+    quest = step.quest, kind = step.kind, qlevel = step.qlevel, kill = step.kill,
+    mobLevel = step.mobLevel, grey = step.grey, elite = step.elite, group = step.group,
+    where = where, locationUnverified = step.locationUnverified, optional = step.optional,
+    verified = step.verified, title = step.title,
+  }
+  memo[step] = f
+  return f
+end
+Planner._stepFacts = stepFacts
+
 function Planner.backbone(guide)
   local order, seen = {}, {}
   if not guide or not guide.steps then
@@ -218,7 +265,7 @@ end
 Planner.MOB_OUTLIER = 5 -- mob levels above quest level that are ignored
 Planner.MOB_READY_CAP = 3 -- mob-driven Later never passes quest level + this
 
-function Planner.mobFit(step, world)
+local function mobFitUncached(step, world)
   if not step or not step.quest or not Planner.isKillObjective(step) then
     return nil, nil, false
   end
@@ -244,6 +291,18 @@ function Planner.mobFit(step, world)
   end
   local player = world.level
   return lv, npc, (lv - player) > Planner.overMobLevelLimit()
+end
+
+function Planner.mobFit(step, world)
+  local f = stepFacts(step, world)
+  if f and f.a_mobDone then
+    return f.a_mobLv, f.a_mobNpc, f.a_mobBlocked
+  end
+  local lv, npc, blocked = mobFitUncached(step, world)
+  if f then
+    f.a_mobDone, f.a_mobLv, f.a_mobNpc, f.a_mobBlocked = true, lv, npc, blocked
+  end
+  return lv, npc, blocked
 end
 
 -- Published quest level (guide or DB). Spawn-table outliers do not change
@@ -293,7 +352,7 @@ end
 -- Ideal band is about -5 through Max quest level above you (default +2).
 -- Anything above that slider is red, including in-log kills: a 38 at 34
 -- with the slider at 3 is Later, not orange-current.
-function Planner.levelBand(step, world)
+local function levelBandUncached(step, world)
   if not step then
     return "yellow"
   end
@@ -321,6 +380,18 @@ function Planner.levelBand(step, world)
     return "yellow"
   end
   return "green"
+end
+
+function Planner.levelBand(step, world)
+  local f = stepFacts(step, world)
+  if f and f.a_band ~= nil then
+    return f.a_band
+  end
+  local v = levelBandUncached(step, world)
+  if f then
+    f.a_band = v
+  end
+  return v
 end
 
 function Planner.isKillObjective(step)
@@ -379,7 +450,7 @@ end
 -- same cutoff as pickups. Ready turn-ins of already-complete quests stay
 -- current even when the quest is over-level. Spawn-table max mob (a 40
 -- Darkmist Widow on a 35) does not hide the quest; Later is quest level.
-function Planner.isDeferred(step, world)
+local function isDeferredUncached(step, world)
   if not step or not questWorkKind(step.kind) then
     return false
   end
@@ -395,7 +466,19 @@ function Planner.isDeferred(step, world)
   return Planner.levelBand(step, world) == "red"
 end
 
-function Planner.isGrey(step, world)
+function Planner.isDeferred(step, world)
+  local f = stepFacts(step, world)
+  if f and f.a_deferred ~= nil then
+    return f.a_deferred
+  end
+  local v = isDeferredUncached(step, world)
+  if f then
+    f.a_deferred = v
+  end
+  return v
+end
+
+local function isGreyUncached(step, world)
   if not step then
     return false
   end
@@ -403,6 +486,18 @@ function Planner.isGrey(step, world)
     return true
   end
   return Planner.levelBand(step, world) == "grey"
+end
+
+function Planner.isGrey(step, world)
+  local f = stepFacts(step, world)
+  if f and f.a_grey ~= nil then
+    return f.a_grey
+  end
+  local v = isGreyUncached(step, world)
+  if f then
+    f.a_grey = v
+  end
+  return v
 end
 
 -- Vanilla-ish quest XP, scaled by colour so grey is almost worthless.
@@ -558,7 +653,7 @@ function Planner.objectiveSeconds(step, world)
   return 20
 end
 
-function Planner.stepYards(step, world, from)
+local function stepYardsUncached(step, world, from)
   from = from or world
   if not step or not step.where or not step.where.x or not from or not from.x then
     return 4000
@@ -582,6 +677,40 @@ function Planner.stepYards(step, world, from)
     return pct * 40
   end
   return 4000
+end
+
+-- 0.16.6: kept per (step, from) for one resolve; reused only while the
+-- step's where table and both ends' map, x and y are unchanged.
+function Planner.stepYards(step, world, from)
+  from = from or world
+  local where = step and step.where
+  local memo = where and from and ns.Util.memo("stepYards")
+  if not memo then
+    return stepYardsUncached(step, world, from)
+  end
+  local wx, wy, fx, fy = where.x, where.y, from.x, from.y
+  if type(wx) ~= "number" or type(wy) ~= "number" or type(fx) ~= "number" or type(fy) ~= "number"
+    or wx ~= wx or wy ~= wy or fx ~= fx or fy ~= fy then
+    return stepYardsUncached(step, world, from)
+  end
+  -- The answer reads only these six values, so they are the key (a
+  -- throwaway { where = w } step or from table still hits).
+  local t = memo
+  local keys = { where.mapID or false, wx, wy, from.mapID or false, fx }
+  for i = 1, 5 do
+    local nxt = t[keys[i]]
+    if not nxt then
+      nxt = {}
+      t[keys[i]] = nxt
+    end
+    t = nxt
+  end
+  local d = t[fy]
+  if d == nil then
+    d = stepYardsUncached(step, world, from)
+    t[fy] = d
+  end
+  return d
 end
 
 -- Prefer the player's position on the focus/zone map so an inn sub-map
@@ -615,7 +744,7 @@ function Planner.playerAnchor(world, mapID)
   return world
 end
 
-function Planner.shouldDeprioritize(step, world)
+local function shouldDeprioritizeUncached(step, world)
   if not step then
     return false
   end
@@ -637,6 +766,18 @@ function Planner.shouldDeprioritize(step, world)
     return true
   end
   return false
+end
+
+function Planner.shouldDeprioritize(step, world)
+  local f = stepFacts(step, world)
+  if f and f.a_deprio ~= nil then
+    return f.a_deprio
+  end
+  local v = shouldDeprioritizeUncached(step, world)
+  if f then
+    f.a_deprio = v
+  end
+  return v
 end
 
 -- Known hop only. No pathfinding, no per-frame taxi scan.
@@ -672,7 +813,7 @@ end
 
 -- Ready deliveries: turn-ins and complete-on-accept / empty-objective talk-tos
 -- (The Orc Report is IsComplete the moment the Spy's Report is used).
-function Planner.isDelivery(step, world)
+local function isDeliveryUncached(step, world)
   if not step then
     return false
   end
@@ -683,6 +824,18 @@ function Planner.isDelivery(step, world)
     return ns.Engine.questReady(world, step.quest) and true or false
   end
   return false
+end
+
+function Planner.isDelivery(step, world)
+  local f = stepFacts(step, world)
+  if f and f.a_delivery ~= nil then
+    return f.a_delivery
+  end
+  local v = isDeliveryUncached(step, world)
+  if f then
+    f.a_delivery = v
+  end
+  return v
 end
 
 -- Group nearby hand-ins (Theramore isle vs Swamplight Manor vs Shady Rest).
@@ -750,6 +903,27 @@ end
 -- this leg still has level-fit objectives or pickups. ~200 yd or another
 -- hub. Nearby hand-ins still go. Follow-ups that unlock here, and steps
 -- tagged upgrade, are not held.
+-- 0.16.6: the step filter of nearestLegWork, kept in the step facts. One
+-- re-plan ran nearestLegWork 20 times over the same 100 or so candidates,
+-- five checks each.
+local function legWorkStep(step, world)
+  local f = stepFacts(step, world)
+  if f and f.a_legWork ~= nil then
+    return f.a_legWork
+  end
+  local v = questWorkKind(step.kind)
+    and not Planner.isDelivery(step, world)
+    and not Planner.shouldDeprioritize(step, world)
+    and not Planner.isGrey(step, world)
+    and not Planner.isDeferred(step, world)
+    and not Planner.isLowConfidence(step, world)
+  v = v and true or false
+  if f then
+    f.a_legWork = v
+  end
+  return v
+end
+
 -- Nearest unfinished leg work (objectives, nearby pickups / buys), the same
 -- set legHasWork counts. Returns the step and its yards, or nil.
 function Planner.nearestLegWork(cands, world, from)
@@ -761,12 +935,7 @@ function Planner.nearestLegWork(cands, world, from)
   local best, bestYards
   for i = 1, #cands do
     local step = cands[i].step or cands[i]
-    if questWorkKind(step.kind)
-      and not Planner.isDelivery(step, world)
-      and not Planner.shouldDeprioritize(step, world)
-      and not Planner.isGrey(step, world)
-      and not Planner.isDeferred(step, world)
-      and not Planner.isLowConfidence(step, world) then
+    if legWorkStep(step, world) then
       local yards = Planner.stepYards(step, world, from)
       local counts = false
       if step.kind == "complete" or step.kind == "use" then
@@ -1047,7 +1216,7 @@ function Planner.isCraftedHold(step, world)
   return true
 end
 
-function Planner.isLowConfidence(step, world)
+local function isLowConfidenceUncached(step, world)
   if not step then
     return false
   end
@@ -1075,6 +1244,18 @@ function Planner.isLowConfidence(step, world)
     end
   end
   return true
+end
+
+function Planner.isLowConfidence(step, world)
+  local f = stepFacts(step, world)
+  if f and f.a_lowConf ~= nil then
+    return f.a_lowConf
+  end
+  local v = isLowConfidenceUncached(step, world)
+  if f then
+    f.a_lowConf = v
+  end
+  return v
 end
 
 -- Escort quests (Stinky's Escape 1222 / 1270). The objective is an event
