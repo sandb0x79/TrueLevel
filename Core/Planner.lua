@@ -223,10 +223,24 @@ function Planner.formatPrereqWaits(guide, world, progress, limit)
       or (skipped and skipped[q]))
     if why and not stale then
       lines[#lines + 1] = "Waiting: " .. (st.title or tostring(q)) .. " " .. why
-      if #lines >= limit then
-        break
-      end
     end
+  end
+  -- Skipped-prerequisite waits first (stable), then the cap.
+  local first, rest = {}, {}
+  for i = 1, #lines do
+    local t = (lines[i]:find("(skipped)", 1, true) and first or rest)
+    t[#t + 1] = lines[i]
+  end
+  for i = 1, #rest do
+    first[#first + 1] = rest[i]
+  end
+  lines = first
+  if #lines > limit then
+    local extra = #lines - limit
+    for i = #lines, limit + 1, -1 do
+      lines[i] = nil
+    end
+    lines[#lines + 1] = "(+" .. extra .. " more waiting)"
   end
   return lines
 end

@@ -183,7 +183,49 @@ H.describe("skip cascade through the whole guide", function()
   end)
 end)
 
+H.describe("waiting follower complete step", function()
+  H.it("a complete step of a waiting follower is neither current nor next", function()
+    local g = { id = "t-wait", steps = {
+      { id = "t-194-a", kind = "accept", quest = 194, title = "Follower", requiresQuest = { 583 } },
+      { id = "t-194-c", kind = "complete", quest = 194, title = "Follower" },
+      { id = "t-194-b", kind = "buy", quest = 194, title = "Follower" },
+    } }
+    local p = ns.Progress.newEmpty()
+    p.skippedQuests[583] = true
+    local w = rebelCamp({ mapID = false })
+    w.mapID = nil
+    local r = ns.Engine.resolve(g, w, p)
+    local cur, nxt = r.current, r.next
+    -- computed is the walk's own pick, before the not-in-log display audit.
+    H.isFalse(r.computed and r.computed.quest == 194, "computed is " .. tostring(r.computed and r.computed.id))
+    H.isFalse(cur and cur.quest == 194, "current is " .. tostring(cur and cur.id))
+    H.isFalse(nxt and nxt.quest == 194, "next is " .. tostring(nxt and nxt.id))
+    ns.Planner.resetPrereqWaits(nil)
+  end)
+end)
+
 H.describe("completion capture", function()
+  H.it("Snapshot.rearmBulk makes the bulk call be asked again", function()
+    api.reset()
+    local had = C_QuestLog.GetAllCompletedQuestIDs
+    local calls = 0
+    C_QuestLog.GetAllCompletedQuestIDs = function() calls = calls + 1; return {} end
+    local ok, err = pcall(function()
+      local g = { id = "t", steps = { { quest = 200 } } }
+      ns.Snapshot.capture(g)
+      ns.Snapshot.capture(g)
+      H.eq(calls, 1)
+      ns.Snapshot.rearmBulk()
+      ns.Snapshot.capture(g)
+      H.eq(calls, 2)
+    end)
+    C_QuestLog.GetAllCompletedQuestIDs = had
+    api.reset()
+    if not ok then
+      error(err, 0)
+    end
+  end)
+
   H.it("an empty bulk completed list falls back to the per-id flag", function()
     api.reset()
     api.complete(215)

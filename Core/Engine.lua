@@ -402,10 +402,30 @@ end
 -- current step by the plain guide walk or by Previous. Returns the skipped
 -- requirement it waits on, or nil. A live offer of the step's quest
 -- (Availability.offeredNow) wins, the same as the planner's gate.
-function Engine.waitsOnSkipped(step, world, progress)
+function Engine.waitsOnSkipped(step, world, progress, guide)
   local req = step and step.requiresQuest
   local skipped = progress and progress.skippedQuests
-  if not req or #req == 0 or not skipped then
+  if not skipped then
+    return nil
+  end
+  if (not req or #req == 0) and guide and step
+    and (step.kind == "complete" or step.kind == "buy") then
+    -- A complete or buy step carries no requiresQuest: it waits when its
+    -- quest's own accept step in the guide waits (quest not yet in the log).
+    local q = step.quest
+    local idx = q and Engine.guideIndex(guide)
+    local accepts = idx and idx.acceptsOf[q]
+    if accepts and not Engine.questOn(world, q) and not Engine.questDone(world, q) then
+      for i = 1, #accepts do
+        local r = Engine.waitsOnSkipped(accepts[i], world, progress)
+        if r then
+          return r
+        end
+      end
+    end
+    return nil
+  end
+  if not req or #req == 0 then
     return nil
   end
   local q = step.quest
@@ -651,7 +671,7 @@ resolveInner = function(guide, world, progress)
     end
     -- A step waiting on a skipped prerequisite is open (not done) but is
     -- never the plain walk's current or next step.
-    if not ok and not Engine.waitsOnSkipped(step, world, progress) then
+    if not ok and not Engine.waitsOnSkipped(step, world, progress, guide) then
       if not current then
         current = step
         currentIndex = i
@@ -1069,7 +1089,7 @@ function Engine.previous(guide, world, progress)
       local ok, why = Engine.stepSatisfied(step, world, progress, guide)
       if not Engine.questStepLive(step, world) then
         -- 0.11.0: never pin quest work for a quest the player does not have.
-      elseif not ok and Engine.waitsOnSkipped(step, world, progress) then
+      elseif not ok and Engine.waitsOnSkipped(step, world, progress, guide) then
         -- Waits on a skipped prerequisite: never pinned, walk past it.
       elseif ok and (why == "quest-skipped" or why == "grey" or why == "later-progress" or why == "out-of-bracket" or why == "objectives-open" or why == "not-in-log") then
         -- Cascade from an earlier skip, unready turn-in, or a mid-route join.

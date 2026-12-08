@@ -127,6 +127,12 @@ Snapshot.NOT_DONE_TTL = 60
 -- per-id path answers instead. Reset with the caches below.
 local bulkEmpty = false
 
+-- Ask the bulk completion call again (PLAYER_ENTERING_WORLD: a loading
+-- screen can turn an empty answer into a real one).
+function Snapshot.rearmBulk()
+  bulkEmpty = false
+end
+
 -- Forget the carried completions (tests that reset the mock client).
 function Snapshot.resetCompletedCache()
   knownDone = {}
@@ -145,6 +151,10 @@ function Snapshot.forgetNotDone(turnedIn)
 end
 
 local function nowSeconds()
+  local C = ns.Compat
+  if C and C.time then
+    return C.time()
+  end
   return GetTime and GetTime() or nil
 end
 
