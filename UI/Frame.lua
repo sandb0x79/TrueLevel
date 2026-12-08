@@ -510,6 +510,20 @@ function UI:reflow()
   if not f then
     return
   end
+  -- 0.17.11: the collapsed summary is fitted to a pixel width at build
+  -- time, so a resize or font scale change rebuilds it (once, no loop).
+  if
+    not self._rendering
+    and self.lastRender
+    and ns.Settings.get("infoCollapsed")
+    and (
+      self._infoBuiltWidth ~= f:GetWidth()
+      or self._infoBuiltScale ~= ns.Display.clampFontScale(ns.Settings.get("fontScale"))
+    )
+  then
+    self:rerender()
+    return
+  end
   self:layoutRows()
 end
 
@@ -1090,20 +1104,35 @@ function UI:layoutRows()
 end
 
 -- 0.17.11: the [+] / [-] sits at the right of the first shown Info row;
--- with no Info row on screen there is nothing to fold, so it hides.
+-- when the height cap hides every Info row but one exists, it sits on the
+-- last shown row instead (the "+N more" line stays below it); with no Info
+-- row at all there is nothing to fold, so it hides.
 function UI:placeInfoToggle(rows, tops, shown, wrap)
   local b = self.infoToggle
   if not b then
     return
   end
+  local at
   for i = 1, shown do
     if rows[i].tier == "info" then
-      b:SetText(ns.Settings.get("infoCollapsed") and "[+]" or "[-]")
-      b:ClearAllPoints()
-      b:SetPoint("TOPRIGHT", self.frame, "TOPLEFT", PAD + wrap, -tops[i] + 2)
-      b:Show()
-      return
+      at = i
+      break
     end
+  end
+  if not at and shown > 0 then
+    for i = shown + 1, #rows do
+      if rows[i].tier == "info" then
+        at = shown
+        break
+      end
+    end
+  end
+  if at then
+    b:SetText(ns.Settings.get("infoCollapsed") and "[+]" or "[-]")
+    b:ClearAllPoints()
+    b:SetPoint("TOPRIGHT", self.frame, "TOPLEFT", PAD + wrap, -tops[at] + 2)
+    b:Show()
+    return
   end
   dropTooltipFor(b)
   b:Hide()
@@ -1208,11 +1237,20 @@ function UI:showEmpty(msg)
 end
 
 function UI:render(guide, result, world)
+  local was = self._rendering
+  self._rendering = true
+  self:renderBody(guide, result, world)
+  self._rendering = was
+end
+
+function UI:renderBody(guide, result, world)
   if not self.frame then
     return
   end
   local collapsed = ns.Settings.get("infoCollapsed") and true or false
   self.renderedCollapsed = collapsed
+  local fontScale = ns.Display.clampFontScale(ns.Settings.get("fontScale"))
+  self._infoBuiltWidth, self._infoBuiltScale = self.frame:GetWidth(), fontScale
   local rows = ns.Display.windowModel(result, world, {
     guide = guide,
     showNext = ns.Settings.get("showNext"),
@@ -1220,7 +1258,7 @@ function UI:render(guide, result, world)
     live = result.current and UI.livePosition(result.current) or nil,
     liveOnly = true,
     infoCollapsed = collapsed,
-    infoWidth = ns.Display.contentWidth(self.frame:GetWidth()) - INFO_TOGGLE_W,
+    infoWidth = (ns.Display.contentWidth(self.frame:GetWidth()) - INFO_TOGGLE_W) / fontScale,
   })
   self._whereKey = nil -- the Where row was rebuilt, so the next beat redraws
   self:fillRows(rows)

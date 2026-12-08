@@ -63,6 +63,12 @@ local function apply(key, value)
     ns.TargetButton:sync()
   elseif key == "infoCollapsed" and ns.UI and ns.UI.rerender then
     ns.UI:rerender()
+    local widgets = ns.SettingsUI and ns.SettingsUI.widgets
+    for i = 1, widgets and #widgets or 0 do
+      if widgets[i]._key == "infoCollapsed" and widgets[i]._refresh then
+        widgets[i]._refresh()
+      end
+    end
   end
 end
 

@@ -487,6 +487,73 @@ H.describe("0.17.11 Info footer toggle (S2)", function()
     end)
   end)
 
+  local function summaryLen(UI)
+    -- First summary row only: the budget caps its width.
+    for i = 1, #UI.rows do
+      if UI.rows[i].key == "infoSummary" then
+        return #UI.rows[i].text
+      end
+    end
+    return 0
+  end
+
+  H.it("font scale 1.5 fits a shorter summary than 1.0", function()
+    local at1, at15
+    withWindow(1, function(UI)
+      UI:render(F.guide, F.busyResult(), F.busyWorld())
+      at1 = summaryLen(UI)
+    end)
+    withWindow(1.5, function(UI)
+      UI:render(F.guide, F.busyResult(), F.busyWorld())
+      at15 = summaryLen(UI)
+    end)
+    H.isTrue(at1 > 0 and at15 > 0, "summary rendered")
+    H.isTrue(at15 < at1, "budget shrinks with font scale: " .. at15 .. " vs " .. at1)
+  end)
+
+  H.it("a width change with collapse on rerenders once, with no loop", function()
+    withWindow(1, function(UI)
+      UI:render(F.guide, F.busyResult(), F.busyWorld())
+      local calls, renders = 0, 0
+      local rerender, render = UI.rerender, UI.render
+      UI.rerender = function(self)
+        calls = calls + 1
+        return rerender(self)
+      end
+      UI.render = function(self, ...)
+        renders = renders + 1
+        return render(self, ...)
+      end
+      UI:reflow()
+      H.eq(calls, 0, "same width: no rebuild")
+      UI.frame:SetWidth(420)
+      UI:reflow()
+      H.eq(calls, 1, "one rerender")
+      H.eq(renders, 1, "one render, no loop")
+      UI:reflow()
+      H.eq(calls, 1, "settled: no further rerender")
+    end)
+  end)
+
+  H.it("toggle stays visible when Info rows overflow the cap while expanded", function()
+    withWindow(1.6, function(UI)
+      ns.Settings.set("infoCollapsed", false)
+      UI:render(F.guide, F.busyResult(), F.busyWorld())
+      H.isTrue(UI.shownRows < #UI.rows, "rows overflow the cap")
+      local firstInfo
+      for i = 1, #UI.rows do
+        if UI.rows[i].tier == "info" then
+          firstInfo = i
+          break
+        end
+      end
+      H.notNil(firstInfo, "an Info row exists")
+      H.isTrue(firstInfo > UI.shownRows, "every Info row is cut")
+      H.isTrue(UI.infoToggle.shown, "toggle still shown")
+      H.eq(UI.infoToggle.text, "[-]")
+    end)
+  end)
+
   H.it("no Info rows: the toggle hides", function()
     withWindow(1, function(UI)
       UI:render(F.guide, { done = true }, {})
