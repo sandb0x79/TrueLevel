@@ -52,11 +52,24 @@ function Targeting.openWant(world, questId)
     return nil
   end
   local want = { kill = false, drop = false }
+  -- 0.17.14: item objectives in log order line up with the DB item list
+  -- (q[19]). When the counts agree, want.items is the set of item ids
+  -- still open, so a looted tablet or a finished drop stops drawing the
+  -- arrow, the pins and the Targets line.
+  local row = ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(questId)
+  local itemIds = row and type(row[19]) == "table" and row[19] or nil
+  local items, itemSeen = {}, 0
   for i = 1, #objs do
     local o = objs[i]
     local open = not o.finished
     if not open and o.numRequired and o.numFulfilled and o.numFulfilled < o.numRequired then
       open = true
+    end
+    if o.type == "item" then
+      itemSeen = itemSeen + 1
+      if open and itemIds and itemIds[itemSeen] then
+        items[itemIds[itemSeen]] = true
+      end
     end
     if open then
       if o.type == "monster" then
@@ -68,7 +81,19 @@ function Targeting.openWant(world, questId)
       end
     end
   end
+  if itemIds and itemSeen == #itemIds then
+    want.items = items
+  end
   return want
+end
+
+-- True when itemId's objective is still open under want (openWant).
+-- Unknown (no want, or no per-item set) counts as open.
+function Targeting.itemOpen(want, itemId)
+  if not want or type(want.items) ~= "table" then
+    return true
+  end
+  return want.items[itemId] == true
 end
 
 -- { {name=, level=, npc=, far=}, ... } for every creature of a quest's
@@ -76,14 +101,24 @@ end
 -- unknown; far is true when the creature has no spawn on world.mapID (or
 -- in the quest's area circles). world is optional: without it nothing is
 -- filtered and nothing is far.
-function Targeting.candidatesForQuest(questId, world)
+-- opts (optional): { knownLog = true } returns nothing unless the quest is
+-- in the log with readable objectives; { specificDrops = true } leaves
+-- out world drops (QuestDB.GENERIC_DROP_SOURCES or more sources).
+function Targeting.candidatesForQuest(questId, world, opts)
   local QD = ns.QuestDB
   local N = ns._QD and ns._QD.N
   local out = {}
   if not questId or not QD or not QD.objectiveCreatures or not N then
     return out
   end
-  local ids = QD.objectiveCreatures(questId, Targeting.openWant(world, questId))
+  local want = Targeting.openWant(world, questId)
+  if opts and opts.knownLog and not want then
+    return out
+  end
+  if want and opts and opts.specificDrops then
+    want.specificDrops = true
+  end
+  local ids = QD.objectiveCreatures(questId, want)
   local here = world and world.mapID
   for i = 1, #ids do
     local row = N[ids[i]]

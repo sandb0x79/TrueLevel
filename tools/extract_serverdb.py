@@ -199,6 +199,7 @@ def main() -> int:
     npc_drops: Dict[int, List[int]] = defaultdict(list)  # item -> npcs
     obj_drops: Dict[int, List[int]] = defaultdict(list)
     go_loot_to_obj: Dict[int, List[int]] = defaultdict(list)
+    go_loot_rows: List[tuple] = []  # (loot entry, item), resolved after the pass
 
     n_inserts = 0
     for table, stmt in iter_inserts(args.sql, WANTED):
@@ -309,12 +310,31 @@ def main() -> int:
             for row in parse_sql_tuples(body):
                 entry, item = i(row, 0), i(row, 1)
                 if entry and item:
-                    for oid in go_loot_to_obj.get(entry, [entry]):
-                        obj_drops[item].append(oid)
+                    # The entry is a loot template id (gameobject_template
+                    # data1), not a gameobject id. The dump is alphabetical,
+                    # so gameobject_loot_template is read BEFORE
+                    # gameobject_template and go_loot_to_obj is still empty
+                    # here. The old `go_loot_to_obj.get(entry, [entry])`
+                    # therefore wrote the loot id as the object id for every
+                    # row (Kurzen's Mystery tablets -> Silverpine signposts
+                    # 1689-1692). Resolve after the pass; never fall back.
+                    go_loot_rows.append((entry, item))
         elif table == "item_loot_template":
             for row in parse_sql_tuples(body):
                 # containers: skip expanding for compactness
                 pass
+
+    # Loot template id -> gameobject ids, now that every template is read.
+    # An entry no chest or node names is dropped, never kept as an object id.
+    unresolved = 0
+    for entry, item in go_loot_rows:
+        oids = go_loot_to_obj.get(entry)
+        if not oids:
+            unresolved += 1
+            continue
+        for oid in oids:
+            obj_drops[item].append(oid)
+    print("gameobject loot rows", len(go_loot_rows), "unresolved", unresolved, file=sys.stderr)
 
     print("parsed inserts", n_inserts, "quests", len(quests), "npc templates", len(npc_name), file=sys.stderr)
 

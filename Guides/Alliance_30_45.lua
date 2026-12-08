@@ -276,8 +276,11 @@ ns.Registry.register({
       "Kill 10 Lashtail Raptors toward the Venture Co. lake.",
       loc(STV, "Stranglethorn Vale", 30.0, 23.0), Vq(31)),
     S("a30-207-c", "complete", 207, "Kurzen's Mystery",
-      "Loot the four troll tablets (Moon Over the Vale, Gri'lek, Fall of Gurubashi, The Emperor's Tomb).",
-      loc(STV, "Stranglethorn Vale", 24.7, 8.9, "The Altar of Zul tablets"), Vq(30)),
+      "Read the four troll tablets: Moon Over the Vale (Bal'lal Ruins), Gri'lek the Wanderer (Vile Reef, underwater), Fall of Gurubashi and The Emperor's Tomb (Ruins of Zul'Kunda).",
+      -- Fallback pin only: the arrow and pins come from each tablet's own
+      -- spawn (DB I[2005..2008] -> O[57], O[58], O[52], O[54]) and follow
+      -- the next tablet still open in the quest log.
+      loc(STV, "Stranglethorn Vale", 29.5, 19.1, "Troll tablets: Bal'lal Ruins, Vile Reef, Zul'Kunda"), Vq(30)),
     S("a30-mastery-191-t", "turnin", 191, "Panther Mastery",
       "Turn in Panthers at Nesingwary.", loc(STV, "Stranglethorn Vale", 35.6, 10.6, "Sir S. J. Erlgadin"), Vq(31)),
     S("a30-mastery-192-a", "accept", 192, "Panther Mastery",

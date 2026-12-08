@@ -172,7 +172,9 @@ H.describe("0.17.7 arrow: objective mob in sight outside the area", function()
         A:update(killStep(), world())
         A:tick()
         H.eq(A.obj.text, "Venture Co. Geologist: targeted")
-        H.eq(A.tex.alpha, 0.22, "dimmed")
+        -- 0.17.14: the notice rides alongside; the arrow keeps aiming.
+        H.eq(A.tex.alpha, 1, "not dimmed")
+        H.isTrue(A.dist.text:find("yd", 1, true) ~= nil, "yards to the objective kept")
       end)
     end)
   end)
@@ -204,8 +206,9 @@ H.describe("0.17.7 arrow: quiet, then nudge, in the area", function()
         A:update(areaStep(), w)
         A:tick()
         H.eq(A.obj.text, "Hunting: Tumbled Crystal 3/8")
-        H.eq(A.dist.text, "")
-        H.eq(A.tex.alpha, 0.22, "dimmed, no aim")
+        -- 0.17.14: quiet is a caption only; the arrow still aims with yards.
+        H.isTrue(A.dist.text:find("yd", 1, true) ~= nil, "yards kept while quiet")
+        H.eq(A.tex.alpha, 1, "not dimmed")
         _G.MockNow = 1000 + A.NUDGE_SECONDS - 1
         A:update(areaStep(), w) -- a re-resolve alone keeps the clock
         A:tick()
