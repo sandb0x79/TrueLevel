@@ -617,7 +617,7 @@ function Events.registerAll(target)
     if not ok then
       failed[#failed + 1] = event
       local alt = Events.fallbacks[event]
-      if alt and handlers[alt] == nil then
+      if alt and handlers[alt] == nil and not Events.RESTRICTED[alt] then
         handlers[alt] = handlers[event]
         if not pcall(target.RegisterEvent, target, alt) then
           handlers[alt] = nil
