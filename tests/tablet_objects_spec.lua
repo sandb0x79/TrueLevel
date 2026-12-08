@@ -84,11 +84,9 @@ local VERIFIED_OFF_MAP = {
 }
 
 -- Forever item rows added by tools/refresh_forever.lua from QuestieDB
--- (2026-12-08). Cross-zone fetches like the list above: library books for
--- 81947..81956 and 84395..84402, the pylon shards for 96010, a hammer,
--- a helm and two stashes. Object names match the item; not checked in
--- game. Shrink only.
--- Cross-zone fetches, arrow follows the object's zone, not checked in game.
+-- (2026-12-08). Cross-zone fetches, the arrow follows the object's zone;
+-- object names match the item, not checked in game. Links to a quest's
+-- own start object (library books) are dropped by the refresh. Shrink only.
 local QUESTIE_OFF_MAP = {
   227686, 254392, 255656, 255657, 275709, 275882,
 }
