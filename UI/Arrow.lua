@@ -640,6 +640,19 @@ end
 -- Leaving the area or a new step restarts the clock.
 Arrow.NUDGE_SECONDS = 60
 
+-- 0.17.22 the hunt hold (Gregg at Panther Mastery, Stranglethorn 38.7,
+-- 38.8: the DB has four panther spawns, none where they live, and every
+-- kill checked the spots around him, so "Hunting" pointed 124 yd away).
+-- Objective progress is proof the mobs are where you stand, so the place
+-- of the last progress is the hot spot. While the quiet clock runs (less
+-- than NUDGE_SECONDS of hunting since that progress), the arrow holds you
+-- there: within HOT_YARDS of the hot spot it is a faded "Hunting" line
+-- with no far aim; farther out it points back at the hot spot. When the
+-- quiet clock runs out (a minute of hunting with no kill: the camp is
+-- exhausted) or you leave the area, the nudge moves you to the nearest
+-- unchecked spot as before.
+Arrow.HOT_YARDS = 60
+
 -- A kill or mob-loot objective (the steps the arrow hunts for).
 function Arrow:huntsStep(step)
   if not step or (step.kind ~= "complete" and step.kind ~= "use") then
@@ -701,6 +714,65 @@ end
 -- Leaving the area: the next quietNow starts from zero.
 function Arrow:resetQuiet()
   self.quietStepId, self.quietElapsed, self.quietAt = nil, nil, nil
+  self.hot = nil
+end
+
+-- The player's world yards on the session map frame: frame, wx, wy; nil
+-- when the player or the frame is unknown.
+function Arrow:playerWorld(mapHint)
+  local usedMap, x, y = ns.Compat.playerXYForStep(mapHint)
+  x, y = ns.Util.toPercent(x, y)
+  if not x or not y then
+    return nil
+  end
+  local frame = getFrame(usedMap or mapHint)
+  if not frame then
+    return nil
+  end
+  local wx, wy = frameWorld(frame, x, y)
+  return frame, wx, wy
+end
+
+-- Progress on the step's quest: remember where it happened (the hot spot).
+function Arrow:markHot(step)
+  local frame, wx, wy = self:playerWorld(step.where and step.where.mapID)
+  if not frame then
+    return
+  end
+  self.hot = { stepId = step.id, wx = wx, wy = wy, continent = frame.continent }
+end
+
+-- The hunt hold for the in-area quiet branch. True when it drew the arrow:
+-- there is a hot spot for this step on the player's continent. Within
+-- HOT_YARDS: a faded Hunting line, no far aim. Farther: aim back at it.
+function Arrow:showHot(step, usedMap, x, y, notice)
+  local hot = self.hot
+  if not hot or hot.stepId ~= step.id or not x or not y then
+    return false
+  end
+  local frame = getFrame(usedMap or (step.where and step.where.mapID))
+  if not frame or (frame.continent and hot.continent and frame.continent ~= hot.continent) then
+    return false
+  end
+  -- Walk-bys still mark spots checked while held, so the nudge that ends
+  -- the hold does not send you back to a spot you just hunted.
+  self:nearestInArea(step, usedMap, x, y)
+  local pwx, pwy = frameWorld(frame, x, y)
+  local dx, dy = hot.wx - pwx, hot.wy - pwy
+  local yards = math.sqrt(dx * dx + dy * dy)
+  if yards <= Arrow.HOT_YARDS then
+    self:showDimLabel(notice)
+    return true
+  end
+  local facing = ns.Compat.playerFacing()
+  local rotation
+  local bearing = ns.Util.worldBearing(pwx, pwy, hot.wx, hot.wy)
+  if bearing ~= nil and facing ~= nil then
+    rotation = bearing - facing + (ns.Util.ARROW_ART_OFFSET or 0)
+  end
+  self:pointAt(rotation)
+  self:setTexts(ns.Display.formatYards(yards), "", notice)
+  return true
 end
 
 -- Quest objective progress (Core/Events.lua) for questID: when it is the
@@ -714,6 +786,7 @@ function Arrow:onProgress(questID)
   if self.quietElapsed then
     self.quietElapsed, self.quietAt = 0, now()
   end
+  self:markHot(step)
   if self.inAreaList then
     return self:markProgress()
   end
@@ -916,7 +989,12 @@ function Arrow:tick()
     end
     local hunting = self:huntsStep(step) and self:huntCaption(step)
     if hunting and self:quietNow(step) then
-      -- Quiet: the Hunting line, with the arrow still on the nearest spot.
+      -- 0.17.22: after progress here, the hunt hold keeps you at the hot spot.
+      if self:showHot(step, usedMap, x, y, hunting) then
+        return
+      end
+      -- Quiet before any progress: the Hunting line, with the arrow still
+      -- on the nearest spot.
       self:showInArea(step, usedMap, x, y, hunting)
       return
     end
