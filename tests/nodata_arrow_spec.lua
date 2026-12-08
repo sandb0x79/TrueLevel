@@ -3,6 +3,11 @@
 -- giver Gnaz Blunderflame's spot (51.0, 35.2) and the arrow aimed there.
 -- Now the step has no heading and the window says the place is unknown,
 -- until the Recorder has learned spots for it.
+--
+-- Since the 2026-12-08 QuestieDB refresh the DB has I[277986] (creature
+-- 1097 and object 665153, see tests/forever_objectives_spec.lua). Each
+-- block below removes that row while it runs, so 97420 stays the
+-- no-data case it was found as.
 local H = arg.harness
 local ns = TrueLevel
 local root = _G.TrueLevelRoot or "."
@@ -66,6 +71,9 @@ local function withLearned(spots, fn)
 end
 
 H.describe("no-data objective: the giver's spot is not the objective", function()
+  local savedDrum = ns._QD.I[277986]
+  ns._QD.I[277986] = nil
+
   H.it("the DB has the giver but nothing for Drum of Crude Oil", function()
     H.isTrue(ns._QD.Q[QUEST] ~= nil, "Q[97420] is in the DB")
     H.isTrue(ns._QD.I[277986] == nil, "no I[] row for item 277986")
@@ -129,6 +137,8 @@ H.describe("no-data objective: the giver's spot is not the objective", function(
       error(err, 0)
     end
   end)
+
+  ns._QD.I[277986] = savedDrum
 end)
 
 -- Recorder seam: a no-data quest is sampled, but not from a service window.
@@ -166,6 +176,9 @@ local function shown()
 end
 
 H.describe("no-data objective: service windows are not spots", function()
+  local savedDrum = ns._QD.I[277986]
+  ns._QD.I[277986] = nil
+
   H.it("with no service window open the progress records a spot", function()
     withSampling({}, function(R, count)
       R.onObjective(QUEST)
@@ -179,4 +192,6 @@ H.describe("no-data objective: service windows are not spots", function()
       H.eq(count(), 0)
     end)
   end)
+
+  ns._QD.I[277986] = savedDrum
 end)
