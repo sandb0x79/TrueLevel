@@ -1909,6 +1909,8 @@ Compat.API_CHECK = {
   { "IsSpellKnown", function() return IsSpellKnown end },
   { "GetNumSkillLines", function() return GetNumSkillLines end },
   { "GetSkillLineInfo", function() return GetSkillLineInfo end },
+  { "riding spell IDs known (RIDING_SPELLS)", function() return Compat.ridingKnown() end },
+  { "GetNumSkillLines answers", function() return type(GetNumSkillLines) == "function" and select(2, pcall(GetNumSkillLines)) end },
 }
 
 function Compat.apiReport()

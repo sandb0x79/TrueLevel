@@ -258,6 +258,9 @@ SlashCmdList["TRUELEVEL"] = function(msg)
     end
   elseif cmd == "mount" then
     -- 0.17.5 mount savings: training, mount, gold now, gold/h, gold at 40.
+    if not ns.Mount then
+      return
+    end
     if ns.Events and ns.Events.timerPoll then
       ns.Events.timerPoll()
     end

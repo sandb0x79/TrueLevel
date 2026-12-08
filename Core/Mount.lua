@@ -104,27 +104,37 @@ function Mount.learnTrainer(db, services, npc)
 end
 
 -- Mount items in a merchant window ({ price, usable } rows). Saves the
--- cheapest one this character can use; when the client does not say who
--- can use them, the cheapest of all. Returns true when one was saved.
+-- cheapest one this character can use (the cheapest of all when riding is
+-- not learned yet), keeping the lowest price seen across vendors. Returns true when one was saved.
 function Mount.learnMerchant(db, mounts, npc)
   if type(mounts) ~= "table" then
     return false
   end
-  local best, bestAny
+  local best, cheapest
   for i = 1, #mounts do
     local p = mounts[i].price
     if isNumber(p) and p > 0 then
       if mounts[i].usable ~= false and (not best or p < best) then
         best = p
       end
-      if not bestAny or p < bestAny then
-        bestAny = p
+      if not cheapest or p < cheapest then
+        cheapest = p
       end
     end
   end
-  best = best or bestAny
+  -- The client marks every mount red before riding is learned, so only
+  -- then does the cheapest row count when none is flagged usable.
+  if not best and not db.learned then
+    best = cheapest
+  end
   if best then
-    db.mount = { cost = best, from = "vendor", npc = npc }
+    -- Keep the minimum across vendors; one vendor may refresh its own price.
+    local saved = db.mount
+    if not (type(saved) == "table" and isNumber(saved.cost))
+      or best < saved.cost
+      or (npc ~= nil and saved.npc == npc) then
+      db.mount = { cost = best, from = "vendor", npc = npc }
+    end
   end
   return best ~= nil
 end
