@@ -169,7 +169,8 @@ H.describe("0.7.5 North Point: in-range Dustwallow pickups", function()
     end)
   end)
 
-  H.it("/tl avail with a skipped prereq does not list it as waiting", function()
+  -- fix/skip-cascade: a skip no longer opens the gate; the reason names it.
+  H.it("/tl avail with a skipped prereq still lists it as waiting, marked skipped", function()
     withSettings(function()
       ns.accountDB.settings.overLevel = 3
       local g = ns.Registry.get("alliance-30-45")
@@ -194,7 +195,9 @@ H.describe("0.7.5 North Point: in-range Dustwallow pickups", function()
       end
       local report = ns.Planner.availReport(w, r, { skippedQuests = skipped })
       local reason = excludedReason(report, id)
-      H.isTrue(reason == nil or reason:find("prereq", 1, true) == nil, tostring(reason))
+      H.isTrue(reason ~= nil and reason:find("^prereq") ~= nil, tostring(reason))
+      H.isTrue(reason:find("(skipped)", 1, true) ~= nil, reason)
+      H.isTrue((excludedReason(base, id) or ""):find("(skipped)", 1, true) == nil, "control: no skip, no mark")
     end)
   end)
 end)

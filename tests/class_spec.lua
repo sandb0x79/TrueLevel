@@ -344,7 +344,8 @@ H.describe("0.14.0 class quests: fix round", function()
     H.eq(#none, 0)
   end)
 
-  H.it("a skipped predecessor does not hold back its chain", function()
+  -- fix/skip-cascade: a skip no longer frees the chain; a live offer does.
+  H.it("a skipped predecessor still holds its chain until the Trial is offered", function()
     local w = horde(20, "WARRIOR", DUROTAR, 52.0, 43.0)
     local function ids(offers)
       local t = {}
@@ -354,7 +355,9 @@ H.describe("0.14.0 class quests: fix round", function()
       return t
     end
     H.isFalse(contains(ids(ns.QuestDB.classOffers(w)), 1824), "control: Trial waits for Ruga")
-    H.isTrue(contains(ids(ns.QuestDB.classOffers(w, { [RUGA] = true })), 1824), "skipped Ruga frees the Trial")
+    H.isFalse(contains(ids(ns.QuestDB.classOffers(w, { [RUGA] = true })), 1824), "skipped Ruga still holds the Trial")
+    w.availableQuests = { { questID = 1824 } }
+    H.isTrue(contains(ids(ns.QuestDB.classOffers(w, { [RUGA] = true })), 1824), "an offered Trial is listed")
   end)
 
   H.it("resetCaches rebuilds the class id list", function()

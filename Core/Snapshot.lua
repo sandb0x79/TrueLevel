@@ -143,7 +143,10 @@ function Snapshot.capture(guide)
   end
 
   local allDone = C.getAllCompletedQuestIDs and C.getAllCompletedQuestIDs()
-  if type(allDone) == "table" then
+  -- An empty bulk answer is no answer (fix/skip-cascade): a client whose
+  -- bulk call exists but returns {} would otherwise never be asked per id,
+  -- and every quest would read as not done.
+  if type(allDone) == "table" and #allDone > 0 then
     knownDone = {}
     for i = 1, #allDone do
       world.completed[allDone[i]] = true

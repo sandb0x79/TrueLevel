@@ -140,17 +140,18 @@ function Planner.backboneIndex(backbone, mapID)
 end
 
 -- The guide's own requiresQuest list (all-of). A quest the player skipped
--- with /tl skip counts as done here too, so the guide gate and the DB gate
--- (QuestDB.prereqsOpen) agree on skips.
-local function prereqsMet(step, world, progress)
+-- with /tl skip is NOT done here (fix/skip-cascade), the same as the DB
+-- gate (QuestDB.prereqsOpen); like that gate, a live offer of this quest
+-- (Availability.offeredNow) lets it through.
+local function prereqsMet(step, world)
   local req = step.requiresQuest
   if not req or #req == 0 then
     return true
   end
-  local skipped = progress and progress.skippedQuests
   for i = 1, #req do
-    if not ns.Engine.questDone(world, req[i]) and not (skipped and skipped[req[i]]) then
-      return false
+    if not ns.Engine.questDone(world, req[i]) then
+      local A = ns.Availability
+      return (A and A.offeredNow and step.quest and A.offeredNow(step.quest, world)) and true or false
     end
   end
   return true
@@ -170,18 +171,20 @@ function Planner.resetPrereqWaits(guideId)
 end
 
 -- True unless the quest DB holds `questID` back on prerequisites. The rule
--- itself lives in QuestDB.prereqsOpen (skips count as done, a live offer
+-- itself lives in QuestDB.prereqsOpen (a skip is not done, a live offer
 -- wins, matched by quest id only) so every pickup path shares one gate.
 -- Returns met, plus the first missing prerequisite id when not met.
-function Planner.dbPrereqsMet(questID, world, progress)
+function Planner.dbPrereqsMet(questID, world)
   local Q = ns.QuestDB
   if not questID or not Q or not Q.prereqsOpen then
     return true
   end
-  return Q.prereqsOpen(questID, world, progress and progress.skippedQuests)
+  return Q.prereqsOpen(questID, world)
 end
 
-local function noteWait(step, met, prereq)
+-- `progress` names a /tl skip'd prerequisite: "waits on Jungle Secrets
+-- (skipped)", so the player sees the skip is what holds the follower.
+local function noteWait(step, met, prereq, progress)
   if not step or not step.id then
     return
   end
@@ -189,14 +192,32 @@ local function noteWait(step, met, prereq)
     Planner.prereqWaits[step.id] = nil
     return
   end
-  local row = prereq and ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(prereq)
-  local title = (row and row[1]) or (prereq and ("quest " .. tostring(prereq))) or "its quest chain"
-  Planner.prereqWaits[step.id] = "waits on " .. title
+  local title
+  if prereq and ns.QuestDB and ns.QuestDB.prereqName then
+    title = ns.QuestDB.prereqName(prereq, progress and progress.skippedQuests)
+  end
+  Planner.prereqWaits[step.id] = "waits on " .. (title or "its quest chain")
 end
 
 -- Lines for /tl why: active-guide accepts the DB gate is holding, in guide
 -- order. With `world`, a step whose quest is already in the log or done is
--- left out; with `progress`, so is one whose quest was /tl skip'd.
+-- left out; with `progress`, so is one whose quest was /tl skip'd. An
+-- accept whose guide requiresQuest names a skipped, undone quest is listed
+-- too ("waits on Jungle Secrets (skipped)"): the Engine hides such a step
+-- as prereq-skipped, so the planner never records a wait for it.
+local function skippedRequirement(st, world, skipped)
+  local req = st.kind == "accept" and skipped and st.requiresQuest
+  if not req then
+    return nil
+  end
+  for i = 1, #req do
+    if skipped[req[i]] and not (world and ns.Engine.questDone(world, req[i])) then
+      return req[i]
+    end
+  end
+  return nil
+end
+
 function Planner.formatPrereqWaits(guide, world, progress, limit)
   local lines = {}
   if not guide or not guide.steps then
@@ -207,6 +228,11 @@ function Planner.formatPrereqWaits(guide, world, progress, limit)
   for i = 1, #guide.steps do
     local st = guide.steps[i]
     local why = st.id and Planner.prereqWaits[st.id]
+    if not why then
+      local req = skippedRequirement(st, world, skipped)
+      why = req and ns.QuestDB and ns.QuestDB.prereqName
+        and ("waits on " .. ns.QuestDB.prereqName(req, skipped))
+    end
     local q = st.quest
     local stale = q and ((world and (ns.Engine.questOn(world, q) or ns.Engine.questDone(world, q)))
       or (skipped and skipped[q]))
@@ -237,14 +263,14 @@ function Planner.isActionable(step, world, why, progress)
       noteWait(step, true) -- taken or done: nothing left to wait on
       return false
     end
-    if not prereqsMet(step, world, progress) then
+    if not prereqsMet(step, world) then
       return false
     end
     -- The quest DB's own prerequisites gate every accept, guide or generated:
     -- a giver will not offer the quest until its chain is turned in
     -- (The Hidden Key waits on Bookie Herod, which waits on Jungle Secrets).
-    local met, missing = Planner.dbPrereqsMet(q, world, progress)
-    noteWait(step, met, missing)
+    local met, missing = Planner.dbPrereqsMet(q, world)
+    noteWait(step, met, missing, progress)
     if not met then
       return false
     end
@@ -2196,7 +2222,7 @@ function Planner.mergeDB(cands, world, guide, progress)
   end
   -- Tiny unit-test guides must stay linear/zone-scored on their own steps.
   if isProductGuide(guide) then
-    local extra = ns.QuestDB.candidates(world, progress and progress.skippedQuests)
+    local extra = ns.QuestDB.candidates(world)
     local index = 200000
     for i = 1, #extra do
       ns.Util.maybeYield()

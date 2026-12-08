@@ -277,13 +277,16 @@ H.describe("guide accept steps wait on DB prerequisites", function()
     return ns.Snapshot.fromTest(f)
   end
 
-  H.it("a /tl skip of the DB prerequisite counts as met", function()
+  -- fix/skip-cascade: a skip no longer counts as met (skip_cascade_spec).
+  H.it("a /tl skip of the DB prerequisite does not count as met", function()
     local p = ns.Progress.newEmpty()
     H.isFalse(ns.Planner.isActionable(hk, hkWorld(), "need-accept", p))
     p.skippedQuests[200] = true
-    H.isTrue(ns.Planner.isActionable(hk, hkWorld(), "need-accept", p))
-    H.eq(#ns.Planner.candidates({ id = "t-328", steps = { hk } }, hkWorld(), p), 1)
-    -- The live snapshot is not changed by the skip view.
+    H.isFalse(ns.Planner.isActionable(hk, hkWorld(), "need-accept", p))
+    H.eq(#ns.Planner.candidates({ id = "t-328", steps = { hk } }, hkWorld(), p), 0)
+    H.isTrue(ns.Planner.isActionable(hk, hkWorld({ completed = { [215] = true, [200] = true } }), "need-accept", p),
+      "control: done 200 opens it")
+    -- The live snapshot is not changed by the skip.
     local w = hkWorld()
     ns.Planner.isActionable(hk, w, "need-accept", p)
     H.isTrue(w.completed[200] == nil)
@@ -327,7 +330,8 @@ H.describe("guide accept steps wait on DB prerequisites", function()
     H.isTrue(ns.Planner.isActionable(st13, wf(offer13), "need-accept"))
   end)
 
-  H.it("a /tl skip satisfies a guide requiresQuest too (skipping 627 lets 622 through)", function()
+  -- fix/skip-cascade: the guide gate matches the DB gate; an offer still wins.
+  H.it("a /tl skip does not satisfy a guide requiresQuest (skipping 627 holds 622 until offered)", function()
     local g = ns.Registry.get("alliance-30-45")
     local st622
     for i = 1, #g.steps do
@@ -338,7 +342,9 @@ H.describe("guide accept steps wait on DB prerequisites", function()
     local p = ns.Progress.newEmpty()
     H.isFalse(ns.Planner.isActionable(st622, w, "need-accept", p))
     p.skippedQuests[627] = true
-    H.isTrue(ns.Planner.isActionable(st622, w, "need-accept", p))
+    H.isFalse(ns.Planner.isActionable(st622, w, "need-accept", p))
+    local offered = hkWorld({ completed = { [210] = true }, availableQuests = { { questID = 622 } } })
+    H.isTrue(ns.Planner.isActionable(st622, offered, "need-accept", p), "an offered 622 passes")
   end)
 
   H.it("a wait clears when the quest is taken, hides when skipped, and resets on a guide switch", function()
@@ -362,7 +368,7 @@ H.describe("guide accept steps wait on DB prerequisites", function()
     H.isTrue(ns.Planner.prereqWaits["t-328-a"] == nil)
   end)
 
-  H.it("DB-generated pickups honour a skipped prereq (Jarl Needs a Blade after skipping 1206)", function()
+  H.it("DB-generated pickups stay held by a skipped prereq (Jarl Needs a Blade after skipping 1206)", function()
     local w = ns.Snapshot.fromTest({ level = 35, faction = "Alliance", race = "Human", class = "WARRIOR",
       mapID = 1445, zone = "Dustwallow Marsh", x = 55.4, y = 26.3, completed = { [1218] = true } })
     local function has(list, id)
@@ -372,12 +378,14 @@ H.describe("guide accept steps wait on DB prerequisites", function()
       return false
     end
     H.isFalse(has(ns.QuestDB.candidates(w), 1203), "1203 waits on 1206")
+    -- fix/skip-cascade: skipping 1206 no longer releases 1203; an offer does.
     local skipped = { [1206] = true }
-    H.isTrue(has(ns.QuestDB.candidates(w, skipped), 1203), "skipping 1206 releases 1203")
     H.isTrue(ns.Availability.pickupBlocked(1203, w) == "prereq")
-    H.isTrue(ns.Availability.pickupBlocked(1203, w, { skippedQuests = skipped }) ~= "prereq")
+    H.isTrue(ns.Availability.pickupBlocked(1203, w, { skippedQuests = skipped }) == "prereq")
     H.isTrue((ns.QuestDB.explainAccept(1203, w) or ""):find("^prereq") ~= nil)
-    H.isTrue((ns.QuestDB.explainAccept(1203, w, skipped) or ""):find("^prereq") == nil)
+    H.isTrue((ns.QuestDB.explainAccept(1203, w, skipped) or ""):find("(skipped)", 1, true) ~= nil)
+    w.dialogQuestID = 1203
+    H.isTrue(has(ns.QuestDB.candidates(w), 1203), "an offered 1203 is a pickup")
   end)
 end)
 

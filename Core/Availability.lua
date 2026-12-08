@@ -158,7 +158,8 @@ function Availability.inLogOrDone(questID, world)
 end
 
 -- Why this pickup cannot be taken. Nil if it looks takeable (or already in log).
--- `progress` (optional): /tl skip'd prerequisites count as met.
+-- `progress` (optional, unused by the prereq gate): a /tl skip'd
+-- prerequisite is not met (fix/skip-cascade).
 function Availability.pickupBlocked(questID, world, progress)
   if not questID then
     return nil
@@ -178,8 +179,8 @@ function Availability.pickupBlocked(questID, world, progress)
     if world.level and minL > 0 and world.level < minL then
       return "level"
     end
-    -- One shared gate (QuestDB.prereqsOpen): skips count, a live offer wins.
-    if Q.prereqsOpen and not Q.prereqsOpen(questID, world, progress and progress.skippedQuests) then
+    -- One shared gate (QuestDB.prereqsOpen): a skip is not done, a live offer wins.
+    if Q.prereqsOpen and not Q.prereqsOpen(questID, world) then
       return "prereq"
     end
     if Q.exclusiveBlocked and Q.exclusiveBlocked(questID, world) then

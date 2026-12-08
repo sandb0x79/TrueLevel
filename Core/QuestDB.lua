@@ -188,8 +188,10 @@ end
 
 -- A class chain is offered from its head: a class quest whose predecessor
 -- (a class quest naming it as next) is not done waits for that one, so
--- Speak with Ruga is the line, not Ruga's Trial as well.
-local function waitsOnClassPred(id, world, skippedQuests)
+-- Speak with Ruga is the line, not Ruga's Trial as well. A /tl skip'd
+-- predecessor still holds the chain (fix/skip-cascade); a live offer of
+-- the follower releases it, the same as QuestDB.prereqsOpen.
+local function waitsOnClassPred(id, world)
   if not classPred then
     classPred = {}
     for pid, q in pairs(ns._QD.Q) do
@@ -204,10 +206,13 @@ local function waitsOnClassPred(id, world, skippedQuests)
   if not preds then
     return false
   end
+  local A = ns.Availability
+  if A and A.offeredNow and A.offeredNow(id, world) then
+    return false
+  end
   for i = 1, #preds do
     local p = preds[i]
-    if QuestDB.classRaceOk(p, world) and not (world.completed and world.completed[p])
-      and not (skippedQuests and skippedQuests[p]) then
+    if QuestDB.classRaceOk(p, world) and not (world.completed and world.completed[p]) then
       return true
     end
   end
@@ -236,8 +241,8 @@ function QuestDB.classOffers(world, skippedQuests)
       and not QuestDB.isRepeatable(id)
       and not QuestDB.exclusiveBlocked(id, world)
       and not QuestDB.breadcrumbGone(id, world)
-      and QuestDB.prereqsOpen(id, world, skippedQuests)
-      and not waitsOnClassPred(id, world, skippedQuests)
+      and QuestDB.prereqsOpen(id, world)
+      and not waitsOnClassPred(id, world)
     if take then
       local step = QuestDB.makeStep("accept", id, world)
       if step and step.where and step.where.mapID
@@ -309,19 +314,6 @@ function QuestDB.prereqsMet(id, world)
   return true
 end
 
--- The world as the prerequisite checks should read it: completed quests
--- plus /tl skip'd ones, without touching the live snapshot.
-local function withSkipped(world, skippedQuests)
-  world = world or {}
-  if not skippedQuests or not next(skippedQuests) then
-    return world
-  end
-  local done = setmetatable({}, { __index = function(_, id)
-    return (world.completed and world.completed[id]) or (skippedQuests[id] and true) or nil
-  end })
-  return setmetatable({ completed = done }, { __index = world })
-end
-
 -- First prerequisite still missing: an all-of (field 15) entry, else the
 -- first any-of (field 14) entry. Only names the wait; prereqsMet decides.
 local function firstMissingPrereq(row, completed)
@@ -342,14 +334,17 @@ end
 -- The one prerequisite gate every pickup path uses (Planner.dbPrereqsMet,
 -- QuestDB.candidates, classOffers, explainAccept, Availability.pickupBlocked).
 -- world.completed can miss a quest and Forever's prereqs can differ from
--- the DB, so the DB lists yield to two kinds of evidence:
---   * a prerequisite the player skipped with /tl skip counts as done;
---   * a quest the game is offering (Availability.offeredNow) is takeable.
---     Matched by quest id only: titles collide on DB chains (People's
---     Militia 12/13/14, Paval Reethe 1252/1259, Black Shield 1253/1319/1320).
+-- the DB, so the DB lists yield to one kind of evidence: a quest the game
+-- is offering (Availability.offeredNow) is takeable. Matched by quest id
+-- only: titles collide on DB chains (People's Militia 12/13/14, Paval
+-- Reethe 1252/1259, Black Shield 1253/1319/1320).
+-- A /tl skip'd prerequisite does NOT count as done (fix/skip-cascade):
+-- skipping Jungle Secrets made every quest after it in the chain a
+-- phantom pickup, one skip after another. A skip hides that one quest;
+-- its followers wait until the giver actually offers them.
 -- Returns true, or false plus the first missing prerequisite id.
 -- A quest the DB does not know is not gated.
-function QuestDB.prereqsOpen(id, world, skippedQuests)
+function QuestDB.prereqsOpen(id, world)
   local q = id and QuestDB.row(id)
   if not q then
     return true
@@ -359,11 +354,20 @@ function QuestDB.prereqsOpen(id, world, skippedQuests)
   if A and A.offeredNow and A.offeredNow(id, world) then
     return true
   end
-  local view = withSkipped(world, skippedQuests)
-  if QuestDB.prereqsMet(id, view) then
+  if QuestDB.prereqsMet(id, world) then
     return true
   end
-  return false, firstMissingPrereq(q, view.completed)
+  return false, firstMissingPrereq(q, world.completed)
+end
+
+-- "Jungle Secrets", or "Jungle Secrets (skipped)" when the player /tl
+-- skip'd it, so /tl why and /tl avail say why the follower still waits.
+function QuestDB.prereqName(pid, skippedQuests)
+  local name = QuestDB.name(pid) or ("#" .. tostring(pid))
+  if skippedQuests and skippedQuests[pid] then
+    return name .. " (skipped)"
+  end
+  return name
 end
 
 function QuestDB.exclusiveBlocked(id, world)
@@ -1659,9 +1663,9 @@ function QuestDB.makeStep(kind, id, world)
   return step
 end
 
--- `skippedQuests` (optional, progress.skippedQuests) counts /tl skip'd
--- prerequisites as done, the same as the planner's own accept gate.
-function QuestDB.candidates(world, skippedQuests)
+-- A /tl skip'd prerequisite is not done here either (QuestDB.prereqsOpen);
+-- Planner.mergeDB drops the skipped quests themselves.
+function QuestDB.candidates(world)
   local out = {}
   if not QuestDB.ready() or not world then
     return out
@@ -1689,7 +1693,7 @@ function QuestDB.candidates(world, skippedQuests)
       if QuestDB.breadcrumbGone(id, world) then
         return
       end
-      if not QuestDB.prereqsOpen(id, world, skippedQuests) then
+      if not QuestDB.prereqsOpen(id, world) then
         return
       end
       local step = QuestDB.makeStep("accept", id, world)
@@ -1742,7 +1746,7 @@ local function missingPrereqLabel(id, world, skippedQuests)
   if not q then
     return "?"
   end
-  local completed = withSkipped(world, skippedQuests).completed or {}
+  local completed = (world and world.completed) or {}
   local names = {}
   local function add(list)
     if type(list) ~= "table" then
@@ -1751,7 +1755,7 @@ local function missingPrereqLabel(id, world, skippedQuests)
     for i = 1, #list do
       local pid = list[i]
       if pid and not completed[pid] then
-        names[#names + 1] = (QuestDB.name(pid) or ("#" .. tostring(pid)))
+        names[#names + 1] = QuestDB.prereqName(pid, skippedQuests)
       end
     end
   end
@@ -1764,7 +1768,8 @@ local function missingPrereqLabel(id, world, skippedQuests)
 end
 
 -- Why this quest is not a pickup, or nil if it looks takeable here.
--- `skippedQuests` (optional) counts /tl skip'd prerequisites as done.
+-- `skippedQuests` (optional) only names a /tl skip'd prerequisite as
+-- "(skipped)" in the prereq reason; a skip never opens the gate.
 function QuestDB.explainAccept(id, world, skippedQuests)
   if not id then
     return "not in DB"
@@ -1813,7 +1818,7 @@ function QuestDB.explainAccept(id, world, skippedQuests)
     end
     return "breadcrumb"
   end
-  if not QuestDB.prereqsOpen(id, world, skippedQuests) then
+  if not QuestDB.prereqsOpen(id, world) then
     return missingPrereqLabel(id, world, skippedQuests)
   end
   local cap = 5
