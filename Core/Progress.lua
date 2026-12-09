@@ -17,6 +17,8 @@ local function emptyGuide()
     forceDone = {},
     pinnedStepId = nil,
     lastStepId = nil,
+    -- 0.17.35: the town (inn or hub) whose stop was the last pick.
+    lastTownAnchor = nil,
     skipOrder = {},
   }
 end

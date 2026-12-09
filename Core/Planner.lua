@@ -2025,25 +2025,248 @@ end
 -- yeti cave is outside town, but the aimed cave edge was 59 yd off) sat
 -- in the same nearby band (weight 10 + yd/1000) as the ready turn-in at
 -- Ragnar and the airfield pickups, and won on distance. A town is the
--- nearest same-zone inn within TOWN_YARDS of the player, centred on its
--- innkeeper (DB/InnkeepersGen.lua). While you are in one, ready
--- turn-ins and required pickups within TOWN_YARDS of the innkeeper rank
--- ahead of any objective whose area lies outside the town; among town
--- stops the order stays nearest first. Timed and escort pins run later
--- in Planner.plan and still win. Far turn-ins are never town stops, so
--- this never pulls you across the zone.
+-- nearest anchor the player stands near: an inn (centred on its
+-- innkeeper, DB/InnkeepersGen.lua, radius TOWN_YARDS) or a quest hub
+-- with no inn (Anvilmar, the Coldridge camps: see Planner.questHubs,
+-- radius HUB_TOWN_YARDS). While you are in one, ready turn-ins and
+-- required pickups within its radius rank ahead of any objective whose
+-- area lies outside it; among town stops the order stays nearest first.
+-- Timed and escort pins run later in Planner.plan and still win. Far
+-- turn-ins are never town stops, so this never pulls you across the zone.
 Planner.TOWN_YARDS = 250
+-- A hub is smaller than an inn town: its givers stand within
+-- HUB_MEMBER_YARDS of their centre, so its stops reach HUB_TOWN_YARDS.
+Planner.HUB_TOWN_YARDS = 120
+Planner.HUB_MEMBER_YARDS = 60
+Planner.HUB_MIN_NPCS = 3
+-- Hysteresis: you enter a town at its radius, and while the last pick
+-- was one of its stops (progress.lastTownAnchor) it lasts out to radius
+-- + TOWN_EXIT_PAD, so stepping across the line does not flip the weights.
+Planner.TOWN_EXIT_PAD = 50
+-- A town stop is also never more than this far from the player (no
+-- 480 yd walk back across a big town).
+Planner.TOWN_STOP_MAX_YARDS = 300
 -- Town stops beyond WHILE_HERE (weights below 1) rank at 5 + yd/1000:
 -- ahead of the nearby band (10), and an objective outside town is
 -- pushed to at least OUT_OF_TOWN_WEIGHT, behind every town stop.
 Planner.TOWN_STOP_WEIGHT = 5
 Planner.OUT_OF_TOWN_WEIGHT = 10
 
--- The town you are standing in: { name, where } or nil.
-function Planner.currentTown(world, zone)
-  local inns = ns.TravelDB and ns.TravelDB.inns
+-- Inn names per zone, sorted once (the innkeeper rows are read live, so
+-- a spec that removes one still sees it gone).
+local innNamesByZone, innNamesFor
+local function innNames(zone)
   local keepers = ns.TravelDB and ns.TravelDB.innkeepers
-  if not world or not world.x or not zone or not inns or not keepers then
+  local inns = ns.TravelDB and ns.TravelDB.inns
+  if not keepers or not inns or not zone then
+    return {}
+  end
+  if innNamesFor ~= keepers then
+    innNamesByZone, innNamesFor = {}, keepers
+  end
+  local list = innNamesByZone[zone]
+  if not list then
+    list = {}
+    for name in pairs(keepers) do
+      if inns[name] == zone then
+        list[#list + 1] = name
+      end
+    end
+    table.sort(list)
+    innNamesByZone[zone] = list
+  end
+  return list
+end
+
+-- Yards between two percent points on one map.
+local function mapYards(mapID, ax, ay, bx, by)
+  local d = ns.Compat and ns.Compat.worldDistance and ns.Compat.worldDistance(mapID, ax, ay, mapID, bx, by)
+  if d then
+    return d
+  end
+  local pct = ns.Util.distance(ax, ay, bx, by)
+  return pct and pct * 40 or 4000
+end
+
+-- Quest givers and enders per map: { [mapID] = { { npc, x, y, side } } },
+-- read once from the quest DB. side is "Alliance" or "Horde" when every
+-- quest the NPC starts or ends is for that side only, else nil.
+local giversByMap, giversFor
+local function questGivers()
+  local QD = ns._QD
+  local Q, N = QD and QD.Q, QD and QD.N
+  if type(Q) ~= "table" or type(N) ~= "table" then
+    return {}
+  end
+  if giversFor == Q then
+    return giversByMap
+  end
+  local sides = {} -- npc -> "Alliance" / "Horde" / "both"
+  local function note(ids, side)
+    if type(ids) ~= "table" then
+      return
+    end
+    for i = 1, #ids do
+      local was = sides[ids[i]]
+      if was == nil then
+        sides[ids[i]] = side or "both"
+      elseif was ~= side then
+        sides[ids[i]] = "both"
+      end
+    end
+  end
+  for _, q in pairs(Q) do
+    local side = ns.QuestDB.factionOf(q[4])
+    note(q[9], side)
+    note(q[12], side)
+  end
+  local ids = {}
+  for npc in pairs(sides) do
+    ids[#ids + 1] = npc
+  end
+  table.sort(ids)
+  local byMap = {}
+  for i = 1, #ids do
+    local npc = ids[i]
+    local row = N[npc]
+    local packed = row and row[2]
+    if type(packed) == "table" then
+      local seen = {}
+      for j = 1, #packed do
+        local pts = packed[j][2]
+        local x = type(pts) == "table" and pts[1] and pts[1][1]
+        local y = type(pts) == "table" and pts[1] and pts[1][2]
+        if x and y then
+          local ui, rx, ry = ns.QuestDB.remapPoint(packed[j][1], x, y)
+          ui, rx, ry = ui or packed[j][1], rx or x, ry or y
+          if ui and not seen[ui] then
+            seen[ui] = true
+            local list = byMap[ui] or {}
+            byMap[ui] = list
+            local side = sides[npc]
+            list[#list + 1] = { npc = npc, x = rx, y = ry, side = side ~= "both" and side or nil }
+          end
+        end
+      end
+    end
+  end
+  giversByMap, giversFor = byMap, Q
+  return byMap
+end
+
+-- Quest hubs on one map, built once per map and cached: clusters of at
+-- least HUB_MIN_NPCS distinct quest givers or enders that all stand
+-- within HUB_MEMBER_YARDS of the cluster centre (the anchor). A hub
+-- inside an inn town is left to the inn. side is set only when every
+-- member serves that side alone.
+local hubsByMap, hubsFor = {}, nil
+function Planner.questHubs(mapID)
+  local givers = questGivers()
+  if hubsFor ~= giversFor or hubsFor == nil then
+    hubsByMap, hubsFor = {}, giversFor
+  end
+  if not mapID then
+    return {}
+  end
+  local cached = hubsByMap[mapID]
+  if cached then
+    return cached
+  end
+  local pts = givers[mapID] or {}
+  local R = Planner.HUB_MEMBER_YARDS
+  -- Seeds with the most neighbours go first.
+  local count = {}
+  for i = 1, #pts do
+    local n = 0
+    for j = 1, #pts do
+      if mapYards(mapID, pts[i].x, pts[i].y, pts[j].x, pts[j].y) <= R then
+        n = n + 1
+      end
+    end
+    count[i] = n
+  end
+  local order = {}
+  for i = 1, #pts do
+    order[i] = i
+  end
+  table.sort(order, function(a, b)
+    if count[a] ~= count[b] then
+      return count[a] > count[b]
+    end
+    return pts[a].npc < pts[b].npc
+  end)
+  local used, hubs = {}, {}
+  local function gather(cx, cy)
+    local members = {}
+    for j = 1, #pts do
+      if not used[j] and mapYards(mapID, cx, cy, pts[j].x, pts[j].y) <= R then
+        members[#members + 1] = j
+      end
+    end
+    return members
+  end
+  local function centre(members)
+    local sx, sy = 0, 0
+    for _, j in ipairs(members) do
+      sx, sy = sx + pts[j].x, sy + pts[j].y
+    end
+    return sx / #members, sy / #members
+  end
+  for _, i in ipairs(order) do
+    if not used[i] and count[i] >= Planner.HUB_MIN_NPCS then
+      local members = gather(pts[i].x, pts[i].y)
+      if #members >= Planner.HUB_MIN_NPCS then
+        local cx, cy = centre(members)
+        members = gather(cx, cy)
+        if #members >= Planner.HUB_MIN_NPCS then
+          cx, cy = centre(members)
+          local side = pts[members[1]].side
+          local npcs = {}
+          for _, j in ipairs(members) do
+            used[j] = true
+            npcs[#npcs + 1] = pts[j].npc
+            if pts[j].side ~= side then
+              side = nil
+            end
+          end
+          hubs[#hubs + 1] = { x = cx, y = cy, side = side, npcs = npcs }
+        end
+      end
+    end
+  end
+  -- An inn town already covers a hub around its innkeeper.
+  local keepers = ns.TravelDB and ns.TravelDB.innkeepers or {}
+  local out = {}
+  for _, hub in ipairs(hubs) do
+    local nearInn = false
+    for _, name in ipairs(innNames(mapID)) do
+      local k = keepers[name]
+      if k and mapYards(mapID, hub.x, hub.y, k[2], k[3]) <= Planner.TOWN_YARDS then
+        nearInn = true
+        break
+      end
+    end
+    if not nearInn then
+      out[#out + 1] = hub
+    end
+  end
+  hubsByMap[mapID] = out
+  return out
+end
+
+-- Specs that swap ns._QD, the innkeeper table or HUB_* call this.
+function Planner.resetTownCaches()
+  innNamesByZone, innNamesFor = nil, nil
+  giversByMap, giversFor = nil, nil
+  hubsByMap, hubsFor = {}, nil
+end
+
+-- The town you are standing in: { key, name, where, radius } or nil.
+-- name is nil for a hub (the label then says "nearby"). stickyKey is the
+-- anchor of the last pick (progress.lastTownAnchor): that town lasts out
+-- to its radius + TOWN_EXIT_PAD.
+function Planner.currentTown(world, zone, stickyKey)
+  if not world or not world.x or not zone then
     return nil
   end
   local here = Planner.zoneMapID(world.mapID) or world.mapID
@@ -2051,21 +2274,35 @@ function Planner.currentTown(world, zone)
     return nil
   end
   local best, bestYards
-  local names = {}
-  for name in pairs(keepers) do
-    names[#names + 1] = name
+  local function consider(town)
+    local d = Planner.stepYards({ where = town.where }, world)
+    local limit = town.radius + (town.key == stickyKey and Planner.TOWN_EXIT_PAD or 0)
+    if d <= limit and (not bestYards or d < bestYards) then
+      best, bestYards = town, d
+    end
   end
-  table.sort(names)
-  for i = 1, #names do
-    local name = names[i]
-    local k = keepers[name]
-    local sideOk = not ns.Travel or not ns.Travel.innSideOk or ns.Travel.innSideOk(k, world.faction)
-    if inns[name] == zone and sideOk then
-      local where = { mapID = zone, x = k[2], y = k[3], map = name, npc = k[1] }
-      local d = Planner.stepYards({ where = where }, world)
-      if d <= Planner.TOWN_YARDS and (not bestYards or d < bestYards) then
-        best, bestYards = { name = name, where = where }, d
+  local keepers = ns.TravelDB and ns.TravelDB.innkeepers
+  if keepers then
+    for _, name in ipairs(innNames(zone)) do
+      local k = keepers[name]
+      if k and (not ns.Travel or not ns.Travel.innSideOk or ns.Travel.innSideOk(k, world.faction)) then
+        consider({
+          key = "inn:" .. name,
+          name = name,
+          radius = Planner.TOWN_YARDS,
+          where = { mapID = zone, x = k[2], y = k[3], map = name, npc = k[1] },
+        })
       end
+    end
+  end
+  for i, hub in ipairs(Planner.questHubs(zone)) do
+    -- A hub serves both sides unless every giver there is one side's.
+    if not hub.side or not world.faction or hub.side == world.faction then
+      consider({
+        key = "hub:" .. zone .. ":" .. i,
+        radius = Planner.HUB_TOWN_YARDS,
+        where = { mapID = zone, x = hub.x, y = hub.y },
+      })
     end
   end
   return best
@@ -2075,8 +2312,13 @@ local function townYards(town, mapID, x, y)
   return Planner.stepYards({ where = { mapID = mapID, x = x, y = y } }, town.where, town.where)
 end
 
--- A ready turn-in or required pickup whose NPC stands in the town. Grey,
--- over-level, elite (solo) and unverified steps keep their own weight.
+local function townRadius(town)
+  return town.radius or Planner.TOWN_YARDS
+end
+
+-- A ready turn-in or required pickup whose NPC stands in the town and
+-- within TOWN_STOP_MAX_YARDS of you. Grey, over-level, elite (solo) and
+-- unverified steps keep their own weight.
 function Planner.isTownStop(step, world, town)
   if not town or not step or step.optional or step.vendorStop then
     return false
@@ -2092,7 +2334,10 @@ function Planner.isTownStop(step, world, town)
     or Planner.shouldDeprioritize(step, world) then
     return false
   end
-  return townYards(town, w.mapID or town.where.mapID, w.x, w.y) <= Planner.TOWN_YARDS
+  if townYards(town, w.mapID or town.where.mapID, w.x, w.y) > townRadius(town) then
+    return false
+  end
+  return Planner.stepYards(step, world) <= Planner.TOWN_STOP_MAX_YARDS
 end
 
 -- An objective (complete / use) whose every area, or its target when it
@@ -2102,12 +2347,13 @@ function Planner.isOutOfTownObjective(step, town)
   if not town or not step or (step.kind ~= "complete" and step.kind ~= "use") then
     return false
   end
+  local radius = townRadius(town)
   local area = step.area
   if type(area) == "table" and #area > 0 then
     for i = 1, #area do
       local c = area[i]
       local ui, x, y = c.mapID or c.ui or c[1], c.x or c[2], c.y or c[3]
-      if x and y and townYards(town, ui or town.where.mapID, x, y) <= Planner.TOWN_YARDS then
+      if x and y and townYards(town, ui or town.where.mapID, x, y) <= radius then
         return false
       end
     end
@@ -2117,7 +2363,7 @@ function Planner.isOutOfTownObjective(step, town)
   if not w or not w.x then
     return false
   end
-  return townYards(town, w.mapID or town.where.mapID, w.x, w.y) > Planner.TOWN_YARDS
+  return townYards(town, w.mapID or town.where.mapID, w.x, w.y) > radius
 end
 
 -- The rank weight after the town rule; unchanged outside a town.
@@ -2150,7 +2396,7 @@ local function describePick(current, meta, ranked, world, town)
       end
     end
     if n > 1 then
-      return "Town stops first (" .. n .. " in " .. town.name .. ")"
+      return "Town stops first (" .. n .. (town.name and (" in " .. town.name) or " nearby") .. ")"
     end
   end
   local yards = Planner.stepYards(current, world)
@@ -3273,7 +3519,8 @@ function Planner.plan(guide, world, progress, reasons)
   local partyCache = {}
   -- 0.17.35: the town you stand in, read once from the player position
   -- (not the Next anchor), so the town rule ranks Next the same way.
-  local town = Planner.currentTown(from, focus)
+  -- The town of the last pick lasts a little past its radius (exit pad).
+  local town = Planner.currentTown(from, focus, progress and progress.lastTownAnchor)
   local function decorate(fromPos)
     for i = 1, #ranked do
       -- 0.16.7 sliced re-plan safe point. A heavy body (score, holds,
@@ -3514,6 +3761,10 @@ function Planner.plan(guide, world, progress, reasons)
     end
   end
   phase()
+  -- 0.17.35: remember the town whose stop is the pick, for the exit pad.
+  if progress then
+    progress.lastTownAnchor = town and current and Planner.isTownStop(current, from, town) and town.key or nil
+  end
   local whyList = Planner.buildWhyList(ranked, from, Planner.WHY_LIMIT)
   phase()
   local currentIndex = currentMeta and currentMeta.index or nil

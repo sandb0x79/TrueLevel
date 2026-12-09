@@ -173,4 +173,164 @@ H.describe("0.17.35 town turn-ins and pickups before objectives outside town", f
     local e = { step = { kind = "turnin", quest = RIBS, where = { mapID = DUN_MOROGH, x = 46.8, y = 52.4 } }, weight = 50, yards = 300 }
     H.eq(ns.Planner.townWeight(e, w, nil), 50)
   end)
+
+  -- Gregg's request: hubs without an inn count as towns. At Anvilmar,
+  -- Sten Stoutarm, Balir Frosthammer and Yori Crackhelm make a hub.
+  -- From 31.0, 74.0 the boar edge (82 yd) is nearer than the two ready
+  -- turn-ins (120 yd), so without the hub the boars lead.
+  local OUTFITTERS, NEW_THREAT, BOARS = 179, 170, 183
+  local function anvilmar()
+    return ns.Snapshot.fromTest({
+      level = 4, class = "WARRIOR", race = "Dwarf", faction = "Alliance",
+      mapID = DUN_MOROGH, zone = "Dun Morogh", x = 31.0, y = 74.0, completed = {},
+      onQuest = {
+        [OUTFITTERS] = { complete = true, objectives = {} },
+        [NEW_THREAT] = { complete = true, objectives = {} },
+        [BOARS] = {
+          complete = false,
+          objectives = { { text = "Small Crag Boar slain: 0/12", type = "monster", finished = false, numFulfilled = 0, numRequired = 12 } },
+        },
+      },
+    })
+  end
+  local function anvilmarPlan()
+    local g = ns.Registry.pickDefault({ faction = "Alliance", race = "Dwarf", level = 4, class = "WARRIOR" })
+    return ns.Planner.plan(g, anvilmar(), ns.Progress.newEmpty())
+  end
+
+  H.it("Anvilmar (no inn) is a hub town: its ready turn-ins come before the boars", function()
+    resetChar()
+    ns.Planner.resetTownCaches()
+    local town = ns.Planner.currentTown(anvilmar(), DUN_MOROGH)
+    H.notNil(town, "a hub town at Anvilmar")
+    H.isTrue(town.key:find("^hub:") ~= nil, "key " .. tostring(town and town.key))
+    H.eq(town.radius, ns.Planner.HUB_TOWN_YARDS)
+    local p = anvilmarPlan()
+    H.eq(p.current and p.current.kind, "turnin", "current " .. describe(p.current))
+    H.isTrue(p.current.quest == OUTFITTERS or p.current.quest == NEW_THREAT, "current " .. describe(p.current))
+    H.eq(p.next and p.next.kind, "turnin", "next " .. describe(p.next))
+    H.isTrue((p.whyPick or ""):find("Town stops first (2 nearby)", 1, true) ~= nil, "whyPick " .. tostring(p.whyPick))
+  end)
+
+  H.it("negative control: with no hubs the nearer boar edge leads at Anvilmar", function()
+    resetChar()
+    local saved = ns.Planner.HUB_MIN_NPCS
+    ns.Planner.HUB_MIN_NPCS = 99
+    ns.Planner.resetTownCaches()
+    local ok, err = pcall(function()
+      H.isNil(ns.Planner.currentTown(anvilmar(), DUN_MOROGH))
+      local p = anvilmarPlan()
+      H.eq(p.current and p.current.quest, BOARS, "current " .. describe(p.current))
+    end)
+    ns.Planner.HUB_MIN_NPCS = saved
+    ns.Planner.resetTownCaches()
+    if not ok then
+      error(err, 0)
+    end
+  end)
+
+  -- A synthetic quest DB: NPCs 1..4 stand within a few yards of 60, 60
+  -- on Dun Morogh, each giving one quest.
+  local function withGivers(n, races, fn)
+    local QD = ns._QD
+    local Q, N = {}, {}
+    for i = 1, n do
+      Q[900000 + i] = { "Hub quest " .. i, 5, 1, races, 0, DUN_MOROGH, 0, 0, { 800000 + i }, nil, nil, { 800000 + i } }
+      N[800000 + i] = { "Giver " .. i, { { DUN_MOROGH, { { 60 + i * 0.1, 60 } } } } }
+    end
+    ns._QD = setmetatable({ Q = Q, N = N, O = {}, I = {} }, { __index = QD })
+    ns.Planner.resetTownCaches()
+    local ok, err = pcall(fn)
+    ns._QD = QD
+    ns.Planner.resetTownCaches()
+    if not ok then
+      error(err, 0)
+    end
+  end
+  local function hubsNear(x, y)
+    local found = {}
+    for _, hub in ipairs(ns.Planner.questHubs(DUN_MOROGH)) do
+      if math.abs(hub.x - x) < 1 and math.abs(hub.y - y) < 1 then
+        found[#found + 1] = hub
+      end
+    end
+    return found
+  end
+
+  H.it("three quest NPCs make a hub; two alone do not (negative control)", function()
+    withGivers(3, 0, function()
+      local hubs = hubsNear(60.2, 60)
+      H.eq(#hubs, 1)
+      H.eq(#hubs[1].npcs, 3)
+      H.isNil(hubs[1].side, "a both-sides hub")
+    end)
+    withGivers(2, 0, function()
+      H.eq(#hubsNear(60.2, 60), 0)
+    end)
+  end)
+
+  H.it("a hub whose givers are all Horde-only is no town for an Alliance player", function()
+    withGivers(3, 178, function()
+      local hubs = hubsNear(60.2, 60)
+      H.eq(#hubs, 1)
+      H.eq(hubs[1].side, "Horde")
+      local w = ns.Snapshot.fromTest({
+        level = 10, class = "WARRIOR", race = "Dwarf", faction = "Alliance",
+        mapID = DUN_MOROGH, zone = "Dun Morogh", x = 60.2, y = 60.0,
+      })
+      H.isNil(ns.Planner.currentTown(w, DUN_MOROGH))
+    end)
+  end)
+
+  -- Review should-fix: the town only existed within TOWN_YARDS, so a step
+  -- across the line flipped the weights and the arrow. Walk west from
+  -- Tognus past the 250 yd line; the Ribs turn-in holds to 300 yd.
+  H.it("walking across the town line does not flip the pick (exit pad)", function()
+    resetChar()
+    local progress = ns.Progress.newEmpty()
+    local p = ns.Planner.plan(guide(), at(TOGNUS), progress)
+    H.eq(p.current and p.current.quest, RIBS, "start " .. describe(p.current))
+    H.eq(progress.lastTownAnchor, "inn:Kharanos")
+    progress.lastStepId = p.current.id
+    local belm = ns.Planner.currentTown(at(TOGNUS), DUN_MOROGH).where
+    local crossed = false
+    for x = 44.0, 38.0, -0.1 do
+      local w = at({ x, 52.5 })
+      local d = ns.Planner.stepYards({ where = belm }, w)
+      if d > ns.Planner.TOWN_YARDS + 45 then -- a step short of the pad edge
+        break
+      end
+      local step = ns.Planner.plan(guide(), w, progress)
+      -- Nearest-first may hand over to another town stop on the west
+      -- side; what must not happen is a drop out of the town rule.
+      local where = string.format("at %.1f (%d yd): %s", x, d, describe(step.current))
+      H.isTrue(step.current and (step.current.kind == "turnin" or step.current.kind == "accept"), where)
+      H.eq(progress.lastTownAnchor, "inn:Kharanos", where)
+      progress.lastStepId = step.current and step.current.id
+      if d > ns.Planner.TOWN_YARDS then
+        crossed = true
+        -- Control: the same spot without the anchor is outside town.
+        H.isNil(ns.Planner.currentTown(w, DUN_MOROGH), "no town without the anchor")
+        H.eq(ns.Planner.currentTown(w, DUN_MOROGH, "inn:Kharanos").key, "inn:Kharanos")
+      end
+    end
+    H.isTrue(crossed, "the walk crossed the 250 yd line")
+    -- Past the pad the town ends even for its own anchor.
+    local beyond = at({ 39.0, 52.5 })
+    H.isTrue(ns.Planner.stepYards({ where = belm }, beyond) > ns.Planner.TOWN_YARDS + ns.Planner.TOWN_EXIT_PAD)
+    H.isNil(ns.Planner.currentTown(beyond, DUN_MOROGH, "inn:Kharanos"))
+  end)
+
+  H.it("a town stop more than 300 yd from you is not a town stop", function()
+    resetChar()
+    local w = at(TOGNUS)
+    local town = ns.Planner.currentTown(w, DUN_MOROGH)
+    -- 240 yd east of Belm: inside town, but far from a player in the west.
+    local farSide = { kind = "turnin", quest = RIBS, where = { mapID = DUN_MOROGH, x = 52.3, y = 52.5 } }
+    H.isTrue(ns.Planner.stepYards({ where = farSide.where }, town.where) <= ns.Planner.TOWN_YARDS)
+    local west = at({ 43.5, 52.5 })
+    H.isTrue(ns.Planner.stepYards(farSide, west) > ns.Planner.TOWN_STOP_MAX_YARDS)
+    H.isFalse(ns.Planner.isTownStop(farSide, west, town))
+    H.isTrue(ns.Planner.isTownStop(farSide, at({ 50.0, 52.5 }), town))
+  end)
 end)
