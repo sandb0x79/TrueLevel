@@ -193,9 +193,11 @@ function Availability.pickupBlocked(questID, world, progress)
   local mark = Availability.getMark(questID)
   if mark then
     -- A "not-offered" mark is a snapshot of one conversation at one level.
-    -- Levelling past it can unlock the offer, so the mark lapses on level-up.
+    -- Levelling past it can unlock the offer, so the mark lapses on level-up,
+    -- but only if the player was below the quest's min level when marked.
+    local minL = Q and Q.row and Q.row(questID) and Q.row(questID)[3]
     if (mark.reason or "not-offered") == "not-offered" and mark.level and world.level
-      and world.level > mark.level then
+      and world.level > mark.level and (type(minL) ~= "number" or mark.level < minL) then
       Availability.unmark(questID)
       return nil
     end
