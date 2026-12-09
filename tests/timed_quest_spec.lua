@@ -39,7 +39,10 @@ H.describe("0.17.31 timed quests come first", function()
       level = 5, class = "WARRIOR", race = "Dwarf", faction = "Alliance",
       mapID = DUN_MOROGH, zone = "Dun Morogh", x = 30.5, y = 80.0,
       onQuest = {
-        [MORNBREW] = { complete = fields.complete ~= false, failed = fields.failed, objectives = {} },
+        [MORNBREW] = {
+          complete = fields.complete ~= false, failed = fields.failed, objectives = {},
+          escortTag = fields.escortTag,
+        },
         [JOURNAL] = {
           complete = false,
           objectives = {
@@ -141,5 +144,83 @@ H.describe("0.17.31 timed quests come first", function()
 
   H.it("QUEST_TIMERS_CHANGED has a handler", function()
     H.notNil(ns.Events.handlers.QUEST_TIMERS_CHANGED)
+  end)
+
+  -- Escorts (scope addition): Mornbrew stands in for an escort by
+  -- carrying the client's "Escort" tag (onQuest[id].escortTag).
+  H.it("an active escort (client tag) beats the nearer untimed kill", function()
+    local r = resolve(coldridge({ complete = false, escortTag = true }))
+    H.isTrue(r.current and r.current.escort or false, "current " .. tostring(r.current and r.current.text))
+    H.eq(r.current.quest, MORNBREW)
+  end)
+
+  H.it("a failed escort is not pushed", function()
+    local r = resolve(coldridge({ complete = false, failed = true, escortTag = true }))
+    H.isFalse(r.current and r.current.escort or false)
+    H.isFalse(r.current and r.current.escortTurnin or false)
+    H.isNil(ns.Planner.escortStep(coldridge({ complete = false, failed = true, escortTag = true }), ns.Progress.newEmpty()))
+  end)
+
+  H.it("a finished escort's turn-in is pinned like a finished timed quest", function()
+    local r = resolve(coldridge({ escortTag = true }))
+    H.isTrue(r.current and r.current.escortTurnin or false, "current " .. tostring(r.current and r.current.text))
+    H.eq(r.current.quest, MORNBREW)
+    H.eq(r.current.kind, "turnin")
+    -- Negative control: the same finished quest without the tag is not pinned.
+    local plain = resolve(coldridge())
+    H.isFalse(plain.current and plain.current.escortTurnin or false)
+  end)
+
+  H.it("order: running timer, then active escort, then finished escort turn-in", function()
+    -- A timer on another quest over an active escort (Gregg's call).
+    local a = resolve(coldridge({ complete = false, escortTag = true, timers = { [JOURNAL] = 300 } }))
+    H.isTrue(a.current and a.current.timed or false, "current " .. tostring(a.current and a.current.text))
+    H.eq(a.current.quest, JOURNAL)
+    -- A timed escort keeps its follow step and shows its time.
+    local t = resolve(coldridge({ complete = false, escortTag = true, timers = { [MORNBREW] = 96 } }))
+    H.isTrue(t.current and t.current.escort or false)
+    H.eq(t.current.quest, MORNBREW)
+    H.isTrue((t.whyPick or ""):find("1:36", 1, true) ~= nil, "whyPick " .. tostring(t.whyPick))
+    -- A running timer over a finished escort's turn-in.
+    local b = resolve(coldridge({ escortTag = true, timers = { [JOURNAL] = 300 } }))
+    H.isTrue(b.current and b.current.timed or false, "current " .. tostring(b.current and b.current.text))
+    H.eq(b.current.quest, JOURNAL)
+  end)
+
+  H.it("Compat.questIsEscort reads the Mainline then the classic tag, nil with no API", function()
+    local cq = {}
+    for k, v in pairs(C_QuestLog) do
+      cq[k] = v
+    end
+    cq.GetQuestTagInfo = function(id)
+      if id == MORNBREW then
+        return { tagID = 0, tagName = "Escort" }
+      end
+      return nil
+    end
+    with({ C_QuestLog = cq, GetQuestTagInfo = NIL }, function()
+      H.eq(ns.Compat.questIsEscort(MORNBREW), true)
+      H.eq(ns.Compat.questIsEscort(JOURNAL), false)
+    end)
+    local bare = {}
+    for k, v in pairs(cq) do
+      bare[k] = v
+    end
+    bare.GetQuestTagInfo = nil
+    with({
+      C_QuestLog = bare,
+      GetQuestTagInfo = function(id)
+        if id == MORNBREW then
+          return 0, "Escort"
+        end
+        return nil
+      end,
+    }, function()
+      H.eq(ns.Compat.questIsEscort(MORNBREW), true)
+      H.eq(ns.Compat.questIsEscort(JOURNAL), false)
+    end)
+    with({ C_QuestLog = bare, GetQuestTagInfo = NIL }, function()
+      H.isNil(ns.Compat.questIsEscort(MORNBREW))
+    end)
   end)
 end)

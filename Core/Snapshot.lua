@@ -299,6 +299,13 @@ function Snapshot.capture(guide)
     table.sort(logIds)
     world.questTimers = C.questTimers(logIds)
   end
+  -- 0.17.31: the client's "Escort" tag adds escorts beyond DB/Escorts.lua
+  -- (Planner.isEscortInLog). One pass covers both onQuest fills above.
+  if C.questIsEscort then
+    for q, entry in pairs(world.onQuest) do
+      entry.escortTag = C.questIsEscort(q) == true or nil
+    end
+  end
   -- 0.17.4 log-full hint (Core/Cleanup.lua): quests in the log and the cap.
   -- Collapsed headers hide entries from the scan, so the client's quest
   -- count wins when it is larger.

@@ -123,6 +123,46 @@ function Compat.questTimers(questIDs)
   return out
 end
 
+-- 0.17.31: true when the client tags the quest "Escort", false when a tag
+-- API answered otherwise, nil when no tag API exists or the answer is
+-- secret. Mainline C_QuestLog.GetQuestTagInfo(questID) (info.tagName)
+-- first, then the classic GetQuestTagInfo(questID) (tagID, tagName).
+-- Assumed until playtested: DB/Escorts.lua stays the reliable source.
+local function isEscortName(name)
+  if Compat.isSecret(name) then
+    return nil
+  end
+  return type(name) == "string" and name:lower() == "escort"
+end
+
+function Compat.questIsEscort(questID)
+  if type(questID) ~= "number" then
+    return nil
+  end
+  if has(C_QuestLog, "GetQuestTagInfo") then
+    local ok, info = pcall(C_QuestLog.GetQuestTagInfo, questID)
+    if ok and Compat.isSecret(info) then
+      return nil
+    end
+    if ok and type(info) == "table" then
+      return isEscortName(info.tagName)
+    end
+    if ok then
+      return false
+    end
+  end
+  if type(GetQuestTagInfo) == "function" then
+    local ok, _, tagName = pcall(GetQuestTagInfo, questID)
+    if ok then
+      if tagName == nil then
+        return false
+      end
+      return isEscortName(tagName)
+    end
+  end
+  return nil
+end
+
 function Compat.isQuestCompleteInLog(questID)
   if not questID then
     return false

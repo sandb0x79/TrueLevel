@@ -1363,12 +1363,23 @@ function Planner.isEscortQuest(questID)
   return questID ~= nil and ns.Escorts ~= nil and ns.Escorts[questID] == true
 end
 
+-- 0.17.31: an escort is either on the allowlist above or carries the
+-- client's "Escort" quest tag (Compat.questIsEscort, captured by Snapshot
+-- as onQuest[id].escortTag). The tag only ever adds escorts.
+function Planner.isEscortInLog(world, questID)
+  if Planner.isEscortQuest(questID) then
+    return true
+  end
+  local q = world and world.onQuest and world.onQuest[questID]
+  return q ~= nil and q.escortTag == true
+end
+
 -- The open objective of an allowlisted escort in progress, or nil. An
 -- escort whose objectives the client has not filled in yet still pins
 -- (an empty placeholder is returned); one whose every objective is
--- finished does not, since the turn-in routes normally.
+-- finished does not: its turn-in is pinned by Planner.escortTurninStep.
 function Planner.escortObjective(world, questID)
-  if not Planner.isEscortQuest(questID) then
+  if not Planner.isEscortInLog(world, questID) then
     return nil
   end
   local q = world and world.onQuest and world.onQuest[questID]
@@ -1467,30 +1478,58 @@ function Planner.formatTimeLeft(seconds)
   return string.format("%d:%02d", math.floor(s / 60), s % 60)
 end
 
+-- A copy of the candidate step for `questID` of `kind`, and its index, or
+-- nil. Pins are copies so the candidate list itself is never edited.
+local function pinCandidate(cands, questID, kind)
+  for j = 1, #(cands or {}) do
+    local st = cands[j].step
+    if st.quest == questID and st.kind == kind then
+      local copy = {}
+      for k, v in pairs(st) do
+        copy[k] = v
+      end
+      return copy, cands[j].index
+    end
+  end
+  return nil
+end
+
 -- The candidate step to pin for the soonest running timer, or nil. The
--- returned table is a copy marked timed = true with timeLeft (seconds at
--- capture), so the candidate list itself is never edited.
+-- copy is marked timed = true with timeLeft (seconds at capture).
 function Planner.timedStep(cands, world, progress)
   local ids = Planner.timedQuestIds(world, progress)
   for i = 1, #ids do
     local id = ids[i]
     local want = world.onQuest[id].complete and "turnin" or "complete"
-    local found
-    for j = 1, #(cands or {}) do
-      local st = cands[j].step
-      if st.quest == id and st.kind == want then
-        found = cands[j]
-        break
-      end
-    end
-    if found then
-      local copy = {}
-      for k, v in pairs(found.step) do
-        copy[k] = v
-      end
+    local copy, index = pinCandidate(cands, id, want)
+    if copy then
       copy.timed = true
       copy.timeLeft = world.questTimers[id]
-      return copy, found.index
+      return copy, index
+    end
+  end
+  return nil
+end
+
+-- 0.17.31: a finished escort's turn-in, pinned after any running timer
+-- (it has no deadline, the timer does). Failed or skipped: never.
+function Planner.escortTurninStep(cands, world, progress)
+  if not world or not world.onQuest then
+    return nil
+  end
+  local ids = {}
+  for id, q in pairs(world.onQuest) do
+    local skipped = progress and progress.skippedQuests and progress.skippedQuests[id]
+    if q.complete and not q.failed and not skipped and Planner.isEscortInLog(world, id) then
+      ids[#ids + 1] = id
+    end
+  end
+  table.sort(ids)
+  for i = 1, #ids do
+    local copy, index = pinCandidate(cands, ids[i], "turnin")
+    if copy then
+      copy.escortTurnin = true
+      return copy, index
     end
   end
   return nil
@@ -2127,9 +2166,9 @@ local function reminderMayReplace(world, current)
   if not current then
     return true
   end
-  -- 0.17.31: a pinned step (escort in progress, running quest timer)
-  -- is never hidden behind a reminder.
-  if current.escort or current.timed then
+  -- 0.17.31: a pinned step (escort in progress or done, running quest
+  -- timer) is never hidden behind a reminder.
+  if current.escort or current.timed or current.escortTurnin then
     return false
   end
   local dest = current.where and current.where.mapID
@@ -3279,24 +3318,37 @@ function Planner.plan(guide, world, progress, reasons)
     end
   end
   phase()
-  -- A running escort outranks everything: the NPC walks off without you.
+  -- 0.17.31 pin order (Gregg's call): the soonest running quest timer
+  -- first, then an escort in progress, then a finished escort's turn-in.
+  -- A timed escort keeps the escort step (it follows the NPC) and its time.
+  local timed, timedIndex = Planner.timedStep(cands, world, progress)
   local escort = Planner.escortStep(world, progress)
-  if escort then
-    current = escort
-    currentMeta = { step = escort, index = 0, escort = true }
-    headingWhere = nil
-  end
-  -- 0.17.31: next, a running quest timer (the turn-in or objective of the
-  -- soonest timed quest), ahead of everything but an escort in progress.
-  local timed, timedIndex
-  if not escort then
-    timed, timedIndex = Planner.timedStep(cands, world, progress)
+  if timed and escort and escort.quest == timed.quest then
+    escort.timeLeft = timed.timeLeft
+    timed = nil
+  elseif timed then
+    escort = nil
   end
   if timed then
     current = timed
     currentMeta = { step = timed, index = timedIndex, timed = true }
   end
-  local pinned = escort or timed
+  -- An escort in progress: the NPC walks off without you.
+  if escort then
+    current = escort
+    currentMeta = { step = escort, index = 0, escort = true }
+    headingWhere = nil
+  end
+  -- Then a finished escort's turn-in (no deadline, so after any timer).
+  local escortDone, escortDoneIndex
+  if not escort and not timed then
+    escortDone, escortDoneIndex = Planner.escortTurninStep(cands, world, progress)
+  end
+  if escortDone then
+    current = escortDone
+    currentMeta = { step = escortDone, index = escortDoneIndex, escortTurnin = true }
+  end
+  local pinned = escort or timed or escortDone
   phase()
   -- 0.10.0 crowd check: names an alternate and, with auto-switch on,
   -- demotes the crowded step and re-picks. Runs on the player-ranked list.
@@ -3330,8 +3382,10 @@ function Planner.plan(guide, world, progress, reasons)
   local whyList = Planner.buildWhyList(ranked, from, Planner.WHY_LIMIT)
   phase()
   local currentIndex = currentMeta and currentMeta.index or nil
-  local whyPick = escort and "Escort in progress: stay with the NPC"
+  local whyPick = escort and ("Escort in progress: stay with the NPC"
+      .. (escort.timeLeft and (" (" .. Planner.formatTimeLeft(escort.timeLeft) .. " left)") or ""))
     or timed and ("Timed quest: " .. Planner.formatTimeLeft(timed.timeLeft) .. " left, do it first")
+    or escortDone and "Escort done: turn it in first"
     or appendChain(describePick(current, currentMeta, ranked, from), current, from)
   local skippedBit = skippedOverLevelWhy(ranked, from, current)
   if skippedBit then
