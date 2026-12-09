@@ -185,6 +185,38 @@ H.describe("0.17.29 trainer: a visit hides the generic reminder", function()
   end)
 end)
 
+H.describe("0.17.29 trainer: review fixes", function()
+  H.it("an empty list over a stored one keeps it, marking spells at or below the level used", function()
+    local rows = {
+      { "Riposte", "available", 36, "Rank 1", 10000 },
+      { "Backstab", "unavailable", 38, "Rank 5", 14000 },
+    }
+    with(foreverTrainer(rows), function()
+      ns.Trainer.capture(34)
+      _G.GetNumTrainerServices = function() return 0 end
+      local rec = ns.Trainer.capture(36)
+      H.eq(#rec.services, 2, "the stored list is kept")
+      H.eq(rec.services[1].state, "used")
+      H.eq(rec.services[2].state, "unavailable")
+      H.eq(rec.visit, 36)
+      H.isNil(ns.Trainer.reminder(world(36)))
+      local r = ns.Trainer.reminder(world(38))
+      H.isTrue(r and r.exact, "exact reminder at 38")
+      H.isTrue(r.text:find("Backstab", 1, true) ~= nil, r.text)
+      H.isNil(r.text:find("Riposte", 1, true), r.text)
+    end)
+  end)
+
+  H.it("a row whose second value is secret is dropped", function()
+    with(foreverTrainer({ { "Backstab", "SECRET", 38, "Rank 5", 14000 } }, {
+      issecretvalue = function(v) return v == "SECRET" end,
+    }), function()
+      local services = ns.Compat.trainerServices()
+      H.eq(#services, 0)
+    end)
+  end)
+end)
+
 H.describe("0.17.29 /tl trainer diagnostic", function()
   H.it("window open: branch, raw kind answers, count and raw rows", function()
     with(foreverTrainer(ROGUE_36), function()

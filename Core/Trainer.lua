@@ -60,7 +60,9 @@ Trainer.windowOpen = false
 -- answer counts as a class trainer). Returns the record.
 -- 0.17.29: every class trainer visit stores `visit`, the level it happened
 -- at, whatever the list says; it hides the generic reminder at that level.
--- An empty list is stored as an empty list. A list whose rows could not be
+-- An empty list is stored as an empty list, unless a non-empty list is
+-- already stored: that one is kept, with spells at or below the level marked
+-- used. A list whose rows could not be
 -- read stores no services at all, dropping an older list, so a stale list
 -- never names spells just trained.
 function Trainer.capture(level)
@@ -78,8 +80,21 @@ function Trainer.capture(level)
     services = nil
   end
   local rec = type(db.trainer) == "table" and db.trainer or {}
+  local atLevel = level or (C.playerLevel and C.playerLevel()) or rec.level
+  if services and #services == 0 and type(rec.services) == "table" and #rec.services > 0 then
+    -- An empty list over a stored non-empty one: the trainer listing nothing
+    -- means nothing at or below this level is still due, so keep the old
+    -- list with those entries marked used. (If the list had not loaded yet,
+    -- TRAINER_UPDATE refills it.) With no prior list, the empty list is stored.
+    for _, s in ipairs(rec.services) do
+      if type(s.level) == "number" and type(atLevel) == "number" and s.level <= atLevel then
+        s.state = "used"
+      end
+    end
+    services = rec.services
+  end
   rec.services = services
-  rec.level = level or (C.playerLevel and C.playerLevel()) or rec.level
+  rec.level = atLevel
   rec.visit = rec.level
   rec.spots = type(rec.spots) == "table" and rec.spots or {}
   local best = C.bestMapForPlayer and C.bestMapForPlayer()

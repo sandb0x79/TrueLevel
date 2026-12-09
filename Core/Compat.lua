@@ -1485,7 +1485,10 @@ end
 -- (QuestieTrace's trainer tracker reads it the same way). The second value
 -- being a service type picks the Forever order; a rank never is one.
 local function positionalService(a, b, c, d, e)
-  local bIsState = not Compat.isSecret(b) and serviceState(b) ~= nil
+  if Compat.isSecret(b) then
+    return nil
+  end
+  local bIsState = serviceState(b) ~= nil
   if not bIsState then
     return a, b, c, nil
   end
