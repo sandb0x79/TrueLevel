@@ -121,6 +121,33 @@ function Display.classLine(result)
   return text, detail, #c.lines
 end
 
+-- 0.17.34 "Camping 101: First Aid: raise First Aid to 20 (craft anywhere)",
+-- one line per open skill-raise objective (QuestDB.skillReminders). A side
+-- line only: it never pins or drives the arrow.
+local function titleCase(s)
+  return (s:gsub("(%a)([%w']*)", function(first, rest)
+    return first:upper() .. rest
+  end))
+end
+
+function Display.skillLine(result)
+  local list = result and result.skillRaise
+  if type(list) ~= "table" or #list == 0 then
+    return nil
+  end
+  local verbs = (ns.QuestDB and ns.QuestDB.SKILL_VERB) or {}
+  local lines = {}
+  for i = 1, #list do
+    local r = list[i]
+    local verb = verbs[r.skill]
+    local where = verb and ("(" .. verb .. " anywhere)") or "(anywhere)"
+    local target = r.level and (" to " .. r.level) or ""
+    lines[#lines + 1] = (r.title or "?") .. ": raise " .. titleCase(r.skill or "skill")
+      .. target .. " " .. where
+  end
+  return table.concat(lines, "\n")
+end
+
 -- 0.16.0 Party block (Core/Party.lua windowLines): nil when solo or off.
 function Display.partyBlock(result)
   local p = result and result.party
@@ -178,6 +205,10 @@ function Display.reminderLines(result)
   local cq = Display.classLine(result)
   if cq then
     bits[#bits + 1] = cq
+  end
+  local sk = Display.skillLine(result)
+  if sk then
+    bits[#bits + 1] = sk
   end
   local m = Display.mountLine(result)
   if m then
@@ -440,12 +471,13 @@ function Display.arrowObjective(step, world)
       end
       pick = pick or objs[1]
       local name = Display.stripObjectiveCount(pick.text)
-      if pick.numRequired and pick.numRequired > 0 then
+      local have, need = ns.Util.objectiveCounts(pick)
+      if need then
         if name == "" then
           name = "Objective"
         end
         return Display.truncateEllipsis(
-          string.format("%s (%d/%d)", name, pick.numFulfilled or 0, pick.numRequired),
+          string.format("%s (%d/%d)", name, have, need),
           40
         )
       end
@@ -501,11 +533,12 @@ function Display.objectiveLine(obj)
   end
   local finished = obj.finished and true or false
   local name = Display.stripObjectiveCount(obj.text)
-  if obj.numRequired and obj.numRequired > 0 then
+  local have, need = ns.Util.objectiveCounts(obj)
+  if need then
     if name == "" then
       name = "Objective"
     end
-    return string.format("%s  %d/%d", name, obj.numFulfilled or 0, obj.numRequired), finished
+    return string.format("%s  %d/%d", name, have, need), finished
   end
   if obj.text and obj.text ~= "" then
     return obj.text, finished
@@ -1019,6 +1052,7 @@ Display.ROW_TIERS = {
   repair = { tier = "info", urgent = true },
   vendor = { tier = "info", short = "Vendor", color = "e6dc9a" }, -- light yellow
   classQuests = { tier = "info", short = "Class", color = "e8a868" }, -- soft orange
+  skillRaise = { tier = "info", short = "Skill", color = "c8b4e8" }, -- lavender
   mount = { tier = "info", short = "Mount", color = "e0c060" }, -- gold
   party = { tier = "info", short = "Party", color = "aaa4f0" }, -- blue-violet
   partyNeed = { tier = "info", urgent = true },
@@ -1242,6 +1276,7 @@ function Display.windowModel(result, world, opts)
   add("repair", repairText)
   add("vendor", vendorText)
   addList("classQuests", nil, Display.classLine(result))
+  add("skillRaise", Display.skillLine(result))
   add("mount", Display.mountLine(result))
   local partyText, needText = Display.partyParts(result)
   add("party", partyText, nil, Display.partyMemberCount(result))

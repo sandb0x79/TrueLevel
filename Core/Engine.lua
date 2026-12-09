@@ -158,6 +158,17 @@ function Engine.questStepLive(step, world)
   return Engine.questOn(world, step.quest) or Engine.questDone(world, step.quest) or false
 end
 
+-- 0.17.34: a Complete step whose only open objectives are "raise your
+-- <skill> skill to N" (QuestDB.onlySkillObjectivesOpen). It is never the
+-- current or Next step; the window shows it as a side line.
+function Engine.skillOnlyStep(step, world)
+  if not step or step.kind ~= "complete" or not step.quest then
+    return false
+  end
+  local QDB = ns.QuestDB
+  return QDB and QDB.onlySkillObjectivesOpen and QDB.onlySkillObjectivesOpen(step.quest, world) or false
+end
+
 -- True when the live log still has unfinished objective counts. Empty
 -- GetQuestObjectives is not "open" by itself (Forever speak-with).
 function Engine.objectivesOpen(world, questID)
@@ -671,7 +682,8 @@ resolveInner = function(guide, world, progress)
     end
     -- A step waiting on a skipped prerequisite is open (not done) but is
     -- never the plain walk's current or next step.
-    if not ok and not Engine.waitsOnSkipped(step, world, progress, guide) then
+    if not ok and not Engine.waitsOnSkipped(step, world, progress, guide)
+      and not Engine.skillOnlyStep(step, world) then
       if not current then
         current = step
         currentIndex = i
@@ -761,6 +773,7 @@ resolveInner = function(guide, world, progress)
     bindHint = planned and planned.bindHint or nil,
     vendor = planned and planned.vendor or nil,
     classQuests = planned and planned.classQuests or nil,
+    skillRaise = ns.QuestDB and ns.QuestDB.skillReminders and ns.QuestDB.skillReminders(world) or nil,
     whyList = planned and planned.whyList or nil,
     later = planned and planned.later or nil,
     grey = planned and planned.grey or nil,

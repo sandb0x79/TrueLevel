@@ -363,6 +363,109 @@ function QuestDB.skillOk(id, world)
   return need == nil or skills[need] == true
 end
 
+--[[
+  0.17.34 fix/skill-objectives: "Raise your <skill> skill to <N>" objectives.
+  The player advances one by crafting, gathering or swinging a weapon, which
+  works anywhere, so it is never a route step: the planner leaves out a
+  Complete step whose only open objectives are skill raises, and the window
+  shows a side line per such objective instead (Display.skillLine). A quest
+  with other open objectives keeps its step for those.
+
+  Detection reads the log objective text. Neither source has a structural
+  signal: the generated DB encodes the objective as a creature objective on
+  the quest's own trainer (Camping 101: First Aid lists Thamner Pol, its
+  ender, in q[17]), and the client objective carries no skill type. English
+  patterns, matched case-insensitively; a pattern captures skill, level.
+]]
+QuestDB.SKILL_OBJECTIVE_PATTERNS = {
+  "raise your (.-) skill to (%d+)",
+}
+
+-- How the player raises a skill, for the side line's "(<verb> anywhere)".
+-- Skills not listed (weapon skills, unknown ones) read "(anywhere)".
+QuestDB.SKILL_VERB = {
+  alchemy = "craft", blacksmithing = "craft", enchanting = "craft",
+  engineering = "craft", leatherworking = "craft", tailoring = "craft",
+  jewelcrafting = "craft", inscription = "craft", ["first aid"] = "craft",
+  cooking = "cook", fishing = "fish",
+  herbalism = "gather", mining = "gather", skinning = "gather",
+}
+
+-- The skill (lowercase) and level an objective asks for, or nil when it is
+-- not a skill raise.
+function QuestDB.skillObjective(o)
+  local text = type(o) == "table" and o.text
+  if type(text) ~= "string" or text == "" then
+    return nil
+  end
+  local lower = text:lower()
+  for i = 1, #QuestDB.SKILL_OBJECTIVE_PATTERNS do
+    local skill, level = lower:match(QuestDB.SKILL_OBJECTIVE_PATTERNS[i])
+    if skill and skill ~= "" then
+      return skill, tonumber(level)
+    end
+  end
+  return nil
+end
+
+-- The quest's unfinished skill-raise objectives as { skill, level } (empty
+-- when none), and whether any other objective is still open.
+function QuestDB.openSkillObjectives(id, world)
+  local q = id and world and world.onQuest and world.onQuest[id]
+  local out, otherOpen = {}, false
+  if type(q) ~= "table" or q.complete or type(q.objectives) ~= "table" then
+    return out, otherOpen
+  end
+  for i = 1, #q.objectives do
+    local o = q.objectives[i]
+    if type(o) == "table" and not o.finished then
+      local skill, level = QuestDB.skillObjective(o)
+      if skill then
+        out[#out + 1] = { skill = skill, level = level }
+      else
+        otherOpen = true
+      end
+    end
+  end
+  return out, otherOpen
+end
+
+-- True when the quest is in the log and every open objective is a skill
+-- raise: there is nothing to route to until the skill is reached.
+function QuestDB.onlySkillObjectivesOpen(id, world)
+  local open, otherOpen = QuestDB.openSkillObjectives(id, world)
+  return #open > 0 and not otherOpen
+end
+
+-- Every open skill-raise objective in the log, sorted by quest id, as
+-- { quest, title, skill, level }.
+function QuestDB.skillReminders(world)
+  local out = {}
+  if not world or type(world.onQuest) ~= "table" then
+    return out
+  end
+  local ids = {}
+  for id in pairs(world.onQuest) do
+    if type(id) == "number" then
+      ids[#ids + 1] = id
+    end
+  end
+  table.sort(ids)
+  for i = 1, #ids do
+    local id = ids[i]
+    local open = QuestDB.openSkillObjectives(id, world)
+    for j = 1, #open do
+      out[#out + 1] = {
+        quest = id,
+        title = QuestDB.name(id) or ("Quest " .. id),
+        skill = open[j].skill,
+        level = open[j].level,
+      }
+    end
+  end
+  return out
+end
+
 function QuestDB.eligible(id, world)
   local q = QuestDB.row(id)
   if not q then
