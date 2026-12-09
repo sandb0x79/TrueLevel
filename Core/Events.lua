@@ -498,9 +498,20 @@ local function onTrainer()
   end
   return queueResolve("trainer")
 end
-handlers.TRAINER_SHOW = onTrainer
+handlers.TRAINER_SHOW = function()
+  if ns.Trainer then
+    ns.Trainer.windowOpen = true
+  end
+  return onTrainer()
+end
 handlers.TRAINER_UPDATE = onTrainer
-handlers.TRAINER_CLOSED = questEvent("trainer")
+local trainerClosed = questEvent("trainer")
+handlers.TRAINER_CLOSED = function(...)
+  if ns.Trainer then
+    ns.Trainer.windowOpen = false
+  end
+  return trainerClosed(...)
+end
 -- 0.13.0 vendor stops: sell junk and repair at any merchant, learn where
 -- it stands and what it sells; a re-plan on close picks up the changes.
 handlers.MERCHANT_SHOW = function()

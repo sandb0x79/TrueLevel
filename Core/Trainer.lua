@@ -7,9 +7,10 @@
   / used) per character, plus where that trainer stands. Later reminders
   then name the exact new spells and their total cost.
 
-  Before any visit is recorded, the only reminder is the generic
-  "New spells at your class trainer" (classic trains on even levels).
-  Riding gets a one-line reminder at level 40.
+  Without a readable list, the only reminder is the generic
+  "New spells at your class trainer" (classic trains on even levels). A
+  class trainer visit hides it at the level of that visit (0.17.29), even
+  when the list could not be read. Riding gets a one-line reminder at 40.
 
   The planner step "Train at <city>" (Planner.plan) only exists once a
   trainer spot is recorded, is skippable, and never beats on-level quest
@@ -50,24 +51,36 @@ function Trainer.money(copper)
   return table.concat(bits, " ")
 end
 
+-- The trainer window is open (TRAINER_SHOW until TRAINER_CLOSED, set by
+-- Core/Events.lua). Only /tl trainer reads it.
+Trainer.windowOpen = false
+
 -- TRAINER_SHOW / TRAINER_UPDATE: store the listed services and this
--- trainer's spot. Profession trainers are ignored. Returns the record.
+-- trainer's spot. Profession and pet trainers are ignored (an unknown
+-- answer counts as a class trainer). Returns the record.
+-- 0.17.29: every class trainer visit stores `visit`, the level it happened
+-- at, whatever the list says; it hides the generic reminder at that level.
+-- An empty list is stored as an empty list. A list whose rows could not be
+-- read stores no services at all, dropping an older list, so a stale list
+-- never names spells just trained.
 function Trainer.capture(level)
   local C = ns.Compat
   local db = charDB()
   if not db or not C or not C.trainerServices then
     return nil
   end
-  if C.isTradeskillTrainer and C.isTradeskillTrainer() then
+  local kind = C.trainerKind and C.trainerKind() or "class"
+  if kind ~= "class" then
     return nil
   end
-  local services = C.trainerServices()
-  if not services or #services == 0 then
-    return nil
+  local services, listed = C.trainerServices()
+  if services and #services == 0 and (listed or 0) > 0 then
+    services = nil
   end
   local rec = type(db.trainer) == "table" and db.trainer or {}
   rec.services = services
   rec.level = level or (C.playerLevel and C.playerLevel()) or rec.level
+  rec.visit = rec.level
   rec.spots = type(rec.spots) == "table" and rec.spots or {}
   local best = C.bestMapForPlayer and C.bestMapForPlayer()
   local zone = best
@@ -138,15 +151,22 @@ local function spellList(list, max)
   return table.concat(names, ", ")
 end
 
+-- A record whose list names at least one service. An empty or missing list
+-- says nothing about later levels, so those fall back to the generic text.
+local function hasList(rec)
+  return type(rec) == "table" and type(rec.services) == "table" and #rec.services > 0
+end
+
 -- Current reminder or nil:
---   { exact = true, spells, cost, top, text }  from a recorded visit
---   { generic = true, text }                   before any visit
+--   { exact = true, spells, cost, top, text }  from a recorded list
+--   { generic = true, text }                   no list; hidden at the level
+--                                              of the last visit
 function Trainer.reminder(world)
   if not world or not world.level or not Trainer.enabled() then
     return nil
   end
   local rec = world.trainer
-  if type(rec) == "table" and type(rec.services) == "table" then
+  if hasList(rec) then
     local due, cost, top = Trainer.dueSpells(rec, world.level)
     if #due == 0 then
       return nil
@@ -159,6 +179,9 @@ function Trainer.reminder(world)
       text = string.format("%d new spell%s: %s (%s)", #due, #due == 1 and "" or "s",
         spellList(due, 4), Trainer.money(cost)),
     }
+  end
+  if type(rec) == "table" and rec.visit == world.level then
+    return nil
   end
   if world.level >= 2 then
     return { generic = true, text = Trainer.GENERIC_TEXT }
@@ -174,7 +197,7 @@ function Trainer.levelUpText(world, level)
   end
   local bits = {}
   local rec = world and world.trainer
-  if type(rec) == "table" and type(rec.services) == "table" then
+  if hasList(rec) then
     local fresh, cost = {}, 0
     local due = Trainer.dueSpells(rec, level)
     for i = 1, #due do
@@ -248,4 +271,54 @@ function Trainer.planStep(world, progress, current)
     where = { mapID = spot.mapID, x = spot.x, y = spot.y, map = spot.map, npc = spot.npc },
   }
   return out
+end
+
+-- 0.17.29 /tl trainer: chat lines. With the trainer window open: which
+-- API branch answers, the raw trainer-type answers, the service count and
+-- the first 5 rows unparsed. Closed: the stored record and visit level.
+local function raw(v)
+  local C = ns.Compat
+  if C and C.isSecret and C.isSecret(v) then
+    return "<secret>"
+  end
+  if type(v) == "string" then
+    return '"' .. v .. '"'
+  end
+  return tostring(v)
+end
+
+function Trainer.diagnose()
+  local C = ns.Compat
+  local lines = {}
+  if Trainer.windowOpen and C and C.trainerProbe then
+    local p = C.trainerProbe(5)
+    lines[#lines + 1] = "Trainer window: API " .. (p.branch or "none")
+      .. ", kind " .. (C.trainerKind and C.trainerKind() or "?")
+    lines[#lines + 1] = "  C_Trainer.GetTrainerType " .. (p.hasGetType and raw(p.getType) or "absent")
+      .. ", IsTradeskillTrainer " .. (p.hasIsTradeskill and raw(p.isTradeskill) or "absent")
+    lines[#lines + 1] = "  " .. raw(p.count) .. " services listed"
+    for i = 1, #p.rows do
+      local r = p.rows[i]
+      local vals = {}
+      for j = 1, 5 do
+        vals[j] = raw(r.info[j])
+      end
+      lines[#lines + 1] = string.format("  %d: info(%s) level %s cost %s", i,
+        table.concat(vals, ", "), raw(r.level), raw(r.cost))
+    end
+    local services, listed = C.trainerServices()
+    lines[#lines + 1] = string.format("  parsed %d of %s rows", services and #services or 0, raw(listed))
+    return lines
+  end
+  local db = charDB()
+  local rec = db and db.trainer
+  if type(rec) ~= "table" then
+    lines[#lines + 1] = "Trainer: no visit recorded. Open your class trainer and run /tl trainer there."
+    return lines
+  end
+  local list = type(rec.services) == "table" and (#rec.services .. " services") or "no readable list"
+  lines[#lines + 1] = string.format("Trainer: visit at level %s, %s", tostring(rec.visit or rec.level), list)
+  local due = Trainer.dueSpells(rec, C and C.playerLevel and C.playerLevel() or rec.level)
+  lines[#lines + 1] = "  due now: " .. (#due > 0 and spellList(due, 4) or "nothing")
+  return lines
 end

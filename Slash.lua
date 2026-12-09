@@ -29,6 +29,7 @@ local function printHelp()
   ns.print("  /tl arrowdebug   print arrow facing/bearing/world positions")
   ns.print("  /tl timer        time per level and session XP/h (reset clears the session)")
   ns.print("  /tl mount        mount savings: training, mount, gold/h, projected gold at 40")
+  ns.print("  /tl trainer      at your class trainer: what the trainer API answers; elsewhere: the saved visit")
   ns.print("  /tl stats        suggestion log: follow rate, minutes per step, skip rate, XP/h (reset clears)")
   ns.print("  /tl blocked      blocked-call log (clear empties it)")
   ns.print("  /tl cleanup      quests in your log the plan does not use (you choose what to abandon)")
@@ -292,6 +293,14 @@ function ns.Slash.run(msg)
     local lines = ns.Mount.report(st, ns.Mount.db(ns.charDB or TrueLevelCharDB))
     for i = 1, #lines do
       ns.print(lines[i])
+    end
+  elseif cmd == "trainer" then
+    -- 0.17.29: trainer API answers (window open) or the saved visit.
+    if ns.Trainer and ns.Trainer.diagnose then
+      local lines = ns.Trainer.diagnose()
+      for i = 1, #lines do
+        ns.print(lines[i])
+      end
     end
   elseif cmd == "stats" then
     -- 0.17.0 suggestion log (Core/Stats.lua). Local only, never sent.

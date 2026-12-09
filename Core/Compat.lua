@@ -1428,16 +1428,34 @@ function Compat.itemCooldown(itemID)
   return start, duration
 end
 
--- Is the open trainer a profession trainer? C_Trainer first, then the
--- classic global. Unknown reads as false (treated as a class trainer).
+-- 0.17.29: which trainer is open: "class", "tradeskill" or "pet".
+-- Forever answers C_Trainer.GetTrainerType() (Enum.TrainerType: 0 general,
+-- 2 tradeskills, 3 pet), which wins; otherwise IsTradeskillTrainer from
+-- C_Trainer or the classic global. A secret, missing or unknown answer
+-- reads as "class", so a class trainer visit is never lost to it.
+Compat.TRAINER_TYPES = { [2] = "tradeskill", [3] = "pet" }
+
+function Compat.trainerKind()
+  local getType = C_Trainer and C_Trainer.GetTrainerType
+  if getType then
+    local t = getType()
+    if not Compat.isSecret(t) and tonumber(t) then
+      return Compat.TRAINER_TYPES[tonumber(t)] or "class"
+    end
+  end
+  local isTradeskill = (C_Trainer and C_Trainer.IsTradeskillTrainer) or IsTradeskillTrainer
+  if isTradeskill then
+    local v = isTradeskill()
+    if v and not Compat.isSecret(v) then
+      return "tradeskill"
+    end
+  end
+  return "class"
+end
+
+-- Is the open trainer a profession trainer? See trainerKind.
 function Compat.isTradeskillTrainer()
-  if C_Trainer and C_Trainer.IsTradeskillTrainer then
-    return C_Trainer.IsTradeskillTrainer() and true or false
-  end
-  if IsTradeskillTrainer then
-    return IsTradeskillTrainer() and true or false
-  end
-  return false
+  return Compat.trainerKind() == "tradeskill"
 end
 
 local function serviceState(v)
@@ -1447,23 +1465,45 @@ local function serviceState(v)
   return nil
 end
 
+-- 0.17.29: the trainer service API this client uses: "C_Trainer",
+-- "globals" or nil (no trainer API), plus its functions.
+local function trainerApi()
+  if C_Trainer and C_Trainer.GetNumTrainerServices and C_Trainer.GetTrainerServiceInfo then
+    return "C_Trainer", C_Trainer.GetNumTrainerServices, C_Trainer.GetTrainerServiceInfo,
+      C_Trainer.GetTrainerServiceLevelReq, C_Trainer.GetTrainerServiceCost
+  end
+  if GetNumTrainerServices and GetTrainerServiceInfo then
+    return "globals", GetNumTrainerServices, GetTrainerServiceInfo,
+      GetTrainerServiceLevelReq, GetTrainerServiceCost
+  end
+  return nil
+end
+
+-- One positional GetTrainerServiceInfo answer as name, rank, state, level.
+-- Classic answers name, rank, serviceType. Forever answers name,
+-- serviceType, <unused>, level, rank, with level 0 for a known service
+-- (QuestieTrace's trainer tracker reads it the same way). The second value
+-- being a service type picks the Forever order; a rank never is one.
+local function positionalService(a, b, c, d, e)
+  local bIsState = not Compat.isSecret(b) and serviceState(b) ~= nil
+  if not bIsState then
+    return a, b, c, nil
+  end
+  return a, e, b, d
+end
+
 -- Services in the open trainer window as
 -- { name, rank, level, cost, state = "available"|"unavailable"|"used" }
--- (headers dropped), or nil when this client has no trainer API.
+-- (headers dropped), or nil when this client has no trainer API. The
+-- second value is the number of rows the client listed, headers and
+-- unreadable rows included, so a caller can tell an empty list (0) from
+-- rows it could not read.
 -- C_Trainer is read first and may answer a table or positional values;
 -- the classic GetTrainerService* globals are the fallback. A secret name
 -- skips that row; a secret level or cost reads as nil.
 function Compat.trainerServices()
-  local count, info, levelOf, costOf
-  if C_Trainer and C_Trainer.GetNumTrainerServices and C_Trainer.GetTrainerServiceInfo then
-    count, info = C_Trainer.GetNumTrainerServices, C_Trainer.GetTrainerServiceInfo
-    levelOf = C_Trainer.GetTrainerServiceLevelReq
-    costOf = C_Trainer.GetTrainerServiceCost
-  elseif GetNumTrainerServices and GetTrainerServiceInfo then
-    count, info = GetNumTrainerServices, GetTrainerServiceInfo
-    levelOf = GetTrainerServiceLevelReq
-    costOf = GetTrainerServiceCost
-  else
+  local branch, count, info, levelOf, costOf = trainerApi()
+  if not branch then
     return nil
   end
   local function num(v)
@@ -1475,7 +1515,7 @@ function Compat.trainerServices()
   local out = {}
   local n = num(count()) or 0
   for i = 1, n do
-    local a, b, c = info(i)
+    local a, b, c, d, e = info(i)
     local name, rank, state, level, cost
     if type(a) == "table" then
       name = a.name or a.serviceName
@@ -1484,7 +1524,7 @@ function Compat.trainerServices()
       level = a.reqLevel or a.levelReq or a.requiredLevel
       cost = a.cost or a.moneyCost
     else
-      name, rank, state = a, b, c
+      name, rank, state, level = positionalService(a, b, c, d, e)
     end
     state = serviceState(not Compat.isSecret(state) and state or nil)
     name = Compat.safeString(name)
@@ -1495,14 +1535,51 @@ function Compat.trainerServices()
       if cost == nil and costOf then
         cost = costOf(i)
       end
+      level = num(level)
+      -- Forever answers level 0 for a service the player knows.
+      if state == "used" and level == 0 then
+        level = nil
+      end
       out[#out + 1] = {
         name = name,
         rank = Compat.safeString(rank),
-        level = num(level),
+        level = level,
         cost = num(cost) or 0,
         state = state,
       }
     end
+  end
+  return out, n
+end
+
+-- 0.17.29 /tl trainer: what the trainer API answers, unparsed. Returns
+-- { branch, getType, isTradeskill, count, rows = { { info = {5 values},
+-- level, cost } } } for the first `max` rows. Values stay raw (secret
+-- ones included) for the caller to format.
+function Compat.trainerProbe(max)
+  local out = { rows = {} }
+  out.hasGetType = (C_Trainer and C_Trainer.GetTrainerType) and true or false
+  if out.hasGetType then
+    out.getType = C_Trainer.GetTrainerType()
+  end
+  local isTradeskill = (C_Trainer and C_Trainer.IsTradeskillTrainer) or IsTradeskillTrainer
+  out.hasIsTradeskill = isTradeskill and true or false
+  if isTradeskill then
+    out.isTradeskill = isTradeskill()
+  end
+  local branch, count, info, levelOf, costOf = trainerApi()
+  out.branch = branch
+  if not branch then
+    return out
+  end
+  out.count = count()
+  local n = (not Compat.isSecret(out.count) and tonumber(out.count)) or 0
+  for i = 1, math.min(n, max or 5) do
+    out.rows[i] = {
+      info = { info(i) },
+      level = levelOf and levelOf(i),
+      cost = costOf and costOf(i),
+    }
   end
   return out
 end
