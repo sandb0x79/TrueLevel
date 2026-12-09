@@ -668,6 +668,17 @@ local function awayItem(s, L)
   return title
 end
 
+-- 0.17.27: the window row key for the Away line: "crafted" when it leads
+-- with a crafted objective (Display.awayHint prefers one), else "away".
+function Display.awayKey(away)
+  for i = 1, #(away or {}) do
+    if isCrafted(away[i]) then
+      return "crafted"
+    end
+  end
+  return "away"
+end
+
 -- "Out of the way: Title (map)  +N" (a crafted objective is preferred and
 -- reads "Needs crafted item: ..."). Returns text, detail, shown (1).
 function Display.awayHint(away)
@@ -967,6 +978,11 @@ end
 -- the row's word in the collapsed Info summary (0.17.11, slice S2); an
 -- info row with no `short` shows its first line there. Adding a window
 -- line is one row here plus one add() in Display.windowModel.
+-- 0.17.27: `color` (hex "rrggbb") is an Info row's colour: its bullet and
+-- text when the footer is expanded, its word in the collapsed summary.
+-- Every non-urgent info row has one (window_model_spec pins it); urgent
+-- rows render orange in Soon and need none. Soft tones, so Info stays
+-- quieter than Now and Soon.
 Display.ROW_TIERS = {
   title = { tier = "now" },
   meta = { tier = "now" },
@@ -977,22 +993,44 @@ Display.ROW_TIERS = {
   targets = { tier = "soon", label = "Targets" },
   next = { tier = "soon", label = "Next", labelKey = "NEXT" },
   pickups = { tier = "soon", label = "Pick up", labelKey = "PICK_UP" },
-  later = { tier = "info", short = "Later" },
-  away = { tier = "info", short = "Away" },
+  later = { tier = "info", short = "Later", color = "b4b4ac" }, -- light grey
+  away = { tier = "info", short = "Away", color = "b4b4ac" }, -- light grey
+  -- 0.17.27: the Away row when it leads with "Needs crafted item: ..."
+  -- (Display.awayKey); same summary word, its own colour.
+  crafted = { tier = "info", short = "Away", color = "e4a0b4" }, -- rose
   logFull = { tier = "info", urgent = true },
   crowd = { tier = "info", urgent = true },
-  train = { tier = "info", short = "Train" },
-  bind = { tier = "info", short = "Hearth" },
+  train = { tier = "info", short = "Train", color = "8fd48f" }, -- green
+  bind = { tier = "info", short = "Hearth", color = "8cc4f0" }, -- light blue
   repair = { tier = "info", urgent = true },
-  vendor = { tier = "info", short = "Vendor" },
-  classQuests = { tier = "info", short = "Class" },
-  mount = { tier = "info", short = "Mount" },
-  party = { tier = "info", short = "Party" },
+  vendor = { tier = "info", short = "Vendor", color = "e6dc9a" }, -- light yellow
+  classQuests = { tier = "info", short = "Class", color = "e8a868" }, -- soft orange
+  mount = { tier = "info", short = "Mount", color = "e0c060" }, -- gold
+  party = { tier = "info", short = "Party", color = "aaa4f0" }, -- blue-violet
   partyNeed = { tier = "info", urgent = true },
-  skipped = { tier = "info", short = "Skipped" },
-  -- 0.17.11: the collapsed Info footer, built by Display.infoSummary.
-  infoSummary = { tier = "info" },
+  skipped = { tier = "info", short = "Skipped", color = "8a8a84" }, -- dim grey
+  -- 0.17.11: the collapsed Info footer, built by Display.infoSummary. Its
+  -- colour is the separators and "+N"; each word carries its row's colour.
+  infoSummary = { tier = "info", color = "999994" }, -- grey
+  -- 0.17.27: not a model row. The leveling timer footer
+  -- ("Lv 36: 41m  |  12.3k XP/h") takes its colour from here (UI:create).
+  timer = { tier = "info", color = "8a8a84" }, -- dim grey
 }
+
+-- 0.17.27: a row key's colour as { r, g, b } (0 to 1), or nil when its
+-- ROW_TIERS entry has no `color`.
+function Display.rowRGB(key)
+  local entry = Display.ROW_TIERS[key]
+  local hex = entry and entry.color
+  if type(hex) ~= "string" or not hex:match("^%x%x%x%x%x%x$") then
+    return nil
+  end
+  return {
+    tonumber(hex:sub(1, 2), 16) / 255,
+    tonumber(hex:sub(3, 4), 16) / 255,
+    tonumber(hex:sub(5, 6), 16) / 255,
+  }
+end
 
 -- Window order of the tiers; rows render grouped in this order.
 Display.TIER_ORDER = { "now", "soon", "info" }
@@ -1180,7 +1218,7 @@ function Display.windowModel(result, world, opts)
   end
   addList("pickups", nil, Display.pickupHint(result.pickups))
   addList("later", result.later and result.later[1] or nil, Display.laterHint(result.later))
-  addList("away", nil, Display.awayHint(result.away))
+  addList(Display.awayKey(result.away), nil, Display.awayHint(result.away))
   -- Same order as Display.reminderLines.
   add("logFull", Display.logFullLine(result))
   add("crowd", Display.crowdLine(result))
@@ -1243,7 +1281,10 @@ end
   One word per Info row (ROW_TIERS `short`, plus its `count` when it has
   one), joined with " · " and wrapped to `width` pixels at the Info font.
   Past two lines the second ends with "+N" for the rows left out. Rows
-  not in the Info tier are ignored. Pure.
+  not in the Info tier are ignored. Pure. 0.17.27: each word is wrapped
+  in its row's ROW_TIERS colour ("|cffrrggbbLater 1|r"); the separators
+  and "+N" stay plain, so they take the summary row's grey. The wrap
+  counts visible characters only.
 ]]
 Display.INFO_CHAR_PX = 5.5 -- average glyph width of the 10pt Info font
 Display.INFO_SEP = " · "
@@ -1266,10 +1307,12 @@ function Display.infoBit(row)
 end
 
 function Display.infoSummary(rows, width)
-  local bits = {}
+  local bits, hexes = {}, {}
   for i = 1, #(rows or {}) do
     if rows[i].tier == "info" then
       bits[#bits + 1] = Display.infoBit(rows[i])
+      local entry = Display.ROW_TIERS[rows[i].key]
+      hexes[#bits] = entry and entry.color
     end
   end
   if #bits == 0 then
@@ -1279,36 +1322,50 @@ function Display.infoSummary(rows, width)
   if maxChars < 12 then
     maxChars = 12
   end
+  -- A line is a list of bit indexes. plain() is what the wrap measures;
+  -- paint() is what the window shows (each word in its row's colour).
+  local function plain(line)
+    local out = {}
+    for j = 1, #line do
+      out[j] = bits[line[j]]
+    end
+    return table.concat(out, Display.INFO_SEP)
+  end
+  local function paint(line)
+    local out = {}
+    for j = 1, #line do
+      local hex = hexes[line[j]]
+      out[j] = hex and colorize(hex, bits[line[j]]) or bits[line[j]]
+    end
+    return table.concat(out, Display.INFO_SEP)
+  end
   -- Greedy wrap: each line is a list of bits that fits maxChars (a lone
   -- bit always takes its line; the FontString clips it).
   local lines, cur = {}, {}
   for i = 1, #bits do
-    local try = #cur > 0 and (table.concat(cur, Display.INFO_SEP) .. Display.INFO_SEP .. bits[i]) or bits[i]
+    local try = #cur > 0 and (plain(cur) .. Display.INFO_SEP .. bits[i]) or bits[i]
     if #cur > 0 and visibleLen(try) > maxChars then
       lines[#lines + 1] = cur
       cur = {}
     end
-    cur[#cur + 1] = bits[i]
+    cur[#cur + 1] = i
   end
   lines[#lines + 1] = cur
   if #lines <= 2 then
     local out = {}
     for i = 1, #lines do
-      out[i] = table.concat(lines[i], Display.INFO_SEP)
+      out[i] = paint(lines[i])
     end
     return out
   end
   -- Truncate to two lines: line two drops bits until "+N" fits.
   local second = lines[2]
   local left = #bits - #lines[1] - #second
-  local function withMore()
-    return table.concat(second, Display.INFO_SEP) .. "  +" .. left
-  end
-  while #second > 1 and visibleLen(withMore()) > maxChars do
+  while #second > 1 and visibleLen(plain(second) .. "  +" .. left) > maxChars do
     second[#second] = nil
     left = left + 1
   end
-  return { table.concat(lines[1], Display.INFO_SEP), withMore() }
+  return { paint(lines[1]), paint(second) .. "  +" .. left }
 end
 
 -- Replaces the non-urgent Info rows with the summary rows. Each summary

@@ -278,8 +278,12 @@ H.describe("0.17.11 Info footer summary (S2)", function()
       infoRow("classQuests", 2), infoRow("mount"), infoRow("party", 2), infoRow("skipped", 1),
     }
   end
+  -- 0.17.27: summary words carry colour codes; plain() is what shows.
+  local function plain(s)
+    return (s:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", ""))
+  end
   local function visible(s)
-    local _, n = s:gsub("[^\128-\191]", "")
+    local _, n = plain(s):gsub("[^\128-\191]", "")
     return n
   end
 
@@ -292,7 +296,7 @@ H.describe("0.17.11 Info footer summary (S2)", function()
   H.it("1 Info row: its short word and count", function()
     local out = D.infoSummary({ infoRow("later", 1) }, 238)
     H.eq(#out, 1)
-    H.eq(out[1], "Later 1")
+    H.eq(plain(out[1]), "Later 1")
     -- A row with no short word shows its first line.
     out = D.infoSummary({ infoRow("custom", nil, "First line\nsecond") }, 238)
     H.eq(out[1], "First line")
@@ -301,8 +305,8 @@ H.describe("0.17.11 Info footer summary (S2)", function()
   H.it("9 Info rows at the default width: two lines, every row named", function()
     local out = D.infoSummary(nine(), 238)
     H.eq(#out, 2)
-    H.eq(out[1], "Later 1 · Away 1 · Train · Hearth · Vendor")
-    H.eq(out[2], "Class 2 · Mount · Party 2 · Skipped 1")
+    H.eq(plain(out[1]), "Later 1 · Away 1 · Train · Hearth · Vendor")
+    H.eq(plain(out[2]), "Class 2 · Mount · Party 2 · Skipped 1")
   end)
 
   H.it("truncates to two lines; line two ends with +N for the rest", function()
@@ -346,7 +350,7 @@ H.describe("0.17.11 Info footer summary (S2)", function()
     end
     H.isTrue(#summary >= 1 and #summary <= 2, "one or two summary rows")
     H.eq(summary[1].tier, "info")
-    H.isTrue(summary[1].text:find("Later 1", 1, true) == 1, summary[1].text)
+    H.isTrue(plain(summary[1].text):find("Later 1", 1, true) == 1, summary[1].text)
     -- The hover detail holds every Info line in full.
     local detail = table.concat(summary[1].detail, "\n")
     H.isTrue(detail:find(D.laterHint(result.later), 1, true) ~= nil, "later in detail")
@@ -579,5 +583,79 @@ H.describe("0.17.13 objectives toggle (S4)", function()
     H.eq(count(off, "objectives"), 0)
     H.eq(#off, #on - 1)
     H.eq(keysOf(off), (keysOf(on):gsub("objectives,", "")))
+  end)
+end)
+
+-- 0.17.27: Info rows are a colour-coded list. Each Info key has a colour
+-- in ROW_TIERS; the collapsed summary paints each word in it.
+H.describe("0.17.27 colour-coded Info rows", function()
+  local function plain(s)
+    return (s:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", ""))
+  end
+
+  H.it("every non-urgent info key has a 6-digit hex colour", function()
+    local n = 0
+    for key, entry in pairs(D.ROW_TIERS) do
+      if entry.tier == "info" and not entry.urgent then
+        n = n + 1
+        H.isTrue(type(entry.color) == "string" and entry.color:match("^%x%x%x%x%x%x$") ~= nil, "colour for " .. key)
+        H.notNil(D.rowRGB(key), "rowRGB for " .. key)
+      end
+    end
+    H.isTrue(n >= 12, "info keys checked: " .. n)
+    -- Every Info row the busy plus party fixture emits has one.
+    local result = busyResult()
+    result.party = { "Anna: Raptor Hunting" }
+    local seen = 0
+    for _, row in ipairs(D.windowModel(result, busyWorld(), { guide = guide, progress = busyProgress() })) do
+      if row.tier == "info" then
+        seen = seen + 1
+        H.notNil(D.rowRGB(row.key), "emitted info row " .. row.key .. " has a colour")
+      end
+    end
+    H.isTrue(seen >= 9, "info rows emitted: " .. seen)
+    -- Negative controls: no table row, or an urgent row, has no colour.
+    H.isNil(D.rowRGB("noSuchRow"))
+    H.isNil(D.rowRGB("logFull"), "urgent rows render orange in Soon")
+  end)
+
+  H.it("rowRGB reads the hex as 0 to 1 components", function()
+    local rgb = D.rowRGB("bind")
+    local hex = string.format("%02x%02x%02x",
+      math.floor(rgb[1] * 255 + 0.5), math.floor(rgb[2] * 255 + 0.5), math.floor(rgb[3] * 255 + 0.5))
+    H.eq(hex, D.ROW_TIERS.bind.color)
+  end)
+
+  H.it("a crafted Away lead is its own key and colour; a plain one stays away", function()
+    local result = busyResult()
+    H.eq(D.awayKey(result.away), "away")
+    result.away = { { id = "c1", kind = "complete", quest = 1203, title = "Crafted test", where = { map = "Barrens" } } }
+    H.isTrue(ns.QuestDB.isCraftedObjective(1203), "fixture quest is crafted")
+    H.eq(D.awayKey(result.away), "crafted")
+    local r = byKey(D.windowModel(result, busyWorld(), { guide = guide }))
+    H.notNil(r.crafted, "crafted row")
+    H.isNil(r.away)
+    H.isTrue(r.crafted.text:find("Needs crafted item", 1, true) == 1, r.crafted.text)
+    H.isTrue(D.ROW_TIERS.crafted.color ~= D.ROW_TIERS.away.color, "crafted stands out from away")
+    H.eq(plain(D.infoSummary({ { key = "crafted", tier = "info", count = 1 } }, 238)[1]), "Away 1")
+  end)
+
+  H.it("summary words carry their row's colour; separators and +N stay plain", function()
+    local rows = {
+      { key = "later", tier = "info", count = 1 }, { key = "train", tier = "info" }, { key = "bind", tier = "info" },
+    }
+    local out = D.infoSummary(rows, 238)
+    H.eq(#out, 1)
+    H.eq(out[1], "|cff" .. D.ROW_TIERS.later.color .. "Later 1|r · |cff" .. D.ROW_TIERS.train.color
+      .. "Train|r · |cff" .. D.ROW_TIERS.bind.color .. "Hearth|r")
+    -- Truncated: "+N" follows the last |r, uncoloured.
+    local many = {}
+    for _, key in ipairs({ "later", "away", "train", "bind", "vendor", "classQuests", "mount", "party", "skipped" }) do
+      many[#many + 1] = { key = key, tier = "info", count = 2 }
+    end
+    local cut = D.infoSummary(many, 110)
+    H.isTrue(cut[2]:match("|r  %+%d+$") ~= nil, cut[2])
+    -- Negative control: a row with no colour shows its first line unpainted.
+    H.eq(D.infoSummary({ { key = "custom", tier = "info", text = "First line" } }, 238)[1], "First line")
   end)
 end)

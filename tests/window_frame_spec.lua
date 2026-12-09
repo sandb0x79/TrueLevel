@@ -72,6 +72,13 @@ local function mock(kind)
   function m.SetScript(self, k, fn)
     self.scripts[k] = fn
   end
+  -- 0.17.27: colours recorded so the Info bullet spec can read them.
+  function m.SetTextColor(self, r, g, b)
+    self.color = { r, g, b }
+  end
+  function m.SetVertexColor(self, r, g, b)
+    self.vertex = { r, g, b }
+  end
   function m.CreateFontString()
     local fs = mock("fs")
     created[#created + 1] = fs
@@ -599,6 +606,69 @@ H.describe("0.17.12 list rows hover their full list (S3)", function()
       local all = table.concat(tip.lines, "\n")
       for i = 1, 8 do
         H.isTrue(all:find("Pickup " .. i, 1, true) ~= nil, "tooltip names Pickup " .. i)
+      end
+    end)
+  end)
+end)
+
+-- 0.17.27: expanded Info rows are a colour-coded bullet list.
+H.describe("0.17.27 Info bullets", function()
+  local function same(a, b)
+    return a and b and math.abs(a[1] - b[1]) < 1e-6 and math.abs(a[2] - b[2]) < 1e-6 and math.abs(a[3] - b[3]) < 1e-6
+  end
+
+  H.it("expanded: each Info row has a bullet and text in its row colour, indented past the bullet", function()
+    withWindow(1, function(UI)
+      show(UI, busyRows())
+      local info = 0
+      for i = 1, UI.shownRows do
+        local row, w = UI.rows[i], UI.rowPool[i]
+        if row.tier == "info" then
+          info = info + 1
+          local rgb = D.rowRGB(row.key)
+          H.notNil(rgb, row.key .. " has a colour")
+          H.isTrue(w.bullet.shown, row.key .. " bullet shown")
+          H.isTrue(same(w.bullet.vertex, rgb), row.key .. " bullet colour")
+          H.isTrue(same(w.text.color, rgb), row.key .. " text colour")
+          -- Bullet at the left edge, text (and so its wrapped lines) right of it.
+          H.isTrue(w.text.point[4] > w.bullet.point[4], row.key .. " text right of its bullet")
+          H.isTrue(w.bullet.point[5] <= w.text.point[5], row.key .. " bullet not above the text top")
+        else
+          -- Negative control: Now and Soon rows have no bullet.
+          H.isTrue(not w.bullet.shown, row.key .. " has no bullet")
+          H.isTrue(not same(w.text.color, D.rowRGB("later")), row.key .. " keeps its own colour")
+        end
+      end
+      -- The height cap hides some of the busy fixture's Info rows.
+      H.isTrue(info >= 4, "info rows shown: " .. info)
+      -- The urgent repair row in Soon stays orange.
+      for i = 1, UI.shownRows do
+        if UI.rows[i].key == "repair" then
+          H.isTrue(same(UI.rowPool[i].text.color, { 1.0, 0.60, 0.30 }), "repair orange")
+        end
+      end
+    end)
+  end)
+
+  H.it("collapsed: the summary row has no bullet, grey base, coloured words; timer is dim grey", function()
+    withWindow(1, function(UI)
+      UI:render(F.guide, F.busyResult(), F.busyWorld())
+      local found
+      for i = 1, UI.shownRows do
+        if UI.rows[i].key == "infoSummary" and not found then
+          found = UI.rowPool[i]
+        end
+      end
+      H.notNil(found, "summary slot")
+      H.isTrue(not found.bullet.shown, "no bullet on the summary")
+      H.isTrue(same(found.text.color, D.rowRGB("infoSummary")), "separators take the summary grey")
+      H.isTrue(found.text.text:find("|cff" .. D.ROW_TIERS.later.color .. "Later", 1, true) ~= nil, found.text.text)
+      H.isTrue(same(UI.timerLine.color, D.rowRGB("timer")), "timer colour from ROW_TIERS")
+      -- A pooled slot reused for a summary after an expanded render hides its bullet.
+      UI:toggleInfo()
+      UI:toggleInfo()
+      for i = UI.shownRows + 1, #UI.rowPool do
+        H.isTrue(not UI.rowPool[i].bullet.shown, "spare slot " .. i .. " bullet hidden")
       end
     end)
   end)

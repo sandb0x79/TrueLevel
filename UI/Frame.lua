@@ -377,7 +377,9 @@ function UI:create()
   local timerLine = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   timerLine:SetJustifyH("LEFT")
   timerLine:SetWordWrap(false)
-  timerLine:SetTextColor(0.55, 0.72, 0.55)
+  -- 0.17.27: dim grey, from Display.ROW_TIERS.timer.
+  local timerRGB = ns.Display.rowRGB("timer") or { 0.55, 0.55, 0.52 }
+  timerLine:SetTextColor(timerRGB[1], timerRGB[2], timerRGB[3])
   self.timerLine = timerLine
 
   -- 0.11.0 Undo: shown for 10 s after a skip (App.UNDO_SECONDS).
@@ -873,8 +875,11 @@ local function stringHeight(fs)
 end
 
 -- 0.17.9 tiered render (slice S1). Sizes are at Font scale 1. Info rows
--- are always grey at 10pt; Now and Soon rows may set their own size and
--- colour in ROW_STYLE; an urgent row lifted into Soon is orange.
+-- are 10pt; Now and Soon rows may set their own size and colour in
+-- ROW_STYLE; an urgent row lifted into Soon is orange. 0.17.27: an Info
+-- row takes its colour from Display.ROW_TIERS (`color`) and, expanded,
+-- starts with a small square bullet in that colour (a texture, so no
+-- font glyph is needed); the tier grey is only the fallback.
 local TIER_STYLE = {
   now = { size = 13, gap = 4, color = { 0.92, 0.90, 0.84 } },
   soon = { size = 11, gap = 3, color = { 0.92, 0.90, 0.84 } },
@@ -896,6 +901,7 @@ UI.TIER_STYLE = TIER_STYLE
 -- Window geometry, in pixels from the frame's top edge.
 local HEADER_TOP = 33 -- icon at 11, 16 tall, then 6
 local LABEL_W = 52 -- the Soon label column, text starts after it
+local BULLET_W, BULLET_SIZE = 10, 4 -- 0.17.27: Info bullet column and square
 local DIVIDER_ABOVE, DIVIDER_BELOW = 4, 5
 local MORE_H = 14 -- the "+N more" line when rows do not fit
 local BOTTOM = 40 -- button row and progress bar
@@ -910,8 +916,16 @@ local function setSize(fs, base, scale)
   end
 end
 
--- Pool slot i: a label FontString, a text FontString and a click overlay,
--- created the first time a render needs i rows and reused after that.
+-- 0.17.27: an expanded Info row starts with a bullet; the collapsed
+-- summary line does not (its words carry the colours).
+local function hasBullet(row)
+  return row.tier == "info" and row.key ~= "infoSummary"
+end
+UI.hasBullet = hasBullet
+
+-- Pool slot i: a label FontString, a text FontString, a bullet texture
+-- (Info rows) and a click overlay, created the first time a render needs
+-- i rows and reused after that.
 function UI:acquireRow(i)
   local w = self.rowPool[i]
   if w then
@@ -925,6 +939,9 @@ function UI:acquireRow(i)
   w.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   w.text:SetJustifyH("LEFT")
   w.text:SetJustifyV("TOP")
+  w.bullet = f:CreateTexture(nil, "OVERLAY")
+  w.bullet:SetTexture("Interface\\Buttons\\WHITE8X8")
+  w.bullet:Hide()
   w.hit = rowHitArea(f, w)
   self.rowPool[i] = w
   return w
@@ -945,9 +962,12 @@ end
 function UI:styleRow(w, row, scale)
   local tier = TIER_STYLE[row.tier] or TIER_STYLE.info
   local own = row.tier ~= "info" and ROW_STYLE[row.key] or nil
-  local color = (row.urgent and URGENT_COLOR) or (own and own.color) or tier.color
+  local info = row.tier == "info" and ns.Display.rowRGB(row.key) or nil
+  local color = (row.urgent and URGENT_COLOR) or (own and own.color) or info or tier.color
   setSize(w.text, (own and own.size) or tier.size, scale)
   w.text:SetTextColor(color[1], color[2], color[3])
+  w.bullet:SetVertexColor(color[1], color[2], color[3])
+  w.bullet:SetSize(BULLET_SIZE * scale, BULLET_SIZE * scale)
   -- A summary line is already cut to fit (Display.infoSummary).
   w.text:SetWordWrap(not ((own and own.noWrap) or row.key == "infoSummary"))
   setSize(w.label, tier.size, scale)
@@ -1012,6 +1032,16 @@ function UI:layoutRows()
   local wrap = ns.Display.contentWidth(f:GetWidth())
   local labelW = LABEL_W * scale -- the label column grows with the font
   local _, minH, _, maxH = ns.Display.frameSizeBounds()
+  -- Where a row's text starts: after the Soon label column, or after the
+  -- Info bullet, so wrapped lines indent under the text, not the bullet.
+  local function textXOf(row)
+    if row.label then
+      return labelW
+    end
+    return hasBullet(row) and BULLET_W * scale or 0
+  end
+  -- The bullet sits on the middle of the first 10pt line.
+  local bulletY = math.floor((TIER_STYLE.info.size - BULLET_SIZE) * scale / 2 + 0.5) + 1
 
   -- Measure every row and where it would sit with nothing hidden.
   local tops, bottoms, divs = {}, {}, {}
@@ -1019,7 +1049,7 @@ function UI:layoutRows()
   for i = 1, #rows do
     local row, w = rows[i], self.rowPool[i]
     self:styleRow(w, row, scale)
-    local textX = row.label and labelW or 0
+    local textX = textXOf(row)
     -- Info rows leave room on the right for the [+] / [-] toggle.
     local toggleW = row.tier == "info" and INFO_TOGGLE_W or 0
     w.text:SetWidth(wrap - textX - toggleW)
@@ -1058,10 +1088,17 @@ function UI:layoutRows()
     local w = self.rowPool[i]
     if i <= shown then
       local row = rows[i]
-      local textX = row.label and labelW or 0
+      local textX = textXOf(row)
       w.text:ClearAllPoints()
       w.text:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + textX, -tops[i])
       w.text:Show()
+      if hasBullet(row) then
+        w.bullet:ClearAllPoints()
+        w.bullet:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 1, -(tops[i] + bulletY))
+        w.bullet:Show()
+      else
+        w.bullet:Hide()
+      end
       if row.label then
         w.label:ClearAllPoints()
         w.label:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -tops[i])
@@ -1086,6 +1123,7 @@ function UI:layoutRows()
     else
       w.text:Hide()
       w.label:Hide()
+      w.bullet:Hide()
       dropTooltipFor(w.hit)
       w.hit:Hide()
     end

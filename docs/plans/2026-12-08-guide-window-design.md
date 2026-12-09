@@ -124,6 +124,7 @@ Decided 2026-12-08: Gregg accepted layout A and the recommended answer (yes) to 
 4. With Questie loaded, the Coexist login line also offers "hide TrueLevel objective counts", default still shown? Recommended: yes.
 5. Party member lines move into the Info footer ("Party 2" collapsed), keeping "They need" in Soon per question 2? Recommended: yes.
 6. Font sizes stay as today for Now (13 to 14) and Soon (11), with Info at 10 and grey? Recommended: yes.
+   Amended 2026-12-08 (0.17.27): Gregg overrode the grey for Info rows only. Each Info row now has its own colour (`color` in `Display.ROW_TIERS`) and, expanded, a coloured bullet; sizes are unchanged.
 
 ## 6. Build slices
 
