@@ -244,10 +244,9 @@ H.describe("0.17.32 Eric Brighthammer with nothing left to give", function()
       IsPlayerSpell = knows({ [6603] = true }),
       IsSpellKnown = NIL,
     }, function()
-      local s = ns.Compat.skillNames()
-      H.notNil(s, "Attack known: the API works, and there are no professions")
-      H.isNil(next(s))
-      H.isFalse(ns.QuestDB.skillOk(FIRST_AID, kharanos({ skills = s })))
+      -- Fails open: Forever may hide profession rank spells, so knowing
+      -- only Attack is not proof of no professions.
+      H.isNil(ns.Compat.skillNames(), "Attack only: unknown, nothing gated")
     end)
   end)
 

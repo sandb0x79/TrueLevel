@@ -2163,7 +2163,10 @@ local function skillsFromSpells()
       end
     end
   end
-  if any or spellKnown(Compat.ALWAYS_KNOWN_SPELL) then
+  -- 0.17.33 review: an empty set is unknown, not "no professions". If the
+  -- client hides profession rank spells, failing closed would hide every
+  -- Camping 101 pickup; the empty-gossip re-check still clears a giver.
+  if any then
     return out
   end
   return nil
