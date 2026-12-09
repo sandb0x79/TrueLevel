@@ -197,9 +197,21 @@ Travel.flightDest = nil
 -- TakeTaxiNode hook, cleared after landing.
 Travel.takenNode = nil
 
--- Called by the TakeTaxiNode hook with the slot index clicked.
+-- Called by the TakeTaxiNode hook with the slot index clicked. 0.17.28:
+-- TaxiNodeName(index) first, then the node whose `slot` is index. Never
+-- list position: C_TaxiMap lists nodes in its own order, which named
+-- Sentinel Hill on a Booty Bay to Stormwind flight. No name beats a wrong
+-- one (the window then says plain "In flight"), and a new flight always
+-- replaces the last one's node, even with nil.
 function Travel.onTakeTaxi(index)
-  local nodes = ns.Compat and ns.Compat.taxiNodes and ns.Compat.taxiNodes()
+  Travel.takenNode = nil
+  local C = ns.Compat
+  local name = C and C.taxiNodeName and C.taxiNodeName(index)
+  if name then
+    Travel.takenNode = name
+    return
+  end
+  local nodes = C and C.taxiNodes and C.taxiNodes()
   if type(nodes) ~= "table" then
     return
   end
@@ -209,7 +221,6 @@ function Travel.onTakeTaxi(index)
       return
     end
   end
-  Travel.takenNode = nodes[index] and nodes[index].name or nil
 end
 
 -- After landing: forget the chosen node.

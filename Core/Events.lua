@@ -249,6 +249,11 @@ handlers.PLAYER_ENTERING_WORLD = function()
   if ns.Snapshot and ns.Snapshot.rearmBulk then
     ns.Snapshot.rearmBulk()
   end
+  -- 0.17.28: login, reload or a loading screen off a taxi: no flight is
+  -- under way, so forget any taken node (a loading screen mid-flight keeps it).
+  if ns.Travel and not ns.Compat.onTaxi() then
+    ns.Travel.landed()
+  end
   Events.resyncCombat()
   ns.Compat.after(0.4, function()
     if ns.MinimapButton and not ns.MinimapButton.button then

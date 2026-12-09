@@ -40,8 +40,10 @@ function FM.findTarget(node)
     local nodes = ns.Compat.taxiNodes and ns.Compat.taxiNodes()
     local i = ns.Travel.matchNode(nodes, node)
     if i then
-      local slot = nodes[i].slot or i
-      local button = _G["TaxiButton" .. slot]
+      -- 0.17.28: only a real slot; list position is not slot order, so no
+      -- ring beats a ring on the wrong node.
+      local slot = nodes[i].slot
+      local button = slot and _G["TaxiButton" .. slot]
       if button then
         return button, "taxiframe"
       end

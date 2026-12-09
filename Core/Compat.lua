@@ -1346,6 +1346,8 @@ function Compat.taxiNodes()
             name = Compat.safeString(node.name),
             known = state == current or state == reachable,
             nodeID = node.nodeID,
+            -- 0.17.28: the TakeTaxiNode index; list order is not slot order.
+            slot = type(node.slotIndex) == "number" and node.slotIndex or nil,
           }
         end
       end
@@ -1365,6 +1367,20 @@ function Compat.taxiNodes()
     return out
   end
   return nil
+end
+
+-- 0.17.28: the name of taxi slot `index` (the TakeTaxiNode argument), or
+-- nil when TaxiNodeName is missing, errors, or reads secret or empty.
+function Compat.taxiNodeName(index)
+  if type(TaxiNodeName) ~= "function" or type(index) ~= "number" then
+    return nil
+  end
+  local ok, name = pcall(TaxiNodeName, index)
+  name = ok and Compat.safeString(name) or nil
+  if name == "" then
+    return nil
+  end
+  return name
 end
 
 -- 0.9.0 ----------------------------------------------------------------
