@@ -2160,30 +2160,102 @@ end
 -- inside an inn town is left to the inn. side is set only when every
 -- member serves that side alone.
 local hubsByMap, hubsFor = {}, nil
+
+-- One map point as plain yard coordinates, so the hub build compares
+-- squared distances in arithmetic with no API call per pair. Same source
+-- order as mapYards: world position, then the map's size, then percent.
+local function yardPoint(mapID, x, y)
+  local C = ns.Compat
+  if C and C.worldPosFromMap then
+    local _, wx, wy = C.worldPosFromMap(mapID, x, y)
+    if wx and wy then
+      return wx, wy
+    end
+  end
+  local w, h
+  if C and C.mapWorldSize then
+    w, h = C.mapWorldSize(mapID)
+  end
+  local px, py = ns.Util.toPercent(x, y)
+  if px then
+    if w and h then
+      return px / 100 * w, py / 100 * h
+    end
+    return px * 40, py * 40
+  end
+  return nil, nil
+end
+
 function Planner.questHubs(mapID)
+  if not mapID then
+    return {}
+  end
+  local Q = ns._QD and ns._QD.Q
+  if hubsFor ~= nil and hubsFor == Q and hubsByMap[mapID] then
+    return hubsByMap[mapID]
+  end
+  -- 0.17.35: not built yet. In combat, skip hubs for this plan (inns still
+  -- work) and build them on the next plan out of combat.
+  if ns.Compat and (ns.Compat.inCombat() or ns.Compat.inCombatLockdown()) then
+    return {}
+  end
   local givers = questGivers()
   if hubsFor ~= giversFor or hubsFor == nil then
     hubsByMap, hubsFor = {}, giversFor
   end
-  if not mapID then
-    return {}
-  end
-  local cached = hubsByMap[mapID]
-  if cached then
-    return cached
-  end
   local pts = givers[mapID] or {}
   local R = Planner.HUB_MEMBER_YARDS
+  local R2 = R * R
+  local cell = math.max(R, 1)
+  -- Plain yard coordinates once per point, then a grid of R-sized cells:
+  -- a neighbour within R is always in the same or an adjacent cell.
+  local px, py, grid = {}, {}, {}
+  local function cellOf(wx, wy)
+    return math.floor(wx / cell), math.floor(wy / cell)
+  end
+  for i = 1, #pts do
+    local wx, wy = yardPoint(mapID, pts[i].x, pts[i].y)
+    if wx then
+      px[i], py[i] = wx, wy
+      local cx, cy = cellOf(wx, wy)
+      local key = cx .. ":" .. cy
+      local bucket = grid[key]
+      if not bucket then
+        bucket = {}
+        grid[key] = bucket
+      end
+      bucket[#bucket + 1] = i
+    end
+  end
+  -- Point indexes within R yards of (wx, wy), in index order, leaving out
+  -- the ones already in a hub when skipUsed is set.
+  local used, hubs = {}, {}
+  local function near(wx, wy, skipUsed)
+    local found = {}
+    local cx, cy = cellOf(wx, wy)
+    for gx = cx - 1, cx + 1 do
+      for gy = cy - 1, cy + 1 do
+        local bucket = grid[gx .. ":" .. gy]
+        if bucket then
+          for k = 1, #bucket do
+            local j = bucket[k]
+            if not (skipUsed and used[j]) then
+              local dx, dy = px[j] - wx, py[j] - wy
+              if dx * dx + dy * dy <= R2 then
+                found[#found + 1] = j
+              end
+            end
+          end
+        end
+      end
+    end
+    table.sort(found)
+    return found
+  end
   -- Seeds with the most neighbours go first.
   local count = {}
   for i = 1, #pts do
-    local n = 0
-    for j = 1, #pts do
-      if mapYards(mapID, pts[i].x, pts[i].y, pts[j].x, pts[j].y) <= R then
-        n = n + 1
-      end
-    end
-    count[i] = n
+    count[i] = px[i] and #near(px[i], py[i], false) or 0
   end
   local order = {}
   for i = 1, #pts do
@@ -2195,15 +2267,12 @@ function Planner.questHubs(mapID)
     end
     return pts[a].npc < pts[b].npc
   end)
-  local used, hubs = {}, {}
   local function gather(cx, cy)
-    local members = {}
-    for j = 1, #pts do
-      if not used[j] and mapYards(mapID, cx, cy, pts[j].x, pts[j].y) <= R then
-        members[#members + 1] = j
-      end
+    local wx, wy = yardPoint(mapID, cx, cy)
+    if not wx then
+      return {}
     end
-    return members
+    return near(wx, wy, true)
   end
   local function centre(members)
     local sx, sy = 0, 0

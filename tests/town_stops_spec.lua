@@ -269,6 +269,22 @@ H.describe("0.17.35 town turn-ins and pickups before objectives outside town", f
     end)
   end)
 
+  H.it("in combat with no hub cache there is no hub and no error; out of combat the hub appears", function()
+    withGivers(3, 0, function()
+      _G.MockPlayer = _G.MockPlayer or {}
+      local saved = _G.MockPlayer.combat
+      _G.MockPlayer.combat = true
+      local ok, err = pcall(function()
+        H.eq(#hubsNear(60.2, 60), 0, "no hub while in combat")
+      end)
+      _G.MockPlayer.combat = saved
+      if not ok then
+        error(err, 0)
+      end
+      H.eq(#hubsNear(60.2, 60), 1, "hub built on the next out-of-combat plan")
+    end)
+  end)
+
   H.it("a hub whose givers are all Horde-only is no town for an Alliance player", function()
     withGivers(3, 178, function()
       local hubs = hubsNear(60.2, 60)
