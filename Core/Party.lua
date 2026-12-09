@@ -271,6 +271,10 @@ function Party.questProgress(world)
             ok = false
             break
           end
+          -- An unfinished objective never counts as met (Util.objectiveCounts).
+          if not objs[i].finished and b > 0 and a >= b then
+            a = b - 1
+          end
           done, need = done + a, need + b
         end
       else

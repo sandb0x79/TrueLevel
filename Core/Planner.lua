@@ -295,6 +295,12 @@ function Planner.isActionable(step, world, why, progress)
       -- Buy the reagent first; the giver turn-in waits until bags are full.
       return false
     end
+    if kind == "complete" and ns.QuestDB and ns.QuestDB.onlySkillObjectivesOpen
+      and ns.QuestDB.onlySkillObjectivesOpen(q, world) then
+      -- 0.17.34: only "raise your skill" left; that is a side line
+      -- (Display.skillLine), not a place to go.
+      return false
+    end
     return true
   end
   if kind == "turnin" then

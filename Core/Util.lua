@@ -105,6 +105,26 @@ function Util.trim(s)
   return (tostring(s):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+-- 0.17.34 fix/skill-objectives: an objective's count as shown, have, need
+-- (need nil when the objective has no count). The `finished` flag is the
+-- truth: Forever reports "Raise your first aid skill to 20" as 1/1 while it
+-- is still unfinished, so an unfinished objective never shows its count as
+-- met (have is held at need - 1).
+function Util.objectiveCounts(o)
+  if type(o) ~= "table" then
+    return 0, nil
+  end
+  local need = tonumber(o.numRequired)
+  local have = tonumber(o.numFulfilled) or 0
+  if not need or need <= 0 then
+    return have, nil
+  end
+  if not o.finished and have >= need then
+    have = need - 1
+  end
+  return have, need
+end
+
 function Util.startsWith(s, prefix)
   return string.sub(s, 1, #prefix) == prefix
 end
