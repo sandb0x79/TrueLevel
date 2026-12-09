@@ -109,16 +109,18 @@ function Compat.questTimers(questIDs)
   end
   if type(GetQuestTimers) == "function" and type(GetQuestIndexForTimer) == "function" then
     out = out or {}
-    local timers = { GetQuestTimers() }
-    for i = 1, #timers do
-      local left = readSeconds(timers[i])
-      local index = readSeconds(GetQuestIndexForTimer(i))
-      local info = index and Compat.getQuestLogInfo(index)
-      local id = info and readSeconds(info.questID)
-      if id and left and left > 0 and out[id] == nil then
-        out[id] = left
+    pcall(function()
+      local timers = { GetQuestTimers() }
+      for i = 1, #timers do
+        local left = readSeconds(timers[i])
+        local index = readSeconds(GetQuestIndexForTimer(i))
+        local info = index and Compat.getQuestLogInfo(index)
+        local id = info and readSeconds(info.questID)
+        if id and left and left > 0 and out[id] == nil then
+          out[id] = left
+        end
       end
-    end
+    end)
   end
   return out
 end

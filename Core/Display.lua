@@ -805,6 +805,14 @@ function Display.showStepOnMap(step, world)
     return "printed", d
   end
   if C then
+    -- 0.17.31: a cave target gets the waypoint at its mouth, as the arrow does.
+    if ns.Areas and ns.Areas.caveEntranceStep then
+      local mouth = ns.Areas.caveEntranceStep(step, world and world.mapID, world and world.x, world and world.y)
+      local mw = mouth and mouth.where
+      if mw and mw.mapID and mw.x and mw.y then
+        d = { mapID = mw.mapID, x = mw.x, y = mw.y }
+      end
+    end
     C.openWorldMap(d.mapID)
     C.setWaypoint(d.mapID, d.x, d.y)
   end
