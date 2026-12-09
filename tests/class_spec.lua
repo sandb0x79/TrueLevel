@@ -505,6 +505,19 @@ H.describe("0.17.30 class quest hints respect faction", function()
     end)
   end)
 
+  H.it("the quest row's own zone wins over the placed giver's zone", function()
+    local ROW_STV, ROW_NOZONE = 990003, 990004
+    local function row(zone)
+      return { "Spec Zone Priest", 30, 1, 255, 16, zone, 0, 0, { 1 }, nil, nil, { 1 }, nil, nil, nil, nil, nil, nil, nil, 0 }
+    end
+    local westfall = { where = { mapID = 1436 } }
+    local horde = { faction = "Horde" }
+    withRows({ [ROW_STV] = row(STV), [ROW_NOZONE] = row(0) }, function()
+      H.isTrue(ns.QuestDB.pickupFactionOk(ROW_STV, westfall, horde), "row zone Stranglethorn, giver in Westfall: kept")
+      H.isFalse(ns.QuestDB.pickupFactionOk(ROW_NOZONE, westfall, horde), "no row zone falls back to Westfall: dropped")
+    end)
+  end)
+
   H.it("home zones: capitals and starting zones only, contested infers nothing", function()
     H.eq(ns.QuestDB.homeFaction(1454), "Horde", "Orgrimmar")
     H.eq(ns.QuestDB.homeFaction(1426), "Alliance", "Dun Morogh")

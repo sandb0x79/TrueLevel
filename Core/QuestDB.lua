@@ -177,6 +177,7 @@ local HOME_FACTION = {
   [1420] = "Horde", -- Tirisfal Glades
   [1421] = "Horde", -- Silverpine Forest
   [1413] = "Horde", -- The Barrens
+  [2524] = "Horde", -- Darkspear Islands
   [1453] = "Alliance", -- Stormwind City
   [1429] = "Alliance", -- Elwynn Forest
   [1455] = "Alliance", -- Ironforge
@@ -194,15 +195,20 @@ function QuestDB.homeFaction(mapID)
 end
 
 -- May a player of world.faction take this pickup? A races mask that names
--- a faction is QuestDB.eligible's job. With races 0 (no faction), the
--- pickup's zone decides: a home zone of the other faction drops it.
+-- a faction is QuestDB.eligible's job. With any mask that names no faction
+-- (races 0, all-race masks like 255), the quest row's own zone decides,
+-- else the placed step's zone: a home zone of the other faction drops it.
 -- Unknown player faction or a contested zone: true, nothing is guessed.
 function QuestDB.pickupFactionOk(id, step, world)
   local q = QuestDB.row(id)
   if not q or QuestDB.factionOf(q[4]) or not world or not world.faction then
     return true
   end
-  local home = QuestDB.homeFaction(step and step.where and step.where.mapID)
+  local zone = q[6]
+  if not zone or zone == 0 then
+    zone = step and step.where and step.where.mapID
+  end
+  local home = QuestDB.homeFaction(zone)
   return not home or home == world.faction
 end
 
