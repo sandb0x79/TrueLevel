@@ -154,11 +154,26 @@ H.describe("0.17.32 Eric Brighthammer with nothing left to give", function()
     with({
       GetLocale = function() return "enUS" end,
       GetNumSkillLines = function() return 3 end,
-      GetSkillLineInfo = function(i) return ({ "Professions", "Herbalism", "Skinning" })[i] end,
+      GetSkillLineInfo = function(i)
+        local name = ({ "Professions", "Herbalism", "Skinning" })[i]
+        return name, i == 1, i == 1
+      end,
     }, function()
       local s = ns.Compat.skillNames()
       H.isTrue(s and s.herbalism and s.skinning and true or false)
       H.isNil(s.leatherworking)
+    end)
+    with({
+      GetLocale = function() return "enUS" end,
+      GetNumSkillLines = function() return 2 end,
+      GetSkillLineInfo = function(i)
+        if i == 1 then return "Weapon Skills", true, true end
+        return "Professions", true, false
+      end,
+    }, function()
+      local s = ns.Compat.skillNames()
+      H.isNil(s, "collapsed header: unknown, nothing is gated")
+      H.isTrue(ns.QuestDB.eligible(LEATHER, kharanos({ skills = s })), "Camping 101 pickup stays eligible")
     end)
     with({
       GetLocale = function() return "deDE" end,

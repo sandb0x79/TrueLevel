@@ -25,6 +25,8 @@ local function advance(dt)
   end
 end
 
+local clientAnswers = true
+
 local function resetChar()
   TrueLevelCharDB = { unavailable = {}, confirmed = {}, guides = {} }
   ns.charDB = TrueLevelCharDB
@@ -100,8 +102,9 @@ H.describe("giver with nothing to say, and direct quest frames", function()
     ns.Compat.unitNpcId = function(unit)
       return ids[unit]
     end
+    clientAnswers = true
     ns.Compat.availableQuests = function(kind)
-      return offers[kind or "none"] or {}
+      return offers[kind or "none"] or {}, clientAnswers
     end
     local g = opts.guide or guide
     ns.App = {
@@ -342,6 +345,46 @@ H.describe("giver with nothing to say, and direct quest frames", function()
     emptyGossip({ now = true, closeAt = 0.1 })
     H.isNil(ns.Availability.getMark(990215))
     H.eq(current().id, "thorsen-a")
+  end)
+
+  H.it("negative control: no gossip API answering (answered false) marks nothing", function()
+    setup()
+    target(THORSEN, "Private Thorsen")
+    ids.npc = THORSEN
+    MockPlayer.npcName = "Private Thorsen"
+    offers.gossip = {}
+    clientAnswers = false
+    local savedOpen = ns.Compat.dialogueOpen
+    local ok, err = pcall(function()
+      ns.Compat.dialogueOpen = function() return true end
+      fire("GOSSIP_SHOW")
+      advance(ns.Events.EMPTY_LIST_RECHECK)
+    end)
+    ns.Compat.dialogueOpen = savedOpen
+    if not ok then
+      error(err, 0)
+    end
+    H.isNil(ns.Availability.getMark(990215), "an empty window from a missing API is not evidence")
+    H.eq(current().id, "thorsen-a")
+  end)
+
+  H.it("negative control: no timer means the re-check never runs and marks nothing", function()
+    setup()
+    target(THORSEN, "Private Thorsen")
+    ids.npc = THORSEN
+    MockPlayer.npcName = "Private Thorsen"
+    offers.gossip = {}
+    C_Timer = nil
+    local savedOpen = ns.Compat.dialogueOpen
+    local ok, err = pcall(function()
+      ns.Compat.dialogueOpen = function() return true end
+      fire("GOSSIP_SHOW")
+    end)
+    ns.Compat.dialogueOpen = savedOpen
+    if not ok then
+      error(err, 0)
+    end
+    H.isNil(ns.Availability.getMark(990215), "no timer: Compat.after would run at once, so nothing is marked")
   end)
 
   H.it("a list that populated late is judged as the real list (offered, so confirmed)", function()

@@ -875,14 +875,15 @@ function Compat.interactClose(unit)
   return v and true or false
 end
 
+-- Second return: true when GetNumAvailableQuests existed and answered.
 local function greetingAvailable()
   local out = {}
   if not GetNumAvailableQuests then
-    return out
+    return out, false
   end
   local n = GetNumAvailableQuests() or 0
   if Compat.isSecret(n) or type(n) ~= "number" then
-    return out
+    return out, false
   end
   for i = 1, n do
     local title, questID
@@ -897,7 +898,7 @@ local function greetingAvailable()
     end
     out[#out + 1] = { title = title, questID = questID, index = i }
   end
-  return out
+  return out, true
 end
 
 local function greetingActive()
@@ -932,17 +933,23 @@ function Compat.availableQuests(kind)
   if kind == "greeting" then
     return greetingAvailable()
   end
-  local out = {}
+  -- Second return `answered`: a real API function existed and was called,
+  -- so an empty list is evidence, not just a missing API.
+  local out, answered = {}, false
   if has(C_GossipInfo, "GetAvailableQuests") then
     out = packGossip(C_GossipInfo.GetAvailableQuests())
+    answered = true
   end
   if #out == 0 and GetGossipAvailableQuests then
     out = Compat.packGossipValues(GetGossipAvailableQuests())
+    answered = true
   end
   if #out == 0 and kind ~= "gossip" and Compat.greetingShown() then
-    out = greetingAvailable()
+    local g, gAnswered = greetingAvailable()
+    out = g
+    answered = answered or gAnswered
   end
-  return out
+  return out, answered
 end
 
 -- Flat GetGossipAvailableQuests() returns. The values per quest differ by
@@ -2026,14 +2033,26 @@ function Compat.skillNames()
   end
   local ok, n = pcall(GetNumSkillLines)
   n = ok and plainNumber(n) or 0
-  local out, any = {}, false
+  -- Classic lists only the visible rows: a collapsed header hides its
+  -- skills, so absence proves nothing. Unknown (nil) then, never expanded.
+  local out, any, sawExpanded = {}, false, false
   for i = 1, n do
-    local okLine, name = pcall(GetSkillLineInfo, i)
+    local okLine, name, isHeader, isExpanded = pcall(GetSkillLineInfo, i)
+    if okLine and isHeader then
+      if isExpanded then
+        sawExpanded = true
+      else
+        return nil
+      end
+    end
     name = okLine and Compat.safeString(name) or nil
     if name then
       out[string.lower(name)] = true
       any = true
     end
+  end
+  if not sawExpanded then
+    return nil
   end
   return any and out or nil
 end

@@ -368,10 +368,13 @@ local function noteDialogue(reason)
   -- gossip and greeting are different frames with different APIs; detail
   -- has no list of its own, so it asks with no kind. Progress and complete
   -- frames list nothing.
-  local available = {}
+  local available, answered = {}, false
   if reason ~= "progress" and reason ~= "complete" then
     local kind = isList and reason or nil
-    available = C and C.availableQuests and C.availableQuests(kind) or {}
+    if C and C.availableQuests then
+      available, answered = C.availableQuests(kind)
+      available = available or {}
+    end
   end
   local dialogQuestID = C and C.dialogQuestID and C.dialogQuestID()
   -- Only gossip / greeting list every offer. A quest frame reached from
@@ -394,7 +397,10 @@ local function noteDialogue(reason)
   -- list may not have populated yet. Read it again a moment later; if the
   -- window is still open on the same NPC and still empty, that is the whole
   -- offer, so the giver's remaining pickups are marked not-offered.
-  if isList and #available == 0 and npcId and C and C.after then
+  -- Only when the client actually answered and a real timer exists
+  -- (Compat.after runs at once without one, which proves nothing).
+  if isList and #available == 0 and answered and npcId and C and C.after
+    and C.hasTimer and C.hasTimer() then
     local token = emptyRecheckToken
     C.after(Events.EMPTY_LIST_RECHECK, function()
       if token ~= emptyRecheckToken then
@@ -403,7 +409,14 @@ local function noteDialogue(reason)
       if not (C.dialogueOpen and C.dialogueOpen()) or dialogueNpc() ~= npcId then
         return
       end
-      local again = C.availableQuests and C.availableQuests(reason) or {}
+      local again, againAnswered = {}, false
+      if C.availableQuests then
+        again, againAnswered = C.availableQuests(reason)
+        again = again or {}
+      end
+      if not againAnswered then
+        return
+      end
       local marked = ns.Availability.onDialogue(ns.lastWorld or world, again, npcId, npcName, nil, true,
         #again == 0)
       if marked then
