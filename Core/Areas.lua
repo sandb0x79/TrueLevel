@@ -1525,3 +1525,58 @@ function Areas.aimStep(step, world, headingWhere)
   step.inArea = edge.inside and true or false
   return step
 end
+
+-- 0.17.31 caves (DB/Caves.lua). The cave whose box holds (mapID, x, y),
+-- or nil. Coordinates are map percents.
+function Areas.caveAt(mapID, x, y)
+  if not ns.Caves or not mapID or not x or not y then
+    return nil
+  end
+  for i = 1, #ns.Caves do
+    local c = ns.Caves[i]
+    local b = c.box
+    if c.mapID == mapID and x >= b.x1 and x <= b.x2 and y >= b.y1 and y <= b.y2 then
+      return c
+    end
+  end
+  return nil
+end
+
+-- The cave a step's target sits in, or nil.
+function Areas.caveFor(step)
+  local w = step and step.where
+  return w and Areas.caveAt(w.mapID, w.x, w.y) or nil
+end
+
+-- True when the player is in the cave or at its entrance (past the point
+-- where the arrow should stop aiming at the mouth).
+function Areas.atOrInCave(cave, mapID, x, y)
+  if not cave or mapID ~= cave.mapID or not x or not y then
+    return false
+  end
+  if Areas.caveAt(mapID, x, y) == cave then
+    return true
+  end
+  local d = ns.Util.distance(x, y, cave.entrance.x, cave.entrance.y)
+  return d ~= nil and d <= (cave.reach or 0.5)
+end
+
+-- A copy of `step` aimed at its cave's entrance while the player (mapID,
+-- x, y) is outside that cave, else nil. The copy drops the in-area aim so
+-- the arrow shows a plain heading and distance to the mouth.
+function Areas.caveEntranceStep(step, mapID, x, y)
+  local cave = Areas.caveFor(step)
+  if not cave or Areas.atOrInCave(cave, mapID, x, y) then
+    return nil
+  end
+  local copy = copyStep(step)
+  local where = cloneWhere(step.where) or {}
+  where.mapID = cave.mapID
+  where.x = cave.entrance.x
+  where.y = cave.entrance.y
+  copy.where = where
+  copy.area = nil
+  copy.inArea = false
+  copy.caveEntrance = cave
+  return copy
+end

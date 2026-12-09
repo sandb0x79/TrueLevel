@@ -80,6 +80,91 @@ function Compat.isQuestFailed(questID)
   return false
 end
 
+-- 0.17.31 timed quests ("Scalding Mornbrew Delivery"): questID -> seconds
+-- left for every running quest timer, {} when the client answered and no
+-- timer runs, nil when no timer API exists. Mainline
+-- C_QuestLog.GetTimeAllowed(questID) (total, elapsed) is asked first for
+-- each id in `questIDs`; the classic GetQuestTimers() list (seconds per
+-- timer, mapped to a log index by GetQuestIndexForTimer) fills the rest.
+-- Secret or non-numeric answers are skipped, never compared.
+local function readSeconds(v)
+  if Compat.isSecret(v) then
+    return nil
+  end
+  return tonumber(v)
+end
+
+function Compat.questTimers(questIDs)
+  local out
+  if has(C_QuestLog, "GetTimeAllowed") and type(questIDs) == "table" then
+    out = {}
+    for i = 1, #questIDs do
+      local id = questIDs[i]
+      local ok, total, elapsed = pcall(C_QuestLog.GetTimeAllowed, id)
+      total, elapsed = readSeconds(ok and total), readSeconds(ok and elapsed)
+      if total and elapsed and total > 0 and total > elapsed then
+        out[id] = total - elapsed
+      end
+    end
+  end
+  if type(GetQuestTimers) == "function" and type(GetQuestIndexForTimer) == "function" then
+    out = out or {}
+    pcall(function()
+      local timers = { GetQuestTimers() }
+      for i = 1, #timers do
+        local left = readSeconds(timers[i])
+        local index = readSeconds(GetQuestIndexForTimer(i))
+        local info = index and Compat.getQuestLogInfo(index)
+        local id = info and readSeconds(info.questID)
+        if id and left and left > 0 and out[id] == nil then
+          out[id] = left
+        end
+      end
+    end)
+  end
+  return out
+end
+
+-- 0.17.31: true when the client tags the quest "Escort", false when a tag
+-- API answered otherwise, nil when no tag API exists or the answer is
+-- secret. Mainline C_QuestLog.GetQuestTagInfo(questID) (info.tagName)
+-- first, then the classic GetQuestTagInfo(questID) (tagID, tagName).
+-- Assumed until playtested: DB/Escorts.lua stays the reliable source.
+local function isEscortName(name)
+  if Compat.isSecret(name) then
+    return nil
+  end
+  return type(name) == "string" and name:lower() == "escort"
+end
+
+function Compat.questIsEscort(questID)
+  if type(questID) ~= "number" then
+    return nil
+  end
+  if has(C_QuestLog, "GetQuestTagInfo") then
+    local ok, info = pcall(C_QuestLog.GetQuestTagInfo, questID)
+    if ok and Compat.isSecret(info) then
+      return nil
+    end
+    if ok and type(info) == "table" then
+      return isEscortName(info.tagName)
+    end
+    if ok then
+      return false
+    end
+  end
+  if type(GetQuestTagInfo) == "function" then
+    local ok, _, tagName = pcall(GetQuestTagInfo, questID)
+    if ok then
+      if tagName == nil then
+        return false
+      end
+      return isEscortName(tagName)
+    end
+  end
+  return nil
+end
+
 function Compat.isQuestCompleteInLog(questID)
   if not questID then
     return false

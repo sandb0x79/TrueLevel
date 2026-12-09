@@ -419,6 +419,9 @@ handlers.QUEST_ACCEPT_CONFIRM = function()
 end
 handlers.QUEST_REMOVED = questEvent("removed")
 handlers.QUEST_LOG_UPDATE = questEvent("log")
+-- 0.17.31: a quest timer started, stopped or expired; the planner pins
+-- the soonest running timer (Planner.timedStep).
+handlers.QUEST_TIMERS_CHANGED = questEvent("timers")
 handlers.QUEST_WATCH_UPDATE = function(questID)
   if ns.Recorder then
     ns.Recorder.onObjective(questID)

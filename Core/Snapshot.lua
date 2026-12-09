@@ -34,6 +34,7 @@ function Snapshot.empty()
     mouseoverNpcName = nil,
     dialogQuestID = nil,
     availableQuests = nil,
+    questTimers = nil, -- questID -> seconds left (Compat.questTimers)
     itemCount = {},
   }
 end
@@ -286,6 +287,23 @@ function Snapshot.capture(guide)
           objectives = C.getQuestObjectives(q),
         }
       end
+    end
+  end
+  -- 0.17.31 timed quests: seconds left per running quest timer (nil when
+  -- the client has no timer API). The planner pins the soonest one.
+  if C.questTimers then
+    local logIds = {}
+    for q in pairs(world.onQuest) do
+      logIds[#logIds + 1] = q
+    end
+    table.sort(logIds)
+    world.questTimers = C.questTimers(logIds)
+  end
+  -- 0.17.31: the client's "Escort" tag adds escorts beyond DB/Escorts.lua
+  -- (Planner.isEscortInLog). One pass covers both onQuest fills above.
+  if C.questIsEscort then
+    for q, entry in pairs(world.onQuest) do
+      entry.escortTag = C.questIsEscort(q) == true or nil
     end
   end
   -- 0.17.4 log-full hint (Core/Cleanup.lua): quests in the log and the cap.
