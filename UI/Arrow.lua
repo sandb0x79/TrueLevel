@@ -940,7 +940,20 @@ function Arrow:tick()
     end
     ns.Areas.aimStep(step, live)
   end
+  -- 0.17.31: a target inside a known cave is reached through its mouth.
+  -- Until the player is at or in the cave, aim at the entrance instead
+  -- of through the mountain (DB/Caves.lua).
+  if not step.follow and ns.Areas and ns.Areas.caveEntranceStep then
+    local mouth = ns.Areas.caveEntranceStep(step, usedMap or targetMap, x, y)
+    if mouth then
+      step = mouth
+      targetMap = mouth.where.mapID
+    end
+  end
   local caption = step.travelCaption or ns.Display.arrowObjective(step, self.world)
+  if step.caveEntrance then
+    caption = "Cave entrance" .. ((caption and caption ~= "") and (": " .. caption) or "")
+  end
   -- 0.16.8: escort, in-area and off-map never show the arrival spin.
   if step.follow or step.inArea or not x then
     self:setArrival(false)

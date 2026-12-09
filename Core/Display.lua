@@ -24,6 +24,12 @@ function Display.stepNote(step)
   elseif ns.debug and step.where and step.where.coordsVerified == false then
     bits[#bits + 1] = (ns.L and ns.L["UNVERIFIED"]) or "coords unverified"
   end
+  -- 0.17.31: a target inside a known cave (DB/Caves.lua) says where the
+  -- way in is; the arrow aims there first (Areas.caveEntranceStep).
+  local cave = step.caveEntrance or (ns.Areas and ns.Areas.caveFor and ns.Areas.caveFor(step))
+  if cave then
+    bits[#bits + 1] = string.format("in cave, entrance at %.1f, %.1f", cave.entrance.x, cave.entrance.y)
+  end
   if ns.debug and step.dev then
     bits[#bits + 1] = "[dev] " .. step.dev
   end

@@ -86,5 +86,6 @@ dofile(root .. "/tests/package_spec.lua")
 dofile(root .. "/tests/settings_pages_spec.lua")
 dofile(root .. "/tests/trainer_visit_spec.lua")
 dofile(root .. "/tests/timed_quest_spec.lua")
+dofile(root .. "/tests/caves_spec.lua")
 
 harness.summary()
