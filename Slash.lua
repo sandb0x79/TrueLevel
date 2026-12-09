@@ -34,6 +34,7 @@ local function printHelp()
   ns.print("  /tl blocked      blocked-call log (clear empties it)")
   ns.print("  /tl cleanup      quests in your log the plan does not use (you choose what to abandon)")
   ns.print("  /tl apicheck     which Mainline and classic APIs exist on this client")
+  ns.print("  /tl probe        profession source, the open NPC window, and this NPC's not-offered marks")
   ns.print("  /tl vendor       junk value in bags, durability, ammo, food and water")
   ns.print("  /tl addons       other loaded addons that overlap TrueLevel (off <feature>, on <feature>, mute)")
   ns.print("  /tl why          print the top 5 planner candidates (distance, score, flags)")
@@ -49,6 +50,88 @@ end
 -- 0.17.14: ns.Slash.run is the one dispatcher, so the Settings Tools
 -- buttons and the window menu run "/tl why" etc. without copying it.
 ns.Slash = ns.Slash or {}
+
+-- Which NPC window is up: gossip, greeting, quest, other or none.
+local function openWindowKind()
+  local C = ns.Compat
+  local function shown(f)
+    return type(f) == "table" and type(f.IsShown) == "function" and f:IsShown() and true or false
+  end
+  if shown(GossipFrame) then
+    return "gossip"
+  end
+  if shown(QuestFrame) then
+    return (C.greetingShown and C.greetingShown()) and "greeting" or "quest"
+  end
+  if C.dialogueOpen and C.dialogueOpen() then
+    return "other"
+  end
+  return "none"
+end
+
+-- 0.17.33 /tl probe: live data for the profession gate and the empty-giver
+-- path. One line each: the skill source and what it found, the open NPC
+-- window as the list API reads it now, the last window Events saw (with its
+-- empty-list re-check), and the not-offered marks for the targeted or last
+-- NPC.
+function ns.Slash.probeLines()
+  local C = ns.Compat
+  local out = {}
+  local skills, source = C.readSkills()
+  if skills then
+    local names = {}
+    for name in pairs(skills) do
+      names[#names + 1] = name
+    end
+    table.sort(names)
+    out[#out + 1] = "skills: " .. source .. " -> " .. (#names > 0 and table.concat(names, ", ") or "no professions")
+  else
+    local okLocale, locale = pcall(GetLocale or function() return nil end)
+    out[#out + 1] = "skills: unknown, no source answered (locale " .. tostring(okLocale and locale or nil)
+      .. "), nothing is gated"
+  end
+
+  local kind = openWindowKind()
+  if kind == "none" or kind == "other" then
+    out[#out + 1] = "window: " .. kind
+  else
+    local available, answered = C.availableQuests(kind ~= "quest" and kind or nil)
+    out[#out + 1] = string.format("window: %s, answered %s, %d available", kind, tostring(answered and true or false),
+      #(available or {}))
+  end
+
+  local last = ns.Events and ns.Events.lastDialogue
+  if last then
+    out[#out + 1] = string.format("last window: %s at %s (%s), answered %s, %d available, re-check %s",
+      tostring(last.reason), tostring(last.npcName), tostring(last.npcId), tostring(last.answered and true or false),
+      last.count or 0, tostring(last.recheck))
+  else
+    out[#out + 1] = "last window: none this session"
+  end
+
+  local npcId = C.unitNpcId and C.unitNpcId("target") or nil
+  local via = "target"
+  if not npcId then
+    npcId = (last and last.npcId) or (ns.lastWorld and ns.lastWorld.talkNpcId) or nil
+    via = "last NPC"
+  end
+  if not npcId then
+    out[#out + 1] = "marks: no targeted or last NPC"
+    return out
+  end
+  local marks = {}
+  local rows = ns.Availability and ns.Availability.listUnavailable and ns.Availability.listUnavailable() or {}
+  for i = 1, #rows do
+    local row = rows[i]
+    if row.npc == npcId and row.reason == "not-offered" then
+      local name = ns.QuestDB and ns.QuestDB.name and ns.QuestDB.name(row.quest) or nil
+      marks[#marks + 1] = tostring(row.quest) .. (name and (" " .. name) or "")
+    end
+  end
+  out[#out + 1] = string.format("marks (%s %s): %s", via, tostring(npcId),
+    #marks > 0 and table.concat(marks, "; ") or "none not-offered")
+  return out
+end
 
 function ns.Slash.run(msg)
   msg = ns.Util.trim(msg or "")
@@ -382,6 +465,11 @@ function ns.Slash.run(msg)
     end
   elseif cmd == "apicheck" then
     local lines = ns.Compat.apiReport()
+    for i = 1, #lines do
+      ns.print(lines[i])
+    end
+  elseif cmd == "probe" then
+    local lines = ns.Slash.probeLines()
     for i = 1, #lines do
       ns.print(lines[i])
     end

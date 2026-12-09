@@ -392,6 +392,17 @@ local function noteDialogue(reason)
   if ns.Availability and ns.Availability.onDialogue then
     ns.Availability.onDialogue(world, available, npcId, npcName, dialogQuestID, fullList)
   end
+  -- 0.17.33: what the last window said, for /tl probe.
+  local last = {
+    reason = reason, npcId = npcId, npcName = npcName,
+    answered = answered, count = #available, recheck = "not needed",
+  }
+  Events.lastDialogue = last
+  local canRecheck = answered and npcId and C and C.after and C.hasTimer and C.hasTimer()
+  if isList and #available == 0 and not canRecheck then
+    last.recheck = (not answered and "skipped: no list API answered")
+      or (not npcId and "skipped: no NPC id") or "skipped: no timer"
+  end
   -- 0.17.32: a gossip / greeting that lists no quest at all ("Greetings,
   -- traveler." from Eric Brighthammer) proves nothing at the event: the
   -- list may not have populated yet. Read it again a moment later; if the
@@ -399,14 +410,20 @@ local function noteDialogue(reason)
   -- offer, so the giver's remaining pickups are marked not-offered.
   -- Only when the client actually answered and a real timer exists
   -- (Compat.after runs at once without one, which proves nothing).
-  if isList and #available == 0 and answered and npcId and C and C.after
-    and C.hasTimer and C.hasTimer() then
+  if isList and #available == 0 and canRecheck then
     local token = emptyRecheckToken
+    last.recheck = "waiting"
     C.after(Events.EMPTY_LIST_RECHECK, function()
       if token ~= emptyRecheckToken then
+        last.recheck = "voided by a newer window"
         return
       end
-      if not (C.dialogueOpen and C.dialogueOpen()) or dialogueNpc() ~= npcId then
+      if not (C.dialogueOpen and C.dialogueOpen()) then
+        last.recheck = "window closed"
+        return
+      end
+      if dialogueNpc() ~= npcId then
+        last.recheck = "NPC changed"
         return
       end
       local again, againAnswered = {}, false
@@ -415,10 +432,12 @@ local function noteDialogue(reason)
         again = again or {}
       end
       if not againAnswered then
+        last.recheck = "re-read: no list API answered"
         return
       end
       local marked = ns.Availability.onDialogue(ns.lastWorld or world, again, npcId, npcName, nil, true,
         #again == 0)
+      last.recheck = "re-read " .. #again .. " offers, " .. (marked and "marked pickups" or "nothing new marked")
       if marked then
         resolveNow("unavailable")
       end

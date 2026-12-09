@@ -2017,24 +2017,89 @@ function Compat.ridingKnown()
   return nil
 end
 
--- The player's skill lines as a set of lowercase names ("herbalism" = true),
--- for profession-gated pickups (QuestDB.skillOk). Only on an English
--- client: the names are localized and the gate table is English, so any
--- other locale answers nil (unknown), which gates nothing. Also nil when
--- the API is missing or lists nothing.
-function Compat.skillNames()
+-- Professions TrueLevel can read, keyed by the lowercase name
+-- QuestDB.SKILL_BY_TITLE uses. skillLine is the locale-free skill-line ID
+-- GetProfessionInfo reports; spells are the Classic rank spells
+-- (Apprentice, Journeyman, Expert, Artisan), which a character knows only
+-- while it has the profession (0.17.33).
+Compat.PROFESSIONS = {
+  { name = "first aid", skillLine = 129, spells = { 3273, 3274, 7924, 10846 } },
+  { name = "mining", skillLine = 186, spells = { 2575, 2576, 3564, 10248 } },
+  { name = "herbalism", skillLine = 182, spells = { 2366, 2368, 3570, 11993 } },
+  { name = "skinning", skillLine = 393, spells = { 8613, 8617, 8618, 10768 } },
+  { name = "blacksmithing", skillLine = 164, spells = { 2018, 3100, 3538, 9785 } },
+  { name = "leatherworking", skillLine = 165, spells = { 2108, 3104, 3811, 10662 } },
+  { name = "tailoring", skillLine = 197, spells = { 3908, 3909, 3910, 12180 } },
+  { name = "engineering", skillLine = 202, spells = { 4036, 4037, 4038, 12656 } },
+  { name = "alchemy", skillLine = 171, spells = { 2259, 3101, 3464, 11611 } },
+  { name = "enchanting", skillLine = 333, spells = { 7411, 7412, 7413, 13920 } },
+  { name = "cooking", skillLine = 185, spells = { 2550, 3102, 3413, 18260 } },
+  { name = "fishing", skillLine = 356, spells = { 7620, 7731, 7732, 18248 } },
+}
+
+-- "Attack", which every character knows: a spell API that says no to it
+-- (and to every profession spell) is not really answering, so the spell
+-- source stays silent then.
+Compat.ALWAYS_KNOWN_SPELL = 6603
+
+local function englishClient()
+  local okLocale, locale = pcall(GetLocale or function() return nil end)
+  locale = okLocale and Compat.safeString(locale) or nil
+  return locale == "enUS" or locale == "enGB"
+end
+
+-- Source 1: GetProfessions + GetProfessionInfo (later clients). Matched by
+-- skill-line ID, so any locale works; by name only on an English client.
+-- Answers only when it finds at least one profession.
+local function skillsFromProfessions()
+  if type(GetProfessions) ~= "function" or type(GetProfessionInfo) ~= "function" then
+    return nil
+  end
+  local byLine = {}
+  for i = 1, #Compat.PROFESSIONS do
+    local p = Compat.PROFESSIONS[i]
+    byLine[p.skillLine] = p.name
+  end
+  local ok, a, b, c, d, e, f = pcall(GetProfessions)
+  if not ok then
+    return nil
+  end
+  local indexes = { a, b, c, d, e, f }
+  local out, any = {}, false
+  for slot = 1, 6 do
+    local index = plainNumber(indexes[slot])
+    if index then
+      local okInfo, name, _, _, _, _, _, skillLine = pcall(GetProfessionInfo, index)
+      if okInfo then
+        local key = byLine[plainNumber(skillLine) or -1]
+        name = Compat.safeString(name)
+        if not key and name and englishClient() then
+          key = string.lower(name)
+        end
+        if key then
+          out[key] = true
+          any = true
+        end
+      end
+    end
+  end
+  return any and out or nil
+end
+
+-- Source 2: the skill lines. Only on an English client (the names are
+-- localized and the gate table is English). Classic lists only the visible
+-- rows: a collapsed header hides its skills, so absence proves nothing.
+-- Unknown (nil) then, never expanded. Also nil when the API is missing or
+-- lists nothing (Forever lists nothing, 0.17.33).
+local function skillsFromSkillLines()
   if type(GetNumSkillLines) ~= "function" or type(GetSkillLineInfo) ~= "function" then
     return nil
   end
-  local okLocale, locale = pcall(GetLocale or function() return nil end)
-  locale = okLocale and Compat.safeString(locale) or nil
-  if locale ~= "enUS" and locale ~= "enGB" then
+  if not englishClient() then
     return nil
   end
   local ok, n = pcall(GetNumSkillLines)
   n = ok and plainNumber(n) or 0
-  -- Classic lists only the visible rows: a collapsed header hides its
-  -- skills, so absence proves nothing. Unknown (nil) then, never expanded.
   local out, any, sawExpanded = {}, false, false
   for i = 1, n do
     local okLine, name, isHeader, isExpanded = pcall(GetSkillLineInfo, i)
@@ -2055,6 +2120,80 @@ function Compat.skillNames()
     return nil
   end
   return any and out or nil
+end
+
+-- true when IsPlayerSpell or IsSpellKnown says the spell is known, false
+-- when one gave a plain "no" and none said yes, nil when neither answered.
+local function spellKnown(spellID)
+  local answered = false
+  local fns = { IsPlayerSpell, IsSpellKnown }
+  for i = 1, 2 do
+    local fn = fns[i]
+    if type(fn) == "function" then
+      local ok, v = pcall(fn, spellID)
+      if ok and v ~= nil and not Compat.isSecret(v) then
+        answered = true
+        if v then
+          return true
+        end
+      end
+    end
+  end
+  if answered then
+    return false
+  end
+  return nil
+end
+
+-- Source 3: spell knowledge over every rank spell of each profession, any
+-- locale. Answers when a profession spell is known, or when the API proves
+-- it works by knowing Attack (then the set is empty: no professions).
+local function skillsFromSpells()
+  if type(IsPlayerSpell) ~= "function" and type(IsSpellKnown) ~= "function" then
+    return nil
+  end
+  local out, any = {}, false
+  for i = 1, #Compat.PROFESSIONS do
+    local p = Compat.PROFESSIONS[i]
+    for j = 1, #p.spells do
+      if spellKnown(p.spells[j]) then
+        out[p.name] = true
+        any = true
+        break
+      end
+    end
+  end
+  if any or spellKnown(Compat.ALWAYS_KNOWN_SPELL) then
+    return out
+  end
+  return nil
+end
+
+-- Tried in order; the first source that answers wins (/tl probe prints
+-- which one).
+Compat.SKILL_SOURCES = {
+  { name = "professions", read = skillsFromProfessions },
+  { name = "skill lines", read = skillsFromSkillLines },
+  { name = "spells", read = skillsFromSpells },
+}
+
+-- The player's professions as a set of lowercase names ("herbalism" =
+-- true), for profession-gated pickups (QuestDB.skillOk), plus the name of
+-- the source that answered. nil, nil when no source can say: unknown, so
+-- nothing is gated.
+function Compat.readSkills()
+  for i = 1, #Compat.SKILL_SOURCES do
+    local src = Compat.SKILL_SOURCES[i]
+    local ok, set = pcall(src.read)
+    if ok and type(set) == "table" then
+      return set, src.name
+    end
+  end
+  return nil, nil
+end
+
+function Compat.skillNames()
+  return (Compat.readSkills())
 end
 
 -- /tl apicheck: which Mainline C_ functions and classic globals answer on
@@ -2203,6 +2342,8 @@ Compat.API_CHECK = {
   { "IsSpellKnown", function() return IsSpellKnown end },
   { "GetNumSkillLines", function() return GetNumSkillLines end },
   { "GetSkillLineInfo", function() return GetSkillLineInfo end },
+  { "GetProfessions", function() return GetProfessions end },
+  { "GetProfessionInfo", function() return GetProfessionInfo end },
   { "riding spell IDs known (RIDING_SPELLS)", function() return Compat.ridingKnown() end },
   { "GetNumSkillLines answers", function() return type(GetNumSkillLines) == "function" and select(2, pcall(GetNumSkillLines)) end },
   -- 0.17.14 settings sub-pages: which options API this client takes.

@@ -186,4 +186,145 @@ H.describe("0.17.32 Eric Brighthammer with nothing left to give", function()
       H.isNil(ns.Compat.skillNames())
     end)
   end)
+
+  -- 0.17.33: on Forever GetNumSkillLines lists nothing (Gregg's /run loop
+  -- printed no rows), so the gate never closed. Spell knowledge answers.
+  local HERB_APPRENTICE = 2366
+  local function knows(ids)
+    return function(spellID)
+      return ids[spellID] == true
+    end
+  end
+
+  H.it("spell fallback: an empty skill-line list falls through to the profession spells", function()
+    resetChar()
+    with({
+      GetLocale = function() return "enUS" end,
+      GetNumSkillLines = function() return 0 end,
+      GetSkillLineInfo = function() return nil end,
+      GetProfessions = NIL,
+      IsPlayerSpell = knows({ [HERB_APPRENTICE] = true, [6603] = true }),
+      IsSpellKnown = NIL,
+    }, function()
+      local s, source = ns.Compat.readSkills()
+      H.eq(source, "spells")
+      H.isTrue(s and s.herbalism == true or false, "Herbalism known by its Apprentice spell")
+      H.isNil(s["first aid"])
+      local w = kharanos({ skills = ns.Compat.skillNames() })
+      H.isFalse(ns.QuestDB.eligible(FIRST_AID, w), "Camping 101: First Aid gated without First Aid")
+      H.isFalse(ns.QuestDB.skillOk(FIRST_AID, w))
+      H.isTrue(ns.QuestDB.skillOk(HERB, w), "Camping 101: Herbalism allowed with Herbalism")
+      H.isFalse(anyEricPickup(resolve(w)), "no Camping 101 pickup left at Eric")
+    end)
+  end)
+
+  H.it("spell fallback: IsSpellKnown alone works, and a higher rank counts", function()
+    with({
+      GetNumSkillLines = NIL, GetSkillLineInfo = NIL, GetProfessions = NIL,
+      IsPlayerSpell = NIL,
+      IsSpellKnown = knows({ [3274] = true }),
+    }, function()
+      local s, source = ns.Compat.readSkills()
+      H.eq(source, "spells")
+      H.isTrue(s["first aid"] == true, "Journeyman First Aid")
+      H.isTrue(ns.QuestDB.skillOk(FIRST_AID, kharanos({ skills = s })))
+    end)
+  end)
+
+  H.it("spell fallback: an API that knows nothing, not even Attack, is not an answer", function()
+    with({
+      GetNumSkillLines = NIL, GetSkillLineInfo = NIL, GetProfessions = NIL,
+      IsPlayerSpell = function() return false end,
+      IsSpellKnown = NIL,
+    }, function()
+      H.isNil(ns.Compat.skillNames(), "unknown, so nothing is gated")
+    end)
+    with({
+      GetNumSkillLines = NIL, GetSkillLineInfo = NIL, GetProfessions = NIL,
+      IsPlayerSpell = knows({ [6603] = true }),
+      IsSpellKnown = NIL,
+    }, function()
+      local s = ns.Compat.skillNames()
+      H.notNil(s, "Attack known: the API works, and there are no professions")
+      H.isNil(next(s))
+      H.isFalse(ns.QuestDB.skillOk(FIRST_AID, kharanos({ skills = s })))
+    end)
+  end)
+
+  H.it("GetProfessions answers first, by skill-line ID", function()
+    with({
+      GetLocale = function() return "deDE" end,
+      GetProfessions = function() return 1, nil, nil, nil, 2 end,
+      GetProfessionInfo = function(i)
+        if i == 1 then return "Kräuterkunde", 0, 1, 75, 1, 0, 182 end
+        return "Kochkunst", 0, 1, 75, 1, 0, 185
+      end,
+      IsPlayerSpell = knows({ [3273] = true, [6603] = true }),
+    }, function()
+      local s, source = ns.Compat.readSkills()
+      H.eq(source, "professions")
+      H.isTrue(s.herbalism == true and s.cooking == true)
+      H.isNil(s["first aid"], "the spell source is not consulted once professions answered")
+    end)
+  end)
+
+  H.it("all sources missing: unknown, no gate", function()
+    resetChar()
+    with({
+      GetProfessions = NIL, GetProfessionInfo = NIL,
+      GetNumSkillLines = NIL, GetSkillLineInfo = NIL,
+      IsPlayerSpell = NIL, IsSpellKnown = NIL,
+    }, function()
+      local s, source = ns.Compat.readSkills()
+      H.isNil(s)
+      H.isNil(source)
+      local w = kharanos({ skills = ns.Compat.skillNames(), target = true })
+      H.isTrue(ns.QuestDB.eligible(FIRST_AID, w), "Camping 101: First Aid stays eligible")
+      H.isTrue(isEricPickup(resolve(w).current), "Eric still ranks first, as before the gate")
+    end)
+  end)
+
+  H.it("every Camping 101 title gates on a profession the readers know", function()
+    local known = {}
+    for i = 1, #ns.Compat.PROFESSIONS do
+      local p = ns.Compat.PROFESSIONS[i]
+      known[p.name] = true
+      H.eq(#p.spells, 4, p.name .. " has four rank spells")
+    end
+    for title, skill in pairs(ns.QuestDB.SKILL_BY_TITLE) do
+      H.isTrue(known[skill] == true, title .. " -> " .. skill)
+    end
+  end)
+
+  H.it("/tl probe prints the skill source, the window and the marks", function()
+    resetChar()
+    ns.Availability.mark(LEATHER, "not-offered", { npc = ERIC })
+    local savedNpc, savedEvents, savedSlash = ns.Compat.unitNpcId, ns.Events, ns.Slash
+    with({ SlashCmdList = {} }, function()
+      assert(loadfile((TrueLevelRoot or ".") .. "/Slash.lua"))()
+    end)
+    ns.Compat.unitNpcId = function(unit)
+      return unit == "target" and ERIC or nil
+    end
+    ns.Events = { lastDialogue = { reason = "gossip", npcId = ERIC, npcName = "Eric Brighthammer",
+      answered = true, count = 0, recheck = "re-read 0 offers, marked pickups" } }
+    local ok, err = pcall(function()
+      with({
+        GetNumSkillLines = NIL, GetSkillLineInfo = NIL, GetProfessions = NIL,
+        IsPlayerSpell = knows({ [HERB_APPRENTICE] = true }), IsSpellKnown = NIL,
+      }, function()
+        local lines = ns.Slash.probeLines()
+        H.eq(#lines, 4)
+        H.eq(lines[1], "skills: spells -> herbalism")
+        H.eq(lines[2], "window: none")
+        H.isTrue(lines[3]:find("answered true, 0 available, re-check re-read 0 offers", 1, true) ~= nil, lines[3])
+        H.isTrue(lines[4]:find("target 265813", 1, true) ~= nil, lines[4])
+        H.isTrue(lines[4]:find("96031", 1, true) ~= nil, lines[4])
+      end)
+    end)
+    ns.Compat.unitNpcId, ns.Events, ns.Slash = savedNpc, savedEvents, savedSlash
+    if not ok then
+      error(err, 0)
+    end
+  end)
 end)

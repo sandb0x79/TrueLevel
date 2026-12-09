@@ -393,6 +393,58 @@ H.describe("giver with nothing to say, and direct quest frames", function()
     H.isTrue(ns.Availability.isConfirmed(990215))
   end)
 
+  -- 0.17.33: the same path with the real Compat list read and window check:
+  -- C_GossipInfo.GetAvailableQuests answers an empty table and GossipFrame
+  -- shows only greeting text ("Greetings, traveler."). The event must reach
+  -- the re-check with answered true, and the re-check must mark.
+  local function realGossip(gossipShown, getAvailable)
+    setup()
+    target(THORSEN, "Private Thorsen")
+    ids.npc = THORSEN
+    MockPlayer.npcName = "Private Thorsen"
+    ns.Compat.availableQuests = saved.availableQuests
+    local prev = { C_GossipInfo = C_GossipInfo, GossipFrame = GossipFrame,
+      GetGossipAvailableQuests = GetGossipAvailableQuests }
+    local ok, err = pcall(function()
+      C_GossipInfo = { GetAvailableQuests = getAvailable, GetText = function() return "Greetings, traveler." end }
+      GetGossipAvailableQuests = nil
+      GossipFrame = { IsShown = function() return gossipShown.now end }
+      fire("GOSSIP_SHOW")
+      local last = ns.Events.lastDialogue
+      H.eq(last.reason, "gossip")
+      H.eq(last.answered, true, "C_GossipInfo answered")
+      H.eq(last.count, 0)
+      H.eq(last.npcId, THORSEN)
+      H.eq(last.recheck, "waiting", "the empty list schedules the re-check")
+      H.isNil(ns.Availability.getMark(990215), "nothing marked at the event itself")
+      if gossipShown.closeAt then
+        advance(gossipShown.closeAt)
+        gossipShown.now = false
+      end
+      advance(ns.Events.EMPTY_LIST_RECHECK)
+    end)
+    C_GossipInfo, GossipFrame, GetGossipAvailableQuests =
+      prev.C_GossipInfo, prev.GossipFrame, prev.GetGossipAvailableQuests
+    if not ok then
+      error(err, 0)
+    end
+  end
+
+  H.it("real list read: a greeting-only gossip (C_GossipInfo answers {}) marks after the re-check", function()
+    realGossip({ now = true }, function() return {} end)
+    local mark = ns.Availability.getMark(990215)
+    H.notNil(mark)
+    H.eq(mark.reason, "not-offered")
+    H.eq(ns.Events.lastDialogue.recheck, "re-read 0 offers, marked pickups")
+    H.eq(current().id, "far-a")
+  end)
+
+  H.it("negative control: real list read, the gossip closed before the re-check marks nothing", function()
+    realGossip({ now = true, closeAt = 0.1 }, function() return {} end)
+    H.isNil(ns.Availability.getMark(990215))
+    H.eq(ns.Events.lastDialogue.recheck, "window closed")
+  end)
+
   H.it("restores stubs", function()
     CreateFrame = saved.CreateFrame
     C_Timer = saved.C_Timer
