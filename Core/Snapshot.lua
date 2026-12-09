@@ -34,6 +34,7 @@ function Snapshot.empty()
     mouseoverNpcName = nil,
     dialogQuestID = nil,
     availableQuests = nil,
+    questTimers = nil, -- questID -> seconds left (Compat.questTimers)
     itemCount = {},
   }
 end
@@ -287,6 +288,16 @@ function Snapshot.capture(guide)
         }
       end
     end
+  end
+  -- 0.17.31 timed quests: seconds left per running quest timer (nil when
+  -- the client has no timer API). The planner pins the soonest one.
+  if C.questTimers then
+    local logIds = {}
+    for q in pairs(world.onQuest) do
+      logIds[#logIds + 1] = q
+    end
+    table.sort(logIds)
+    world.questTimers = C.questTimers(logIds)
   end
   -- 0.17.4 log-full hint (Core/Cleanup.lua): quests in the log and the cap.
   -- Collapsed headers hide entries from the scan, so the client's quest

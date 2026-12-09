@@ -1434,6 +1434,68 @@ function Planner.escortStep(world, progress)
   return nil
 end
 
+-- 0.17.31 timed quests. A quest whose timer is running (world.questTimers,
+-- questID -> seconds left) outranks every other step until the timer runs
+-- out, the quest fails or it is turned in: its turn-in when the log says
+-- complete, else its objective. A failed or skipped quest never pins.
+function Planner.timedQuestIds(world, progress)
+  local ids = {}
+  local timers = world and world.questTimers
+  if type(timers) ~= "table" or not world.onQuest then
+    return ids
+  end
+  for id, left in pairs(timers) do
+    local q = world.onQuest[id]
+    local skipped = progress and progress.skippedQuests and progress.skippedQuests[id]
+    if q and not q.failed and not skipped and type(left) == "number" and left > 0 then
+      ids[#ids + 1] = id
+    end
+  end
+  -- Soonest timer first; ties by id so the pick is stable.
+  table.sort(ids, function(a, b)
+    if timers[a] ~= timers[b] then
+      return timers[a] < timers[b]
+    end
+    return a < b
+  end)
+  return ids
+end
+
+-- "1:36" for 96 seconds, "12:05" for 725.
+function Planner.formatTimeLeft(seconds)
+  local s = math.max(0, math.floor(tonumber(seconds) or 0))
+  return string.format("%d:%02d", math.floor(s / 60), s % 60)
+end
+
+-- The candidate step to pin for the soonest running timer, or nil. The
+-- returned table is a copy marked timed = true with timeLeft (seconds at
+-- capture), so the candidate list itself is never edited.
+function Planner.timedStep(cands, world, progress)
+  local ids = Planner.timedQuestIds(world, progress)
+  for i = 1, #ids do
+    local id = ids[i]
+    local want = world.onQuest[id].complete and "turnin" or "complete"
+    local found
+    for j = 1, #(cands or {}) do
+      local st = cands[j].step
+      if st.quest == id and st.kind == want then
+        found = cands[j]
+        break
+      end
+    end
+    if found then
+      local copy = {}
+      for k, v in pairs(found.step) do
+        copy[k] = v
+      end
+      copy.timed = true
+      copy.timeLeft = world.questTimers[id]
+      return copy, found.index
+    end
+  end
+  return nil
+end
+
 -- 0.13.0 vendor stops (Core/Vendor.lua): near the merchant a stop beats
 -- far steps (50) and loses to every nearby quest step (all below 49);
 -- farther away it only wins when nothing else is left.
@@ -2064,6 +2126,11 @@ end
 local function reminderMayReplace(world, current)
   if not current then
     return true
+  end
+  -- 0.17.31: a pinned step (escort in progress, running quest timer)
+  -- is never hidden behind a reminder.
+  if current.escort or current.timed then
+    return false
   end
   local dest = current.where and current.where.mapID
   if not dest then
@@ -3219,11 +3286,22 @@ function Planner.plan(guide, world, progress, reasons)
     currentMeta = { step = escort, index = 0, escort = true }
     headingWhere = nil
   end
+  -- 0.17.31: next, a running quest timer (the turn-in or objective of the
+  -- soonest timed quest), ahead of everything but an escort in progress.
+  local timed, timedIndex
+  if not escort then
+    timed, timedIndex = Planner.timedStep(cands, world, progress)
+  end
+  if timed then
+    current = timed
+    currentMeta = { step = timed, index = timedIndex, timed = true }
+  end
+  local pinned = escort or timed
   phase()
   -- 0.10.0 crowd check: names an alternate and, with auto-switch on,
   -- demotes the crowded step and re-picks. Runs on the player-ranked list.
   local crowd
-  if not escort and current then
+  if not pinned and current then
     crowd = Planner.crowdCheck(current, ranked, from, world, guide, focus)
     if crowd and ns.Crowd.autoSwitch() then
       -- Demote, re-pick, and keep the demotion only when the pick really
@@ -3253,6 +3331,7 @@ function Planner.plan(guide, world, progress, reasons)
   phase()
   local currentIndex = currentMeta and currentMeta.index or nil
   local whyPick = escort and "Escort in progress: stay with the NPC"
+    or timed and ("Timed quest: " .. Planner.formatTimeLeft(timed.timeLeft) .. " left, do it first")
     or appendChain(describePick(current, currentMeta, ranked, from), current, from)
   local skippedBit = skippedOverLevelWhy(ranked, from, current)
   if skippedBit then
@@ -3462,7 +3541,7 @@ function Planner.plan(guide, world, progress, reasons)
 
   -- 0.11.0: this zone is done for your level; say so, never an optional
   -- curated step elsewhere.
-  if not escort then
+  if not pinned then
     local done = Planner.zoneDoneStep(world, guide, byMap, current, droppedZone)
     if done then
       -- The replaced pick (optional, or a zone that is all Later) and its
@@ -3485,7 +3564,7 @@ function Planner.plan(guide, world, progress, reasons)
   local classInfo
   if #classSteps > 0 then
     classInfo = { lines = classLines, steps = classSteps, all = classAll, isCurrent = false }
-    if not escort and current and (current.zoneDone or current.zoneAdvice) then
+    if not pinned and current and (current.zoneDone or current.zoneAdvice) then
       -- The travel advice stays the pick. A class quest takes over only
       -- inside the advised leg (the advised zone, or the same continent as
       -- the player and the advised target); otherwise it rides as Next
