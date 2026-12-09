@@ -325,12 +325,54 @@ function QuestDB.classOffers(world, skippedQuests)
   return out
 end
 
+-- Pickups a giver only offers to a character who has a profession
+-- (0.17.32). The generated DB carries no skill column, so the gate is keyed
+-- by title: one row covers every zone's copy of the quest (Eric
+-- Brighthammer in Kharanos gives the Dun Morogh ones). Values are the
+-- lowercase skill-line name Compat.skillNames reports.
+QuestDB.SKILL_BY_TITLE = {
+  ["Camping 101: Alchemy"] = "alchemy",
+  ["Camping 101: Blacksmithing"] = "blacksmithing",
+  ["Camping 101: Enchanting"] = "enchanting",
+  ["Camping 101: Engineering"] = "engineering",
+  ["Camping 101: Herbalism"] = "herbalism",
+  ["Camping 101: Leatherworking"] = "leatherworking",
+  ["Camping 101: Mining"] = "mining",
+  ["Camping 101: Skinning"] = "skinning",
+  ["Camping 101: Tailoring"] = "tailoring",
+  ["Camping 101: Cooking"] = "cooking",
+  ["Camping 101: First Aid"] = "first aid",
+  ["Camping 101: Fishing"] = "fishing",
+}
+
+-- The skill a pickup needs, or nil.
+function QuestDB.requiredSkill(id)
+  local q = QuestDB.row(id)
+  return q and QuestDB.SKILL_BY_TITLE[q[1]] or nil
+end
+
+-- True unless the quest needs a skill and world.skills (a set of lowercase
+-- skill names, nil when the client could not say) lacks it. Unknown skills
+-- gate nothing.
+function QuestDB.skillOk(id, world)
+  local skills = world and world.skills
+  if type(skills) ~= "table" then
+    return true
+  end
+  local need = QuestDB.requiredSkill(id)
+  return need == nil or skills[need] == true
+end
+
 function QuestDB.eligible(id, world)
   local q = QuestDB.row(id)
   if not q then
     return false
   end
   world = world or {}
+  -- A quest already in the log stays eligible; the gate is for pickups.
+  if not (world.onQuest and world.onQuest[id]) and not QuestDB.skillOk(id, world) then
+    return false
+  end
   local fac = QuestDB.factionOf(q[4])
   if fac and world.faction and fac ~= world.faction then
     return false
@@ -525,6 +567,30 @@ function QuestDB.questsStartingOn(mapID)
     return nil
   end
   return startersByMap[mapID]
+end
+
+-- Quest ids this NPC starts (field 9) among the quests that start on
+-- mapID. Availability.onDialogue uses it to judge DB-generated pickups,
+-- which are not guide steps.
+function QuestDB.startedByNpc(npcId, mapID)
+  local out = {}
+  local ids = npcId and QuestDB.questsStartingOn(mapID)
+  if not ids then
+    return out
+  end
+  for i = 1, #ids do
+    local q = QuestDB.row(ids[i])
+    local starters = q and q[9]
+    if type(starters) == "table" then
+      for j = 1, #starters do
+        if starters[j] == npcId then
+          out[#out + 1] = ids[i]
+          break
+        end
+      end
+    end
+  end
+  return out
 end
 
 function QuestDB.backbone(faction)
