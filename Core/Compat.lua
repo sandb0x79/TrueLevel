@@ -2010,6 +2010,34 @@ function Compat.ridingKnown()
   return nil
 end
 
+-- The player's skill lines as a set of lowercase names ("herbalism" = true),
+-- for profession-gated pickups (QuestDB.skillOk). Only on an English
+-- client: the names are localized and the gate table is English, so any
+-- other locale answers nil (unknown), which gates nothing. Also nil when
+-- the API is missing or lists nothing.
+function Compat.skillNames()
+  if type(GetNumSkillLines) ~= "function" or type(GetSkillLineInfo) ~= "function" then
+    return nil
+  end
+  local okLocale, locale = pcall(GetLocale or function() return nil end)
+  locale = okLocale and Compat.safeString(locale) or nil
+  if locale ~= "enUS" and locale ~= "enGB" then
+    return nil
+  end
+  local ok, n = pcall(GetNumSkillLines)
+  n = ok and plainNumber(n) or 0
+  local out, any = {}, false
+  for i = 1, n do
+    local okLine, name = pcall(GetSkillLineInfo, i)
+    name = okLine and Compat.safeString(name) or nil
+    if name then
+      out[string.lower(name)] = true
+      any = true
+    end
+  end
+  return any and out or nil
+end
+
 -- /tl apicheck: which Mainline C_ functions and classic globals answer on
 -- this client. One line each, "yes" or "no".
 Compat.API_CHECK = {

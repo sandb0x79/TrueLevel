@@ -165,6 +165,8 @@ function Snapshot.capture(guide)
   if not C then
     return world
   end
+  -- Lowercase skill-line names, or nil when unknown (QuestDB.skillOk).
+  world.skills = C.skillNames and C.skillNames() or nil
 
   local ids = collectQuestIds(guide)
   if ns.QuestDB and ns.QuestDB.ready() then

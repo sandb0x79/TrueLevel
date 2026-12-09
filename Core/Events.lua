@@ -331,6 +331,10 @@ end
 -- there is only one thing to show.
 local listSeen = false
 local interactionToken = 0
+-- noteDialogue's empty-list re-check: seconds to wait, and a token that
+-- any later window bumps so a stale re-check does nothing.
+Events.EMPTY_LIST_RECHECK = 0.5
+local emptyRecheckToken = 0
 
 function Events.interactionEnded()
   listSeen = false
@@ -380,8 +384,32 @@ local function noteDialogue(reason)
     available = { { questID = dialogQuestID } }
     fullList = true
   end
+  -- Any newer window voids a pending empty-list re-check.
+  emptyRecheckToken = emptyRecheckToken + 1
   if ns.Availability and ns.Availability.onDialogue then
     ns.Availability.onDialogue(world, available, npcId, npcName, dialogQuestID, fullList)
+  end
+  -- 0.17.32: a gossip / greeting that lists no quest at all ("Greetings,
+  -- traveler." from Eric Brighthammer) proves nothing at the event: the
+  -- list may not have populated yet. Read it again a moment later; if the
+  -- window is still open on the same NPC and still empty, that is the whole
+  -- offer, so the giver's remaining pickups are marked not-offered.
+  if isList and #available == 0 and npcId and C and C.after then
+    local token = emptyRecheckToken
+    C.after(Events.EMPTY_LIST_RECHECK, function()
+      if token ~= emptyRecheckToken then
+        return
+      end
+      if not (C.dialogueOpen and C.dialogueOpen()) or dialogueNpc() ~= npcId then
+        return
+      end
+      local again = C.availableQuests and C.availableQuests(reason) or {}
+      local marked = ns.Availability.onDialogue(ns.lastWorld or world, again, npcId, npcName, nil, true,
+        #again == 0)
+      if marked then
+        resolveNow("unavailable")
+      end
+    end)
   end
 end
 

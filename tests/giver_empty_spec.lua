@@ -299,6 +299,57 @@ H.describe("giver with nothing to say, and direct quest frames", function()
   end)
 
   -- Restore the shared stubs for the specs that run after this file.
+  -- 0.17.32: an empty gossip is re-read a moment later; still open and
+  -- still empty is the whole offer (Eric Brighthammer, Kharanos).
+  local function emptyGossip(open)
+    setup()
+    target(THORSEN, "Private Thorsen")
+    ids.npc = THORSEN
+    MockPlayer.npcName = "Private Thorsen"
+    offers.gossip = {}
+    local savedOpen = ns.Compat.dialogueOpen
+    local ok, err = pcall(function()
+      ns.Compat.dialogueOpen = function()
+        return open.now
+      end
+      fire("GOSSIP_SHOW")
+      H.isNil(ns.Availability.getMark(990215), "nothing marked at the event itself")
+      if open.populate then
+        offers.gossip = open.populate
+      end
+      if open.closeAt then
+        advance(open.closeAt)
+        open.now = false
+      end
+      advance(ns.Events.EMPTY_LIST_RECHECK)
+    end)
+    ns.Compat.dialogueOpen = savedOpen
+    if not ok then
+      error(err, 0)
+    end
+  end
+
+  H.it("an empty gossip still open and empty after the re-check marks the giver's pickup", function()
+    emptyGossip({ now = true })
+    local mark = ns.Availability.getMark(990215)
+    H.notNil(mark)
+    H.eq(mark.reason, "not-offered")
+    H.isTrue(resolves > 0, "re-planned")
+    H.eq(current().id, "far-a")
+  end)
+
+  H.it("negative control: the gossip closed before the re-check marks nothing", function()
+    emptyGossip({ now = true, closeAt = 0.1 })
+    H.isNil(ns.Availability.getMark(990215))
+    H.eq(current().id, "thorsen-a")
+  end)
+
+  H.it("a list that populated late is judged as the real list (offered, so confirmed)", function()
+    emptyGossip({ now = true, populate = { { questID = 990215, title = "Jungle Secrets" } } })
+    H.isNil(ns.Availability.getMark(990215))
+    H.isTrue(ns.Availability.isConfirmed(990215))
+  end)
+
   H.it("restores stubs", function()
     CreateFrame = saved.CreateFrame
     C_Timer = saved.C_Timer

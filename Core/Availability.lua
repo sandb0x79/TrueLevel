@@ -240,15 +240,36 @@ Availability.stepGiverMatches = stepGiverMatches
 -- is still listed, so a later offer can confirm it and clear the mark.
 local function pendingAcceptsForNpc(npcId, npcName, guide, world, progress)
   local out = {}
-  if not guide or not guide.steps then
-    return out
-  end
-  for i = 1, #guide.steps do
-    local step = guide.steps[i]
-    if step.kind == "accept" and step.quest then
+  local seen = {}
+  local function consider(step)
+    if step.kind == "accept" and step.quest and not seen[step.quest] then
       local blocked = Availability.pickupBlocked(step.quest, world, progress)
       if (not blocked or blocked == "not-offered") and stepGiverMatches(step, npcId, npcName) then
+        seen[step.quest] = true
         out[#out + 1] = step
+      end
+    end
+  end
+  if guide and guide.steps then
+    for i = 1, #guide.steps do
+      consider(guide.steps[i])
+    end
+  end
+  -- 0.17.32: the planner also offers DB pickups (QuestDB.candidates) that
+  -- are not guide steps; this NPC's eligible ones count too, or an empty
+  -- giver keeps "Talk to <giver>" forever (Eric Brighthammer, Kharanos).
+  local Q = ns.QuestDB
+  if npcId and Q and Q.startedByNpc and Q.eligible then
+    local mapID = world.mapID
+    if ns.Planner and ns.Planner.zoneMapID then
+      mapID = ns.Planner.zoneMapID(mapID) or mapID
+    end
+    local ids = Q.startedByNpc(npcId, mapID)
+    for i = 1, #ids do
+      local id = ids[i]
+      if not seen[id] and Q.eligible(id, world) and not (Q.isDungeon and Q.isDungeon(id))
+        and not (Q.isRepeatable and Q.isRepeatable(id)) then
+        consider({ kind = "accept", quest = id, title = Q.name and Q.name(id) or nil })
       end
     end
   end
@@ -263,10 +284,11 @@ end
 -- complete) the right-click opened directly with no list first, where the
 -- one quest shown is the whole offer (Core/Events.lua noteDialogue). A quest
 -- frame reached from a list can confirm its quest but never mark the
--- others. An empty list is not
--- evidence either (stale API, or the list had not populated yet): it only
--- remembers the NPC for proximityMiss.
-function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID, fullList)
+-- others. An empty list on its own is not evidence (stale API, or the list
+-- had not populated yet): it only remembers the NPC for proximityMiss.
+-- emptyChecked is true when Events re-read the still-open window a moment
+-- later and it was still empty (0.17.32): that IS the whole offer, nothing.
+function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID, fullList, emptyChecked)
   world = world or ns.lastWorld or {}
   available = available or {}
   -- A window opened, so any no-dialogue watch on this NPC is void.
@@ -288,7 +310,7 @@ function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID
   end
   local marked = false
   local anyOffered = false
-  local canMark = fullList and #available > 0
+  local canMark = fullList and (#available > 0 or emptyChecked == true)
   for i = 1, #pending do
     local step = pending[i]
     local offered = Availability.gossipHasQuest(available, step.quest, step.title)
