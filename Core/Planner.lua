@@ -2021,12 +2021,137 @@ function Planner.partyBonus(step, world, mapID, ctx)
   return P.routeBonus(step.quest, zoneOf(mapID), world, list, zoneOf)
 end
 
-local function describePick(current, meta, ranked, world)
+-- 0.17.35 town stops first. In Kharanos, "Flintfire's Shipment" (its
+-- yeti cave is outside town, but the aimed cave edge was 59 yd off) sat
+-- in the same nearby band (weight 10 + yd/1000) as the ready turn-in at
+-- Ragnar and the airfield pickups, and won on distance. A town is the
+-- nearest same-zone inn within TOWN_YARDS of the player, centred on its
+-- innkeeper (DB/InnkeepersGen.lua). While you are in one, ready
+-- turn-ins and required pickups within TOWN_YARDS of the innkeeper rank
+-- ahead of any objective whose area lies outside the town; among town
+-- stops the order stays nearest first. Timed and escort pins run later
+-- in Planner.plan and still win. Far turn-ins are never town stops, so
+-- this never pulls you across the zone.
+Planner.TOWN_YARDS = 250
+-- Town stops beyond WHILE_HERE (weights below 1) rank at 5 + yd/1000:
+-- ahead of the nearby band (10), and an objective outside town is
+-- pushed to at least OUT_OF_TOWN_WEIGHT, behind every town stop.
+Planner.TOWN_STOP_WEIGHT = 5
+Planner.OUT_OF_TOWN_WEIGHT = 10
+
+-- The town you are standing in: { name, where } or nil.
+function Planner.currentTown(world, zone)
+  local inns = ns.TravelDB and ns.TravelDB.inns
+  local keepers = ns.TravelDB and ns.TravelDB.innkeepers
+  if not world or not world.x or not zone or not inns or not keepers then
+    return nil
+  end
+  local here = Planner.zoneMapID(world.mapID) or world.mapID
+  if here ~= zone then
+    return nil
+  end
+  local best, bestYards
+  local names = {}
+  for name in pairs(keepers) do
+    names[#names + 1] = name
+  end
+  table.sort(names)
+  for i = 1, #names do
+    local name = names[i]
+    local k = keepers[name]
+    local sideOk = not ns.Travel or not ns.Travel.innSideOk or ns.Travel.innSideOk(k, world.faction)
+    if inns[name] == zone and sideOk then
+      local where = { mapID = zone, x = k[2], y = k[3], map = name, npc = k[1] }
+      local d = Planner.stepYards({ where = where }, world)
+      if d <= Planner.TOWN_YARDS and (not bestYards or d < bestYards) then
+        best, bestYards = { name = name, where = where }, d
+      end
+    end
+  end
+  return best
+end
+
+local function townYards(town, mapID, x, y)
+  return Planner.stepYards({ where = { mapID = mapID, x = x, y = y } }, town.where, town.where)
+end
+
+-- A ready turn-in or required pickup whose NPC stands in the town. Grey,
+-- over-level, elite (solo) and unverified steps keep their own weight.
+function Planner.isTownStop(step, world, town)
+  if not town or not step or step.optional or step.vendorStop then
+    return false
+  end
+  if step.kind ~= "turnin" and step.kind ~= "accept" then
+    return false
+  end
+  local w = step.where
+  if not w or not w.x then
+    return false
+  end
+  if Planner.isDeferred(step, world) or Planner.isGrey(step, world) or Planner.isLowConfidence(step, world)
+    or Planner.shouldDeprioritize(step, world) then
+    return false
+  end
+  return townYards(town, w.mapID or town.where.mapID, w.x, w.y) <= Planner.TOWN_YARDS
+end
+
+-- An objective (complete / use) whose every area, or its target when it
+-- has no area, lies outside the town. The aimed edge is not the test:
+-- the Grizzled Den edge sits near Kharanos while the yetis do not.
+function Planner.isOutOfTownObjective(step, town)
+  if not town or not step or (step.kind ~= "complete" and step.kind ~= "use") then
+    return false
+  end
+  local area = step.area
+  if type(area) == "table" and #area > 0 then
+    for i = 1, #area do
+      local c = area[i]
+      local ui, x, y = c.mapID or c.ui or c[1], c.x or c[2], c.y or c[3]
+      if x and y and townYards(town, ui or town.where.mapID, x, y) <= Planner.TOWN_YARDS then
+        return false
+      end
+    end
+    return true
+  end
+  local w = step.where
+  if not w or not w.x then
+    return false
+  end
+  return townYards(town, w.mapID or town.where.mapID, w.x, w.y) > Planner.TOWN_YARDS
+end
+
+-- The rank weight after the town rule; unchanged outside a town.
+function Planner.townWeight(e, world, town)
+  local weight = e.weight or 50
+  if not town then
+    return weight
+  end
+  if Planner.isTownStop(e.step, world, town) then
+    return math.min(weight, Planner.TOWN_STOP_WEIGHT + (e.yards or 0) / 1000)
+  end
+  if weight < Planner.OUT_OF_TOWN_WEIGHT and Planner.isOutOfTownObjective(e.step, town) then
+    return Planner.OUT_OF_TOWN_WEIGHT + (e.yards or 0) / 1000
+  end
+  return weight
+end
+
+local function describePick(current, meta, ranked, world, town)
   if not current then
     return nil
   end
   if Planner.hearthHelps(world, current) then
     return "Hearth to " .. (current.where.map or "your bind") .. " (faster than running)"
+  end
+  if town and Planner.isTownStop(current, world, town) then
+    local n = 0
+    for i = 1, #ranked do
+      if Planner.isTownStop(ranked[i].step, world, town) then
+        n = n + 1
+      end
+    end
+    if n > 1 then
+      return "Town stops first (" .. n .. " in " .. town.name .. ")"
+    end
   end
   local yards = Planner.stepYards(current, world)
   if yards <= Planner.NEAR_YARDS then
@@ -3146,6 +3271,9 @@ function Planner.plan(guide, world, progress, reasons)
   phase()
   local headingWhere
   local partyCache = {}
+  -- 0.17.35: the town you stand in, read once from the player position
+  -- (not the Next anchor), so the town rule ranks Next the same way.
+  local town = Planner.currentTown(from, focus)
   local function decorate(fromPos)
     for i = 1, #ranked do
       -- 0.16.7 sliced re-plan safe point. A heavy body (score, holds,
@@ -3174,6 +3302,7 @@ function Planner.plan(guide, world, progress, reasons)
         and Planner.deliveryOnTheWay(e.step, from, ranked) then
         e.weight = Planner.ON_THE_WAY_WEIGHT + (e.yards or 0) / 10000
       end
+      e.weight = Planner.townWeight(e, from, town)
     end
   end
   local function rankFrom(fromPos)
@@ -3392,7 +3521,7 @@ function Planner.plan(guide, world, progress, reasons)
       .. (escort.timeLeft and (" (" .. Planner.formatTimeLeft(escort.timeLeft) .. " left)") or ""))
     or timed and ("Timed quest: " .. Planner.formatTimeLeft(timed.timeLeft) .. " left, do it first")
     or escortDone and "Escort done: turn it in first"
-    or appendChain(describePick(current, currentMeta, ranked, from), current, from)
+    or appendChain(describePick(current, currentMeta, ranked, from, town), current, from)
   local skippedBit = skippedOverLevelWhy(ranked, from, current)
   if skippedBit then
     if whyPick and whyPick ~= "" then
