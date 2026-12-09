@@ -139,11 +139,71 @@ function QuestDB.classOk(classes, classFile)
   return bitset(classes, bit)
 end
 
+-- How many known classes a RequiredClasses mask names.
+local function classCount(mask)
+  mask = tonumber(mask) or 0
+  local n = 0
+  for _, bit in pairs(CLASS_BIT) do
+    if bitset(mask, bit) then
+      n = n + 1
+    end
+  end
+  return n
+end
+
 -- 0.14.0 class quests. A quest with a RequiredClasses mask (cMaNGOS
--- quest_template, Questie gap-fill) is a class quest.
+-- quest_template, Questie gap-fill) is a class quest. 0.17.30: only when
+-- the mask names 1 or 2 classes. A mask of 3 or more (Winter Veil's
+-- "A Gently Shaken Gift", 1490) is an event or misc quest, not a class
+-- quest; it still obeys classOk everywhere.
+function QuestDB.isClassMask(mask)
+  local n = classCount(mask)
+  return n >= 1 and n <= 2
+end
+
 function QuestDB.isClassQuest(id)
   local q = QuestDB.row(id)
-  return q and (tonumber(q[5]) or 0) ~= 0 or false
+  return q and QuestDB.isClassMask(q[5]) or false
+end
+
+-- 0.17.30: faction home zones (uiMapID, ns._QD.mapName): capitals and
+-- starting zones. Contested zones are absent and infer nothing.
+local HOME_FACTION = {
+  [1454] = "Horde", -- Orgrimmar
+  [1411] = "Horde", -- Durotar
+  [1456] = "Horde", -- Thunder Bluff
+  [1412] = "Horde", -- Mulgore
+  [1458] = "Horde", -- Undercity
+  [1420] = "Horde", -- Tirisfal Glades
+  [1421] = "Horde", -- Silverpine Forest
+  [1413] = "Horde", -- The Barrens
+  [1453] = "Alliance", -- Stormwind City
+  [1429] = "Alliance", -- Elwynn Forest
+  [1455] = "Alliance", -- Ironforge
+  [1426] = "Alliance", -- Dun Morogh
+  [1457] = "Alliance", -- Darnassus
+  [1438] = "Alliance", -- Teldrassil
+  [1432] = "Alliance", -- Loch Modan
+  [1436] = "Alliance", -- Westfall
+  [1439] = "Alliance", -- Darkshore
+}
+
+-- "Alliance", "Horde" or nil (contested or unknown zone).
+function QuestDB.homeFaction(mapID)
+  return mapID and HOME_FACTION[mapID] or nil
+end
+
+-- May a player of world.faction take this pickup? A races mask that names
+-- a faction is QuestDB.eligible's job. With races 0 (no faction), the
+-- pickup's zone decides: a home zone of the other faction drops it.
+-- Unknown player faction or a contested zone: true, nothing is guessed.
+function QuestDB.pickupFactionOk(id, step, world)
+  local q = QuestDB.row(id)
+  if not q or QuestDB.factionOf(q[4]) or not world or not world.faction then
+    return true
+  end
+  local home = QuestDB.homeFaction(step and step.where and step.where.mapID)
+  return not home or home == world.faction
 end
 
 -- True unless the DB row names other classes or races than the player's.
@@ -176,7 +236,7 @@ local function classQuestIds(classFile)
   if bit then
     for id, q in pairs(ns._QD.Q) do
       local mask = tonumber(q[5]) or 0
-      if mask ~= 0 and bitset(mask, bit) then
+      if QuestDB.isClassMask(mask) and bitset(mask, bit) then
         list[#list + 1] = id
       end
     end
@@ -196,7 +256,7 @@ local function waitsOnClassPred(id, world)
     classPred = {}
     for pid, q in pairs(ns._QD.Q) do
       local nxt = tonumber(q[8]) or 0
-      if nxt ~= 0 and (tonumber(q[5]) or 0) ~= 0 then
+      if nxt ~= 0 and QuestDB.isClassMask(q[5]) then
         classPred[nxt] = classPred[nxt] or {}
         classPred[nxt][#classPred[nxt] + 1] = pid
       end
@@ -223,7 +283,9 @@ end
 -- accept steps with a giver position. Empty when the class is unknown.
 -- Same gates as QuestDB.candidates (faction, race, level, prereqs,
 -- exclusive, breadcrumb, dungeon, repeatable) plus skipped, Later, grey,
--- and chain head first (waitsOnClassPred).
+-- chain head first (waitsOnClassPred), and 0.17.30 a races-0 pickup in the
+-- other faction's home zone dropped (pickupFactionOk). Every class hint
+-- (Planner.classOffers, classLines, bestClassStep) is built from this list.
 function QuestDB.classOffers(world, skippedQuests)
   local out = {}
   if not QuestDB.ready() or not world or not CLASS_BIT[world.class or ""] then
@@ -246,6 +308,7 @@ function QuestDB.classOffers(world, skippedQuests)
     if take then
       local step = QuestDB.makeStep("accept", id, world)
       if step and step.where and step.where.mapID
+        and QuestDB.pickupFactionOk(id, step, world)
         and not (P and P.isDeferred and P.isDeferred(step, world))
         and not (P and P.isGrey and P.isGrey(step, world)) then
         step.classQuest = true

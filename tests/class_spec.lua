@@ -385,3 +385,130 @@ H.describe("0.14.0 class quests: fix round", function()
     end
   end)
 end)
+
+-- 0.17.30 fix/class-faction: a level 1 dwarf priest in Coldridge Valley
+-- was told "Class quest available: A Gently Shaken Gift in Orgrimmar"
+-- (Winter Veil 8788, class mask 1490, races 0, starts in Orgrimmar).
+H.describe("0.17.30 class quest hints respect faction", function()
+  local DUN_MOROGH, UNDERCITY, STV = 1426, 1458, 1434
+  local GIFT = 8788
+  local UC_PRIEST, STV_PRIEST = 990001, 990002
+
+  local function dwarfPriest(level, mapID, x, y)
+    return world({
+      level = level, class = "PRIEST", race = "Dwarf", faction = "Alliance",
+      mapID = mapID, x = x, y = y,
+    })
+  end
+
+  local function undeadPriest(level, mapID, x, y)
+    return world({
+      level = level, class = "PRIEST", race = "Scourge", faction = "Horde",
+      mapID = mapID, x = x, y = y,
+    })
+  end
+
+  local function offerIds(w)
+    local t = {}
+    local offers = ns.QuestDB.classOffers(w)
+    for i = 1, #offers do
+      t[#t + 1] = offers[i].quest
+    end
+    return t
+  end
+
+  -- A races-0 priest quest in `zone`, given by a real npc spawned there
+  -- so makeStep finds a giver position.
+  local function priestRow(title, zone, npc, level)
+    return { title, level or 10, 1, 0, 16, zone, 0, 0, { npc }, nil, nil, { npc }, nil, nil, nil, nil, nil, nil, nil, 0 }
+  end
+
+  local function withRows(rows, fn)
+    local Q = ns._QD.Q
+    for id, row in pairs(rows) do
+      Q[id] = row
+    end
+    ns.QuestDB.resetCaches()
+    local ok, err = pcall(fn)
+    for id in pairs(rows) do
+      Q[id] = nil
+    end
+    ns.QuestDB.resetCaches()
+    if not ok then
+      error(err, 0)
+    end
+  end
+
+  H.it("a class mask of 1 or 2 classes is a class quest, 3 or more is not", function()
+    H.isTrue(ns.QuestDB.isClassMask(16), "priest")
+    H.isTrue(ns.QuestDB.isClassMask(384), "mage + warlock")
+    H.isFalse(ns.QuestDB.isClassMask(13), "warrior + hunter + rogue")
+    H.isFalse(ns.QuestDB.isClassMask(1490), "six classes")
+    H.isFalse(ns.QuestDB.isClassMask(0), "no mask")
+    H.isTrue(ns.QuestDB.isClassQuest(8381), "2-bit mask 384 still a class quest")
+    H.isTrue(ns.QuestDB.isClassQuest(81919), "2-bit mask 1028 still a class quest")
+    H.isFalse(ns.QuestDB.isClassQuest(GIFT), "Winter Veil gift is not a class quest")
+    H.isFalse(ns.QuestDB.isClassQuest(8767))
+  end)
+
+  H.it("a 3+ class quest still obeys classOk", function()
+    H.isTrue(ns.QuestDB.classRaceOk(GIFT, { class = "PRIEST", race = "Dwarf" }))
+    H.isFalse(ns.QuestDB.classRaceOk(GIFT, { class = "WARRIOR", race = "Dwarf" }))
+  end)
+
+  H.it("a new dwarf priest in Coldridge Valley gets no Gently Shaken Gift line", function()
+    local w = dwarfPriest(1, DUN_MOROGH, 29.0, 71.0)
+    H.isFalse(contains(offerIds(w), GIFT), "not a class offer")
+    local g = ns.Registry.pickDefault({ faction = "Alliance", race = "Dwarf", level = 1, class = "PRIEST" })
+    local r = ns.Engine.resolve(g, w, ns.Progress.newEmpty())
+    local line = ns.Display.classLine(r) or ""
+    H.isFalse(line:find("Gently Shaken Gift", 1, true) ~= nil, line)
+    H.isFalse(contains(shownQuests(r), GIFT))
+  end)
+
+  H.it("a races-0 priest quest in Undercity is dropped for a dwarf, kept for an undead", function()
+    withRows({ [UC_PRIEST] = priestRow("Spec Undercity Priest", UNDERCITY, 5204) }, function()
+      H.isTrue(contains(offerIds(undeadPriest(10, UNDERCITY, 60.0, 50.0)), UC_PRIEST), "undead keeps it")
+      H.isFalse(contains(offerIds(dwarfPriest(10, DUN_MOROGH, 47.0, 52.0)), UC_PRIEST), "dwarf drops it")
+      local old = ns.QuestDB.pickupFactionOk
+      ns.QuestDB.pickupFactionOk = function() return true end
+      local ok, err = pcall(function()
+        H.isTrue(contains(offerIds(dwarfPriest(10, DUN_MOROGH, 47.0, 52.0)), UC_PRIEST),
+          "negative control: without the faction guard the dwarf is offered it")
+      end)
+      ns.QuestDB.pickupFactionOk = old
+      if not ok then
+        error(err, 0)
+      end
+    end)
+  end)
+
+  H.it("negative control: with both guards off the dwarf priest is offered the gift", function()
+    local oldMask, oldFac = ns.QuestDB.isClassMask, ns.QuestDB.pickupFactionOk
+    ns.QuestDB.isClassMask = function(mask) return (tonumber(mask) or 0) ~= 0 end
+    ns.QuestDB.pickupFactionOk = function() return true end
+    ns.QuestDB.resetCaches()
+    local ok, err = pcall(function()
+      H.isTrue(contains(offerIds(dwarfPriest(1, DUN_MOROGH, 29.0, 71.0)), GIFT))
+    end)
+    ns.QuestDB.isClassMask, ns.QuestDB.pickupFactionOk = oldMask, oldFac
+    ns.QuestDB.resetCaches()
+    if not ok then
+      error(err, 0)
+    end
+  end)
+
+  H.it("a races-0 priest quest in Stranglethorn is kept for both", function()
+    withRows({ [STV_PRIEST] = priestRow("Spec Stranglethorn Priest", STV, 2496, 32) }, function()
+      H.isTrue(contains(offerIds(undeadPriest(32, UNDERCITY, 60.0, 50.0)), STV_PRIEST), "undead keeps it")
+      H.isTrue(contains(offerIds(dwarfPriest(32, DUN_MOROGH, 47.0, 52.0)), STV_PRIEST), "dwarf keeps it")
+    end)
+  end)
+
+  H.it("home zones: capitals and starting zones only, contested infers nothing", function()
+    H.eq(ns.QuestDB.homeFaction(1454), "Horde", "Orgrimmar")
+    H.eq(ns.QuestDB.homeFaction(1426), "Alliance", "Dun Morogh")
+    H.eq(ns.QuestDB.homeFaction(STV), nil, "Stranglethorn")
+    H.eq(ns.QuestDB.homeFaction(nil), nil)
+  end)
+end)
