@@ -346,7 +346,8 @@ end
 -- the re-pick fell through to a pickup 900 yd away in Ironforge.
 -- The planner calls this at the top of every plan. True when one ended.
 function Crowd.dropFinished(world)
-  if not world or not world.onQuest then
+  -- An empty log is unknown (a transient capture), not "every quest done".
+  if not world or not world.onQuest or next(world.onQuest) == nil then
     return false
   end
   local any = false
