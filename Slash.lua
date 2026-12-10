@@ -85,7 +85,7 @@ function ns.Slash.calendarLine()
   if not titles then
     return "calendar " .. day .. ": no answer, event pickups hidden"
   end
-  local set = ns.QuestDB.eventsFromTitles(titles) or {}
+  local set = ns.QuestDB.eventsFromTitles(C.calendarHolidays()) or {}
   local events = {}
   for name in pairs(set) do
     events[#events + 1] = name

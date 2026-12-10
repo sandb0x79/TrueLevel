@@ -94,5 +94,7 @@ dofile(root .. "/tests/town_stops_spec.lua")
 dofile(root .. "/tests/local_before_city_spec.lua")
 dofile(root .. "/tests/profile_spec.lua")
 dofile(root .. "/tests/news_spec.lua")
+-- Last: it fires real ns.Events handlers, which an earlier spec loads.
+dofile(root .. "/tests/event_quests_r2_spec.lua")
 
 harness.summary()

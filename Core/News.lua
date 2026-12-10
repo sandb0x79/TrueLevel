@@ -13,7 +13,7 @@ ns.News = News
 
 -- Newest first. One plain-words line each, player language.
 News.NOTES = {
-  { v = "0.17.39", text = "Holiday and Scourge Invasion quests show only while the calendar has that event, and a giver who is not at the spot is set aside after about 20 s." },
+  { v = "0.17.39", text = "Holiday and Scourge Invasion quests show only while the calendar has that event, and a missing event giver is set aside for up to 10 min; profession quests need the profession." },
   { v = "0.17.38", text = "Crowd switches end when that quest is done, so your other objectives where you stand come back first." },
   { v = "0.17.37", text = "What's new notes and a changelog. Type /tl news to see them again." },
   { v = "0.17.36", text = "/tl profile export and /tl profile import copy your settings and skipped quests to another PC." },

@@ -4,8 +4,9 @@ Newest first. In game, `/tl news` shows the latest notes.
 
 ## 0.17.39
 - Holiday and Scourge Invasion quests (for example Investigate the Scourge of Ironforge, or the Festive Gift under the Ironforge tree) are suggested only while the in-game calendar shows that event today. If the calendar gives no answer they stay hidden. A quest already in your log stays in the route.
-- When you wait near a pickup giver's spot for about 20 seconds and the giver is nowhere to be seen, the guide sets that pickup aside and moves on. Talking to the giver brings it back.
-- `/tl probe` shows today's calendar holidays as TrueLevel reads them.
+- When you wait near a holiday or invasion pickup giver's spot for about 20 seconds (alive, out of combat) and the giver is nowhere to be seen, the guide sets that pickup aside for up to 10 minutes and moves on. Talking to the giver, changing zone or levelling up brings it back sooner. Ordinary quest givers are never set aside this way, and nothing is saved.
+- `/tl probe` shows today's calendar holidays as TrueLevel reads them. The calendar is read for the current month and re-read when it updates; holiday names are matched in English (the Darkmoon Faire also by its calendar icon).
+- Profession quests are suggested only to characters with that profession, for every quest the Questie data marks (141 quests, from `tools/build_skills.lua` into `DB/QuestSkills.lua`). For example, Supplying the Front at Tormus Deepforge needs Blacksmithing. Weapon skills and riding never hide a quest. This release adds a file to the addon: restart the game client after installing, a `/reload` is not enough.
 
 ## 0.17.38
 - When the guide switched you away from a crowded kill area, that switch now ends as soon as the crowded quest is done. Before, it kept your other objectives in the same spot hidden for up to 10 minutes and could send you to a pickup in Ironforge while you stood in Gol'Bolar Quarry with open objectives.

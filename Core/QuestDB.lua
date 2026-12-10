@@ -325,10 +325,13 @@ function QuestDB.classOffers(world, skippedQuests)
   return out
 end
 
--- Pickups a giver only offers to a character who has a profession
--- (0.17.32). The generated DB carries no skill column, so the gate is keyed
--- by title: one row covers every zone's copy of the quest (Eric
--- Brighthammer in Kharanos gives the Dun Morogh ones). Values are the
+-- Pickups a giver only offers to a character who has a profession.
+-- 0.17.39: DB/QuestSkills.lua (tools/build_skills.lua, Questie field 18)
+-- gives questID -> { skillLineId, value } for every quest; only skill lines
+-- in Compat.PROFESSIONS gate (weapon skills and riding never do), and only
+-- on having the profession, since Compat.readSkills reports no levels.
+-- SKILL_BY_TITLE (0.17.32) is the fallback for a quest with no data row,
+-- keyed by title so one row covers every zone's copy. Values are the
 -- lowercase skill-line name Compat.skillNames reports.
 QuestDB.SKILL_BY_TITLE = {
   ["Camping 101: Alchemy"] = "alchemy",
@@ -345,8 +348,26 @@ QuestDB.SKILL_BY_TITLE = {
   ["Camping 101: Fishing"] = "fishing",
 }
 
--- The skill a pickup needs, or nil.
+-- Profession name (lowercase) for a skill-line ID, or nil when the ID is
+-- not a profession TrueLevel can read.
+local function professionName(skillLine)
+  local C = ns.Compat
+  local list = C and C.PROFESSIONS or {}
+  for i = 1, #list do
+    if list[i].skillLine == skillLine then
+      return list[i].name
+    end
+  end
+  return nil
+end
+
+-- The profession a pickup needs (lowercase name), or nil. A data row wins,
+-- even when its skill is not a profession (then nothing is needed).
 function QuestDB.requiredSkill(id)
+  local data = ns._QD and ns._QD.SK and ns._QD.SK[id]
+  if data then
+    return professionName(data[1])
+  end
   local q = QuestDB.row(id)
   return q and QuestDB.SKILL_BY_TITLE[q[1]] or nil
 end
@@ -514,6 +535,9 @@ end
 
 -- Calendar holiday titles name the event in their own words ("Feast of
 -- Winter Veil", "Midsummer Fire Festival"): one lowercase fragment per event.
+-- English only: on a client in another language no title matches, so every
+-- event reads as not running (hidden) unless its texture matches below.
+-- Fragments use a plain apostrophe; titles are normalised to it first.
 QuestDB.EVENT_TITLES = {
   ["Winter Veil"] = "winter veil",
   ["Darkmoon Faire"] = "darkmoon",
@@ -530,20 +554,39 @@ QuestDB.EVENT_TITLES = {
   ["Day of the Dead"] = "day of the dead",
 }
 
+-- Holiday textures (GetHolidayInfo().texture file IDs) that name an event
+-- in any language. Only the Darkmoon Faire ones are known: Questie's
+-- DMF_CALENDAR_ICON_TEXTURES (Holidays/QuestieEvent.lua, start, ongoing and
+-- end). Calendar event IDs are not used: no verified list exists offline.
+QuestDB.EVENT_TEXTURES = {
+  [235446] = "Darkmoon Faire",
+  [235447] = "Darkmoon Faire",
+  [235448] = "Darkmoon Faire",
+}
+
 -- The event a quest belongs to, or nil for an ordinary quest.
 function QuestDB.eventOf(id)
   local ev = ns._QD and ns._QD.EV and ns._QD.EV[id]
   return ev and ev[1] or nil
 end
 
--- Calendar titles (a list of strings) to a set of event names. Nil in, nil out.
+-- Calendar holidays to a set of event names. Each entry is a title string
+-- or a { title, texture } table (Compat.calendarHolidays). Nil in, nil out.
 function QuestDB.eventsFromTitles(titles)
   if type(titles) ~= "table" then
     return nil
   end
   local set = {}
   for i = 1, #titles do
-    local t = type(titles[i]) == "string" and string.lower(titles[i]) or ""
+    local entry = titles[i]
+    local title = type(entry) == "table" and entry.title or entry
+    local texture = type(entry) == "table" and entry.texture or nil
+    if texture and QuestDB.EVENT_TEXTURES[texture] then
+      set[QuestDB.EVENT_TEXTURES[texture]] = true
+    end
+    local t = type(title) == "string" and string.lower(title) or ""
+    -- The typographic apostrophe (U+2019) some clients use in "Hallow's End".
+    t = string.gsub(t, "\226\128\153", "'")
     for event, frag in pairs(QuestDB.EVENT_TITLES) do
       if string.find(t, frag, 1, true) then
         set[event] = true
@@ -2163,6 +2206,9 @@ function QuestDB.explainAccept(id, world, skippedQuests)
   end
   if QuestDB.eventHidden(id, world) then
     return "event (" .. QuestDB.eventOf(id) .. " not running)"
+  end
+  if not QuestDB.skillOk(id, world) then
+    return "skill (needs " .. QuestDB.requiredSkill(id) .. ")"
   end
   local fac = QuestDB.factionOf(q[4])
   if fac and world.faction and fac ~= world.faction then
