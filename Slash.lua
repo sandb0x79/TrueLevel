@@ -76,6 +76,25 @@ end
 -- window as the list API reads it now, the last window Events saw (with its
 -- empty-list re-check), and the not-offered marks for the targeted or last
 -- NPC.
+-- 0.17.39 /tl probe: the calendar holidays today and the events they open.
+function ns.Slash.calendarLine()
+  local C = ns.Compat
+  local today = C.calendarToday and C.calendarToday()
+  local day = today and string.format("%d/%d", today.day, today.month) or "date unknown"
+  local titles = C.calendarHolidayTitles and C.calendarHolidayTitles()
+  if not titles then
+    return "calendar " .. day .. ": no answer, event pickups hidden"
+  end
+  local set = ns.QuestDB.eventsFromTitles(C.calendarHolidays()) or {}
+  local events = {}
+  for name in pairs(set) do
+    events[#events + 1] = name
+  end
+  table.sort(events)
+  return "calendar " .. day .. ": " .. table.concat(titles, ", ") .. " -> events "
+    .. (#events > 0 and table.concat(events, ", ") or "none")
+end
+
 function ns.Slash.probeLines()
   local C = ns.Compat
   local out = {}
@@ -110,6 +129,9 @@ function ns.Slash.probeLines()
   else
     out[#out + 1] = "last window: none this session"
   end
+
+  -- 0.17.39: today's calendar holidays as the event gate reads them.
+  out[#out + 1] = ns.Slash.calendarLine()
 
   local npcId = C.unitNpcId and C.unitNpcId("target") or nil
   local via = "target"

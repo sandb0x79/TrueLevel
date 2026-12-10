@@ -313,12 +313,14 @@ H.describe("0.17.32 Eric Brighthammer with nothing left to give", function()
         IsPlayerSpell = knows({ [HERB_APPRENTICE] = true }), IsSpellKnown = NIL,
       }, function()
         local lines = ns.Slash.probeLines()
-        H.eq(#lines, 4)
+        H.eq(#lines, 5)
         H.eq(lines[1], "skills: spells -> herbalism")
         H.eq(lines[2], "window: none")
         H.isTrue(lines[3]:find("answered true, 0 available, re-check re-read 0 offers", 1, true) ~= nil, lines[3])
-        H.isTrue(lines[4]:find("target 265813", 1, true) ~= nil, lines[4])
-        H.isTrue(lines[4]:find("96031", 1, true) ~= nil, lines[4])
+        -- 0.17.39: no C_Calendar in the harness, so the event line says unknown.
+        H.isTrue(lines[4]:find("^calendar .*: no answer, event pickups hidden") ~= nil, lines[4])
+        H.isTrue(lines[5]:find("target 265813", 1, true) ~= nil, lines[5])
+        H.isTrue(lines[5]:find("96031", 1, true) ~= nil, lines[5])
       end)
     end)
     ns.Compat.unitNpcId, ns.Events, ns.Slash = savedNpc, savedEvents, savedSlash

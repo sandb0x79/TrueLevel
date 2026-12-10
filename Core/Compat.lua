@@ -675,6 +675,172 @@ end
 -- 0.12.0 leveling timer reads. Each returns nil for "no signal" (missing
 -- API, secret or non-number value), never an error.
 
+-- 0.17.39 world events. Today's date on the server calendar as
+-- { year, month, day }, or nil. C_DateAndTime first (server time), then
+-- the date() global (local time).
+function Compat.calendarToday()
+  local fn = C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime
+  if type(fn) == "function" then
+    local ok, t = pcall(fn)
+    if ok and type(t) == "table" and not Compat.isSecret(t.month) and type(t.month) == "number"
+      and type(t.monthDay) == "number" then
+      return { year = t.year, month = t.month, day = t.monthDay }
+    end
+  end
+  if type(date) == "function" then
+    local ok, t = pcall(date, "*t")
+    if ok and type(t) == "table" and type(t.month) == "number" and type(t.day) == "number" then
+      return { year = t.year, month = t.month, day = t.day }
+    end
+  end
+  return nil
+end
+
+-- Ask the server for a month's calendar; CALENDAR_UPDATE_EVENT_LIST
+-- follows. Asked again when the month turns (calendarOpened holds the
+-- year * 100 + month last asked for).
+local calendarOpened = nil
+function Compat.openCalendar(today)
+  today = today or Compat.calendarToday()
+  if not C_Calendar or not today then
+    return
+  end
+  local month = (today.year or 0) * 100 + today.month
+  if calendarOpened == month then
+    return
+  end
+  calendarOpened = month
+  if type(C_Calendar.OpenCalendar) == "function" then
+    pcall(C_Calendar.OpenCalendar)
+  end
+end
+
+-- Point the calendar at today's month before a read. SetMonth(0) is an
+-- offset from the month already shown, so it never moves it back; the
+-- absolute call does. Offset 0 in the reads below then means this month.
+-- SetAbsMonth can itself fire CALENDAR_UPDATE_EVENT_LIST, which drops the
+-- cache and re-plans, so it is called only when the shown month differs
+-- from today's (GetMonthInfo(0)). With no usable GetMonthInfo it pins once
+-- per month asked for (calendarPinned), never on every cache miss.
+local calendarPinned = nil
+local function pinCalendarMonth(today)
+  if type(C_Calendar.SetAbsMonth) ~= "function" or not today.year then
+    return
+  end
+  if type(C_Calendar.GetMonthInfo) == "function" then
+    local ok, info = pcall(C_Calendar.GetMonthInfo, 0)
+    if ok and type(info) == "table" then
+      local m, y = info.month, info.year
+      if not Compat.isSecret(m) and not Compat.isSecret(y)
+        and type(m) == "number" and type(y) == "number" then
+        if m ~= today.month or y ~= today.year then
+          pcall(C_Calendar.SetAbsMonth, today.month, today.year)
+        end
+        return
+      end
+    end
+  end
+  local month = today.year * 100 + today.month
+  if calendarPinned == month then
+    return
+  end
+  calendarPinned = month
+  pcall(C_Calendar.SetAbsMonth, today.month, today.year)
+end
+
+-- A texture from the calendar: a file ID or a path, or nil.
+local function calendarTexture(v)
+  if Compat.isSecret(v) then
+    return nil
+  end
+  if type(v) == "number" or type(v) == "string" then
+    return v
+  end
+  return nil
+end
+
+-- One day event as { title, texture }, or nil. GetDayEvent gives the title
+-- and the calendar type (player and guild events are skipped);
+-- GetHolidayInfo gives the holiday texture and, on clients whose day event
+-- has no title, the name.
+local function readDayEvent(day, i)
+  local title, texture
+  if type(C_Calendar.GetDayEvent) == "function" then
+    local ok, ev = pcall(C_Calendar.GetDayEvent, 0, day, i)
+    if ok and type(ev) == "table" then
+      local kind = Compat.safeString(ev.calendarType)
+      if kind and kind ~= "HOLIDAY" then
+        return nil
+      end
+      title = Compat.safeString(ev.title)
+      texture = calendarTexture(ev.iconTexture)
+    end
+  end
+  if type(C_Calendar.GetHolidayInfo) == "function" then
+    local ok, info = pcall(C_Calendar.GetHolidayInfo, 0, day, i)
+    if ok and type(info) == "table" then
+      title = title or Compat.safeString(info.name)
+      texture = calendarTexture(info.texture) or texture
+    end
+  end
+  if (type(title) == "string" and title ~= "") or texture then
+    return { title = title, texture = texture }
+  end
+  return nil
+end
+
+-- Today's answer, kept until the day changes or calendarInvalidate runs
+-- (CALENDAR_UPDATE_EVENT_LIST): { day = key, list = holidays or false }.
+local calendarCache = nil
+function Compat.calendarInvalidate()
+  calendarCache = nil
+end
+
+-- Today's calendar holidays as a list of { title, texture }, or nil when
+-- the client has no calendar or it answered nothing (unknown: event
+-- pickups stay hidden). Every read goes through pcall with secret guards.
+function Compat.calendarHolidays()
+  if not C_Calendar or type(C_Calendar.GetNumDayEvents) ~= "function" then
+    return nil
+  end
+  local today = Compat.calendarToday()
+  if not today then
+    return nil
+  end
+  local key = (today.year or 0) * 10000 + today.month * 100 + today.day
+  if calendarCache and calendarCache.day == key then
+    return calendarCache.list or nil
+  end
+  Compat.openCalendar(today)
+  pinCalendarMonth(today)
+  local list = nil
+  local ok, n = pcall(C_Calendar.GetNumDayEvents, 0, today.day)
+  if ok and not Compat.isSecret(n) and type(n) == "number" and n > 0 then
+    list = {}
+    for i = 1, n do
+      list[#list + 1] = readDayEvent(today.day, i)
+    end
+    if #list == 0 then
+      list = nil
+    end
+  end
+  calendarCache = { day = key, list = list or false }
+  return list
+end
+
+-- The titles of today's holidays (the /tl probe line), or nil.
+function Compat.calendarHolidayTitles()
+  local list = Compat.calendarHolidays()
+  if not list then
+    return nil
+  end
+  local titles = {}
+  for i = 1, #list do
+    titles[#titles + 1] = list[i].title or "?"
+  end
+  return titles
+end
+
 -- Wall-clock seconds (the time() global) for ding timestamps, or nil.
 function Compat.epoch()
   if type(time) == "function" then

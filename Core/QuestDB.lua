@@ -325,10 +325,13 @@ function QuestDB.classOffers(world, skippedQuests)
   return out
 end
 
--- Pickups a giver only offers to a character who has a profession
--- (0.17.32). The generated DB carries no skill column, so the gate is keyed
--- by title: one row covers every zone's copy of the quest (Eric
--- Brighthammer in Kharanos gives the Dun Morogh ones). Values are the
+-- Pickups a giver only offers to a character who has a profession.
+-- 0.17.39: DB/QuestSkills.lua (tools/build_skills.lua, Questie field 18)
+-- gives questID -> { skillLineId, value } for every quest; only skill lines
+-- in Compat.PROFESSIONS gate (weapon skills and riding never do), and only
+-- on having the profession, since Compat.readSkills reports no levels.
+-- SKILL_BY_TITLE (0.17.32) is the fallback for a quest with no data row,
+-- keyed by title so one row covers every zone's copy. Values are the
 -- lowercase skill-line name Compat.skillNames reports.
 QuestDB.SKILL_BY_TITLE = {
   ["Camping 101: Alchemy"] = "alchemy",
@@ -345,8 +348,26 @@ QuestDB.SKILL_BY_TITLE = {
   ["Camping 101: Fishing"] = "fishing",
 }
 
--- The skill a pickup needs, or nil.
+-- Profession name (lowercase) for a skill-line ID, or nil when the ID is
+-- not a profession TrueLevel can read.
+local function professionName(skillLine)
+  local C = ns.Compat
+  local list = C and C.PROFESSIONS or {}
+  for i = 1, #list do
+    if list[i].skillLine == skillLine then
+      return list[i].name
+    end
+  end
+  return nil
+end
+
+-- The profession a pickup needs (lowercase name), or nil. A data row wins,
+-- even when its skill is not a profession (then nothing is needed).
 function QuestDB.requiredSkill(id)
+  local data = ns._QD and ns._QD.SK and ns._QD.SK[id]
+  if data then
+    return professionName(data[1])
+  end
   local q = QuestDB.row(id)
   return q and QuestDB.SKILL_BY_TITLE[q[1]] or nil
 end
@@ -476,6 +497,10 @@ function QuestDB.eligible(id, world)
   if not (world.onQuest and world.onQuest[id]) and not QuestDB.skillOk(id, world) then
     return false
   end
+  -- 0.17.39: a world-event pickup only while its event runs.
+  if not (world.onQuest and world.onQuest[id]) and QuestDB.eventHidden(id, world) then
+    return false
+  end
   local fac = QuestDB.factionOf(q[4])
   if fac and world.faction and fac ~= world.faction then
     return false
@@ -495,6 +520,118 @@ function QuestDB.eligible(id, world)
     return false
   end
   return true
+end
+
+--[[
+  World-event quests (0.17.39). DB/Events.lua (tools/build_events.lua, from
+  Questie's holiday lists and its Scourge Invasion list) maps a quest ID to
+  { event, fromDay/Month, toDay/Month }. The snapshot puts the events the
+  client calendar shows today in world.events (a set of event names) and
+  today's date in world.today ({ month, day }). No calendar answer means
+  world.events is nil, and an unknown event counts as not running: a missing
+  seasonal giver costs more than a missed seasonal quest. A quest in the log
+  is never hidden (the callers check the log first).
+]]
+
+-- Calendar holiday titles name the event in their own words ("Feast of
+-- Winter Veil", "Midsummer Fire Festival"): one lowercase fragment per event.
+-- English only: on a client in another language no title matches, so every
+-- event reads as not running (hidden) unless its texture matches below.
+-- Fragments use a plain apostrophe; titles are normalised to it first.
+QuestDB.EVENT_TITLES = {
+  ["Winter Veil"] = "winter veil",
+  ["Darkmoon Faire"] = "darkmoon",
+  ["Lunar Festival"] = "lunar festival",
+  ["Love is in the Air"] = "love is in the air",
+  ["Children's Week"] = "children's week",
+  ["Midsummer"] = "midsummer",
+  ["Harvest Festival"] = "harvest festival",
+  ["Hallow's End"] = "hallow's end",
+  ["Scourge Invasion"] = "scourge invasion",
+  ["Noblegarden"] = "noblegarden",
+  ["Brewfest"] = "brewfest",
+  ["Pilgrim's Bounty"] = "pilgrim's bounty",
+  ["Day of the Dead"] = "day of the dead",
+}
+
+-- Holiday textures (GetHolidayInfo().texture file IDs) that name an event
+-- in any language. Only the Darkmoon Faire ones are known: Questie's
+-- DMF_CALENDAR_ICON_TEXTURES (Holidays/QuestieEvent.lua, start, ongoing and
+-- end). Calendar event IDs are not used: no verified list exists offline.
+QuestDB.EVENT_TEXTURES = {
+  [235446] = "Darkmoon Faire",
+  [235447] = "Darkmoon Faire",
+  [235448] = "Darkmoon Faire",
+}
+
+-- The event a quest belongs to, or nil for an ordinary quest.
+function QuestDB.eventOf(id)
+  local ev = ns._QD and ns._QD.EV and ns._QD.EV[id]
+  return ev and ev[1] or nil
+end
+
+-- Calendar holidays to a set of event names. Each entry is a title string
+-- or a { title, texture } table (Compat.calendarHolidays). Nil in, nil out.
+function QuestDB.eventsFromTitles(titles)
+  if type(titles) ~= "table" then
+    return nil
+  end
+  local set = {}
+  for i = 1, #titles do
+    local entry = titles[i]
+    local title = type(entry) == "table" and entry.title or entry
+    local texture = type(entry) == "table" and entry.texture or nil
+    if texture and QuestDB.EVENT_TEXTURES[texture] then
+      set[QuestDB.EVENT_TEXTURES[texture]] = true
+    end
+    local t = type(title) == "string" and string.lower(title) or ""
+    -- The typographic apostrophe (U+2019) some clients use in "Hallow's End".
+    t = string.gsub(t, "\226\128\153", "'")
+    for event, frag in pairs(QuestDB.EVENT_TITLES) do
+      if string.find(t, frag, 1, true) then
+        set[event] = true
+      end
+    end
+  end
+  return set
+end
+
+-- "d/m" to a comparable month * 100 + day.
+local function dayKey(dm)
+  local slash = type(dm) == "string" and string.find(dm, "/", 1, true)
+  local d = slash and tonumber(string.sub(dm, 1, slash - 1))
+  local m = slash and tonumber(string.sub(dm, slash + 1))
+  return d and m and (m * 100 + d) or nil
+end
+
+-- Is today inside a quest's own window? A window may wrap the new year.
+local function inWindow(from, to, today)
+  local a, b = dayKey(from), dayKey(to)
+  if not a or not b then
+    return true
+  end
+  if type(today) ~= "table" or not today.month or not today.day then
+    return false
+  end
+  local k = today.month * 100 + today.day
+  if a <= b then
+    return k >= a and k <= b
+  end
+  return k >= a or k <= b
+end
+
+-- True when the quest is an event quest and its event is not known to be
+-- running today (or today is outside the quest's own window).
+function QuestDB.eventHidden(id, world)
+  local ev = ns._QD and ns._QD.EV and ns._QD.EV[id]
+  if not ev then
+    return false
+  end
+  local events = world and world.events
+  if type(events) ~= "table" or not events[ev[1]] then
+    return true
+  end
+  return not inWindow(ev[2], ev[3], world.today)
 end
 
 function QuestDB.prereqsMet(id, world)
@@ -2067,6 +2204,9 @@ function QuestDB.explainAccept(id, world, skippedQuests)
   if world.onQuest and world.onQuest[id] then
     return "in-log"
   end
+  if QuestDB.eventHidden(id, world) then
+    return "event (" .. QuestDB.eventOf(id) .. " not running)"
+  end
   local fac = QuestDB.factionOf(q[4])
   if fac and world.faction and fac ~= world.faction then
     return "faction (" .. fac .. ")"
@@ -2081,6 +2221,9 @@ function QuestDB.explainAccept(id, world, skippedQuests)
   local player = world.level or 1
   if minL > 0 and player < minL then
     return "minLevel " .. tostring(minL)
+  end
+  if not QuestDB.skillOk(id, world) then
+    return "skill (needs " .. QuestDB.requiredSkill(id) .. ")"
   end
   local qL = q[2] or 0
   if QuestDB.isDungeon(id) then

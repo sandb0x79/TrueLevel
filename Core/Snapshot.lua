@@ -79,6 +79,12 @@ function Snapshot.captureIdentity()
   world.zone = C.zoneText()
   world.mapID = C.bestMapForPlayer()
   world.inCombat = C.inCombat()
+  -- 0.17.39 world events: today's calendar holidays as event names (nil =
+  -- unknown, event pickups hidden) and today's date for per-quest windows.
+  if C.calendarHolidays and ns.QuestDB and ns.QuestDB.eventsFromTitles then
+    world.events = ns.QuestDB.eventsFromTitles(C.calendarHolidays())
+  end
+  world.today = C.calendarToday and C.calendarToday() or nil
   if C.hearthCooldownLeft then
     world.hearthWait = C.hearthCooldownLeft()
   end

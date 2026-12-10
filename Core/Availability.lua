@@ -28,14 +28,39 @@ end
 
 function Availability.resetSession()
   emptyGossip = {}
+  Availability.absentClear()
 end
 
-function Availability.getMark(questID)
-  local db = charDB()
-  if not db or not questID then
+-- Absent-giver marks (0.17.39, see absentTick at the end of the file).
+-- Session memory only, never TrueLevelCharDB: questID -> { reason, via,
+-- at, level, npc, npcName }. A mark lapses ABSENT_TTL seconds after it was
+-- made, and absentClear drops them all (zone change, level-up).
+local absentMarks = {}
+Availability.ABSENT_TTL = 600
+
+-- The clock absent marks are read against (Core/Crowd.lua's ticker
+-- stamps them with the same Compat.time clock).
+function Availability.now()
+  return ns.Compat and ns.Compat.time and ns.Compat.time() or 0
+end
+
+local function absentMark(questID)
+  local m = absentMarks[questID]
+  if m and Availability.now() - m.at > Availability.ABSENT_TTL then
+    absentMarks[questID] = nil
     return nil
   end
-  return db.unavailable[questID]
+  return m
+end
+
+-- The saved mark for a pickup, else a live absent-giver mark, or nil.
+function Availability.getMark(questID)
+  if not questID then
+    return nil
+  end
+  local db = charDB()
+  local row = db and db.unavailable[questID]
+  return row or absentMark(questID)
 end
 
 function Availability.isConfirmed(questID)
@@ -51,6 +76,7 @@ function Availability.confirm(questID)
   if not db then
     return
   end
+  absentMarks[questID] = nil
   db.confirmed[questID] = true
   if db.unavailable[questID] then
     db.unavailable[questID] = nil
@@ -58,6 +84,9 @@ function Availability.confirm(questID)
 end
 
 function Availability.unmark(questID)
+  if questID then
+    absentMarks[questID] = nil
+  end
   local db = charDB()
   if not db or not questID then
     return
@@ -179,6 +208,14 @@ function Availability.pickupBlocked(questID, world, progress)
     if world.level and minL > 0 and world.level < minL then
       return "level"
     end
+    -- 0.17.39: guide accepts too, not only the DB candidates (QuestDB.eligible).
+    if Q.eventHidden and Q.eventHidden(questID, world) then
+      return "event"
+    end
+    -- A profession pickup (DB/QuestSkills.lua) for a character without it.
+    if Q.skillOk and not Q.skillOk(questID, world) then
+      return "skill"
+    end
     -- One shared gate (QuestDB.prereqsOpen): a skip is not done, a live offer wins.
     if Q.prereqsOpen and not Q.prereqsOpen(questID, world) then
       return "prereq"
@@ -209,7 +246,8 @@ end
 -- Pickups that are gone for this character (not merely under-level).
 function Availability.pickupGone(questID, world, progress)
   local why = Availability.pickupBlocked(questID, world, progress)
-  if why == "breadcrumb" or why == "exclusive" or why == "not-offered" then
+  if why == "breadcrumb" or why == "exclusive" or why == "not-offered" or why == "event"
+    or why == "skill" then
     return why
   end
   return nil
@@ -505,5 +543,145 @@ function Availability.formatNoDialogue()
         .. title .. " set aside (talk to them again to bring it back)"
     end
   end
+  local ids = {}
+  for id in pairs(absentMarks) do
+    ids[#ids + 1] = id
+  end
+  table.sort(ids)
+  for _, id in ipairs(ids) do
+    local m = absentMark(id)
+    if m then
+      local title = ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(id)
+      title = title and title[1] or ("quest " .. tostring(id))
+      lines[#lines + 1] = (m.npcName or "The giver") .. " was not at the spot: " .. title
+        .. " set aside for up to 10 min (talk to them, change zone or level up to bring it back)"
+    end
+  end
   return lines
+end
+
+--[[
+  Giver not there (0.17.39).
+
+  Standing next to the spot of the current accept step's giver proves
+  nothing by itself, and the game gives no NPC positions. What an addon can
+  see is units: the target, the mouseover and the nameplates. So "not
+  present" means: out of combat, within ABSENT_YARDS of the giver's spot for
+  ABSENT_SECONDS of samples, and the giver never showed up as any of those
+  units. Then the pickup is marked "not-offered" (via "absent") and the
+  planner moves on. Seeing the giver at any sample starts the clock over.
+
+  Round 2 limits, because the evidence is weak (friendly nameplates are
+  often off): only world-event pickups are watched (a holiday or invasion
+  giver can be missing while the calendar says the event runs), and never
+  one the event gate already hides. The mark lives in session memory
+  (absentMarks near the top), lapses after ABSENT_TTL, and is dropped on a
+  zone change, a level-up, or talking to the giver; it is never saved and
+  never sent to the recorder. Dwell does not count in combat, dead, as a
+  ghost, or without a position. Object and item starters are not watched;
+  only NPC givers can be seen. Core/Crowd.lua's 2 s ticker drives the
+  samples. The clock is dropped whenever the current step is not that same
+  open pickup any more.
+]]
+Availability.ABSENT_YARDS = 30
+Availability.ABSENT_SECONDS = 20
+-- A gap between samples (loading screen, paused ticker) adds at most this.
+Availability.ABSENT_MAX_GAP = 5
+
+local absent = nil -- { quest, dwell, last }
+
+function Availability.absentReset()
+  absent = nil
+end
+
+-- Forget every absent mark and the running clock (zone change, level-up).
+function Availability.absentClear()
+  absent = nil
+  absentMarks = {}
+end
+
+function Availability.absentState()
+  return absent
+end
+
+-- Is the step's giver among the units the client lets us see right now?
+local function giverVisible(step)
+  local C = ns.Compat
+  if not C then
+    return false
+  end
+  local units = { "target", "mouseover" }
+  local plates = C.nameplateUnits and C.nameplateUnits() or {}
+  for i = 1, #plates do
+    units[#units + 1] = plates[i]
+  end
+  for i = 1, #units do
+    local u = units[i]
+    if C.unitExists and C.unitExists(u) == true then
+      local id = C.unitNpcId and C.unitNpcId(u)
+      local name = C.unitName and C.safeString and C.safeString(C.unitName(u))
+      if stepGiverMatches(step, id, name) then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+-- One sample. Returns true when it marked the pickup (the caller re-plans).
+function Availability.absentTick(step, world, now)
+  if not step or step.kind ~= "accept" or not step.quest or step.itemStart or not world or not now then
+    absent = nil
+    return false
+  end
+  -- Event pickups only, and only while the event gate lets them through.
+  local Q = ns.QuestDB
+  if not (Q and Q.eventOf and Q.eventOf(step.quest))
+    or (Q.eventHidden and Q.eventHidden(step.quest, world)) then
+    absent = nil
+    return false
+  end
+  if type(world.x) ~= "number" or type(world.y) ~= "number" then
+    absent = nil
+    return false
+  end
+  local hasGiver = (step.where and step.where.npc and step.where.npc ~= "")
+    or (ns.Planner and ns.Planner.npcIdsForStep and #(ns.Planner.npcIdsForStep(step) or {}) > 0)
+  if not hasGiver or Availability.isConfirmed(step.quest) or Availability.getMark(step.quest)
+    or Availability.inLogOrDone(step.quest, world) then
+    absent = nil
+    return false
+  end
+  local yards = ns.Planner and ns.Planner.stepYards and ns.Planner.stepYards(step, world) or 4000
+  if yards > Availability.ABSENT_YARDS or giverVisible(step) then
+    absent = nil
+    return false
+  end
+  if not absent or absent.quest ~= step.quest then
+    absent = { quest = step.quest, dwell = 0, last = now }
+    return false
+  end
+  local gap = math.min(math.max(now - absent.last, 0), Availability.ABSENT_MAX_GAP)
+  absent.last = now
+  local C = ns.Compat
+  if world.inCombat or (C and C.inCombat and C.inCombat())
+    or (C and C.unitIsDead and C.unitIsDead("player") == true)
+    or (C and C.isGhost and C.isGhost()) then
+    return false
+  end
+  absent.dwell = absent.dwell + gap
+  if absent.dwell < Availability.ABSENT_SECONDS then
+    return false
+  end
+  absent = nil
+  local ids = ns.Planner and ns.Planner.npcIdsForStep and ns.Planner.npcIdsForStep(step)
+  absentMarks[step.quest] = {
+    reason = "not-offered",
+    via = "absent",
+    at = now,
+    level = world.level,
+    npc = type(ids) == "table" and ids[1] or nil,
+    npcName = step.where and step.where.npc,
+  }
+  return true
 end

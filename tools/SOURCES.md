@@ -277,3 +277,21 @@ Used at runtime for kill-time / XP/min, not for the Later (level X) cutoff.
 Used at runtime for **Buy N X from Vendor** steps.
 
 Empty lists are the token `n`.
+
+## Profession-gated quests (`DB/QuestSkills.lua`, 0.17.39)
+
+`S[questID] = { skillLineId, skillValue }`, from Questie's `requiredSkill`
+(quest field 18) in the local data checkout, no download:
+
+- `Game Dev/TrueLevel-data/questie-classic/classicQuestDB.lua`
+  (sha256 `bd44f6353531b4fe3b95eab3d469bef64ab41503646c509db73813f309ab3ad4`)
+- `Game Dev/TrueLevel-data/questiedb/foreverQuestDB.lua`, wins on a conflict
+  (sha256 `621d4a1670232c047e7d171d8f1fdbd31581458935ee59dd70836016838dc942`)
+
+```bash
+luajit tools/build_skills.lua --data ../TrueLevel-data --out DB
+```
+
+Only quest IDs in `DB/Quest.lua` are written (141 at 0.17.39, both sources
+agree). `QuestDB.skillOk` gates only on skill lines in `Compat.PROFESSIONS`,
+and only on having the profession, not its level.

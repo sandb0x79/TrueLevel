@@ -248,6 +248,15 @@ function Events.resyncCombat()
   end
 end
 
+-- 0.17.39: the calendar's day events arrive after Compat.openCalendar asks
+-- for them; re-plan so event pickups appear once the holiday is known.
+handlers.CALENDAR_UPDATE_EVENT_LIST = function()
+  if ns.Compat.calendarInvalidate then
+    ns.Compat.calendarInvalidate()
+  end
+  queueResolve("calendar")
+end
+
 handlers.PLAYER_ENTERING_WORLD = function()
   if ns.Snapshot and ns.Snapshot.rearmBulk then
     ns.Snapshot.rearmBulk()
@@ -529,6 +538,10 @@ handlers.PLAYER_LEVEL_UP = function(level)
       ns.print(text)
     end
   end
+  -- 0.17.39: a level-up ends every absent-giver mark too.
+  if ns.Availability and ns.Availability.absentClear then
+    ns.Availability.absentClear()
+  end
   return questEvent("level")()
 end
 -- 0.12.0 leveling timer. XP changes only feed the timer; they never
@@ -571,6 +584,10 @@ handlers.TRAINER_SHOW = function()
   return onTrainer()
 end
 handlers.TRAINER_UPDATE = onTrainer
+-- A learned or unlearned profession changes which skill pickups are open.
+handlers.SPELLS_CHANGED = function()
+  return queueResolve("spells")
+end
 local trainerClosed = questEvent("trainer")
 handlers.TRAINER_CLOSED = function(...)
   if ns.Trainer then
@@ -613,7 +630,13 @@ handlers.BAG_UPDATE_COOLDOWN = function()
   end
 end
 handlers.ZONE_CHANGED = questEvent("zone")
-handlers.ZONE_CHANGED_NEW_AREA = questEvent("zone")
+-- 0.17.39: a new zone ends every absent-giver mark (session marks only).
+handlers.ZONE_CHANGED_NEW_AREA = function()
+  if ns.Availability and ns.Availability.absentClear then
+    ns.Availability.absentClear()
+  end
+  queueResolve("zone")
+end
 handlers.ZONE_CHANGED_INDOORS = questEvent("zone")
 handlers.PLAYER_CONTROL_LOST = function()
   if ns.Recorder then
