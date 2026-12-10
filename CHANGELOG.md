@@ -16,7 +16,7 @@ Newest first. In game, `/tl news` shows the latest notes.
 - "Raise your skill to N" objectives are shown as a side line instead of a route step, so they no longer block the guide.
 
 ## 0.17.33
-- TrueLevel now reads your professions on WoW: Forever, so the Camping 101 quests drop out of your route once you know the profession.
+- TrueLevel now reads your professions on WoW: Forever, so Camping 101 quests for a profession you do not know no longer show up in your route.
 
 ## 0.17.32
 - Townspeople who have no quests for you are let go instead of staying as "Talk to ..." forever.
