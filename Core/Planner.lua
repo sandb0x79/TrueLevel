@@ -3539,6 +3539,11 @@ end
 
 function Planner.plan(guide, world, progress, reasons)
   progress = progress or ns.Progress.newEmpty()
+  -- 0.17.38: a crowd demotion whose quest is finished ends before anything
+  -- reads it (sticky, first pick, crowd re-pick, the notice replay).
+  if ns.Crowd and ns.Crowd.dropFinished then
+    ns.Crowd.dropFinished(world)
+  end
   local cands = Planner.candidates(guide, world, progress, reasons)
   Planner.mergeDB(cands, world, guide, progress)
   -- 0.16.7: a sliced re-plan safe point between phases (this function's
