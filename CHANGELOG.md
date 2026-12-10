@@ -2,6 +2,9 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.38
+- When the guide switched you away from a crowded kill area, that switch now ends as soon as the crowded quest is done. Before, it kept your other objectives in the same spot hidden for up to 10 minutes and could send you to a pickup in Ironforge while you stood in Gol'Bolar Quarry with open objectives.
+
 ## 0.17.37
 - A short "what's new" note prints in chat the first time you log in after an update. `/tl news` shows it again, and Options > General can turn it off.
 

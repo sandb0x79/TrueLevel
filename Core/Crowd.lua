@@ -280,6 +280,7 @@ function Crowd.demote(step, world, now)
   end
   demoted[step.id] = {
     untilAt = now + Crowd.DEMOTE_SECONDS,
+    quest = step.quest,
     title = step.title,
     clusters = Crowd.clustersFor(step, world),
     prevState = state,
@@ -331,6 +332,27 @@ function Crowd.expire(now)
   local any = false
   for id, d in pairs(demoted) do
     if d.untilAt <= now then
+      demoted[id] = nil
+      any = true
+    end
+  end
+  return any
+end
+
+-- 0.17.38: a demotion is about competing for one quest's mobs, so it ends
+-- when that quest has no open objectives left (turned in, ready to turn
+-- in, or abandoned). Without this a turned-in Those Blasted Troggs! kept
+-- every Gol'Bolar Quarry objective demoted for the rest of its 10 min and
+-- the re-pick fell through to a pickup 900 yd away in Ironforge.
+-- The planner calls this at the top of every plan. True when one ended.
+function Crowd.dropFinished(world)
+  -- An empty log is unknown (a transient capture), not "every quest done".
+  if not world or not world.onQuest or next(world.onQuest) == nil then
+    return false
+  end
+  local any = false
+  for id, d in pairs(demoted) do
+    if d.quest and not ns.Engine.objectivesOpen(world, d.quest) then
       demoted[id] = nil
       any = true
     end
