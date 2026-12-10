@@ -718,10 +718,34 @@ end
 -- Point the calendar at today's month before a read. SetMonth(0) is an
 -- offset from the month already shown, so it never moves it back; the
 -- absolute call does. Offset 0 in the reads below then means this month.
+-- SetAbsMonth can itself fire CALENDAR_UPDATE_EVENT_LIST, which drops the
+-- cache and re-plans, so it is called only when the shown month differs
+-- from today's (GetMonthInfo(0)). With no usable GetMonthInfo it pins once
+-- per month asked for (calendarPinned), never on every cache miss.
+local calendarPinned = nil
 local function pinCalendarMonth(today)
-  if type(C_Calendar.SetAbsMonth) == "function" and today.year then
-    pcall(C_Calendar.SetAbsMonth, today.month, today.year)
+  if type(C_Calendar.SetAbsMonth) ~= "function" or not today.year then
+    return
   end
+  if type(C_Calendar.GetMonthInfo) == "function" then
+    local ok, info = pcall(C_Calendar.GetMonthInfo, 0)
+    if ok and type(info) == "table" then
+      local m, y = info.month, info.year
+      if not Compat.isSecret(m) and not Compat.isSecret(y)
+        and type(m) == "number" and type(y) == "number" then
+        if m ~= today.month or y ~= today.year then
+          pcall(C_Calendar.SetAbsMonth, today.month, today.year)
+        end
+        return
+      end
+    end
+  end
+  local month = today.year * 100 + today.month
+  if calendarPinned == month then
+    return
+  end
+  calendarPinned = month
+  pcall(C_Calendar.SetAbsMonth, today.month, today.year)
 end
 
 -- A texture from the calendar: a file ID or a path, or nil.

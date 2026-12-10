@@ -205,7 +205,32 @@ H.describe("0.17.39 round 2: the calendar read", function()
       ns.Events.handlers.CALENDAR_UPDATE_EVENT_LIST()
       C.calendarHolidays()
       H.eq(calls.num, 2, "re-read after CALENDAR_UPDATE_EVENT_LIST")
-      H.eq(#calls.abs, 2, "the month is pinned before every read")
+      H.eq(#calls.abs, 1, "no GetMonthInfo: pinned once for the month, not on every cache miss")
+    end)
+  end)
+
+  H.it("SetAbsMonth firing the invalidate callback does not loop when the month already matches", function()
+    local cal = stub({ { { title = "Feast of Winter Veil", calendarType = "HOLIDAY" } } })
+    cal.GetMonthInfo = function() return { month = 12, year = 2026 } end
+    withCalendar(cal, function()
+      C.calendarHolidays()
+      H.eq(#calls.abs, 0, "the shown month is today's: no SetAbsMonth")
+      -- A shown month that differs is pinned, and the event it fires
+      -- (invalidate) re-reads against a month that now matches.
+      local shown = { month = 11, year = 2026 }
+      cal.GetMonthInfo = function() return shown end
+      cal.SetAbsMonth = function(m, y)
+        calls.abs[#calls.abs + 1] = m .. "/" .. y
+        shown = { month = m, year = y }
+        ns.Events.handlers.CALENDAR_UPDATE_EVENT_LIST()
+      end
+      C.calendarInvalidate()
+      C.calendarHolidays()
+      C.calendarHolidays()
+      H.eq(#calls.abs, 1, "pinned once")
+      ns.Events.handlers.CALENDAR_UPDATE_EVENT_LIST()
+      C.calendarHolidays()
+      H.eq(#calls.abs, 1, "the re-plan after the event does not pin again")
     end)
   end)
 
@@ -259,6 +284,22 @@ H.describe("0.17.39 round 2: profession pickups from DB/QuestSkills.lua", functi
     H.isTrue(ns.QuestDB.skillOk(SUPPLYING_FRONT, with))
     H.isTrue(ns.QuestDB.eligible(SUPPLYING_FRONT, with))
     H.isNil(A.pickupBlocked(SUPPLYING_FRONT, with))
+  end)
+
+  H.it("a dialog offering Q1578 is accepted although the skill read lacks Blacksmithing", function()
+    local without = smith({ herbalism = true })
+    local savedWorld, savedPlayer = ns.lastWorld, _G.MockPlayer
+    ns.lastWorld = without
+    local ok, err = pcall(function()
+      _G.MockPlayer = { dialogQuestID = SUPPLYING_FRONT }
+      H.isFalse(ns.Automate.routeCtx(SUPPLYING_FRONT).unavailable, "offered by the dialog")
+      _G.MockPlayer = { dialogQuestID = nil }
+      H.isTrue(ns.Automate.routeCtx(SUPPLYING_FRONT).unavailable, "negative control: no dialog")
+    end)
+    ns.lastWorld, _G.MockPlayer = savedWorld, savedPlayer
+    if not ok then
+      error(err, 0)
+    end
   end)
 
   H.it("unknown professions gate nothing", function()

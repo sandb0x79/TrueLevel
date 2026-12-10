@@ -2207,9 +2207,6 @@ function QuestDB.explainAccept(id, world, skippedQuests)
   if QuestDB.eventHidden(id, world) then
     return "event (" .. QuestDB.eventOf(id) .. " not running)"
   end
-  if not QuestDB.skillOk(id, world) then
-    return "skill (needs " .. QuestDB.requiredSkill(id) .. ")"
-  end
   local fac = QuestDB.factionOf(q[4])
   if fac and world.faction and fac ~= world.faction then
     return "faction (" .. fac .. ")"
@@ -2224,6 +2221,9 @@ function QuestDB.explainAccept(id, world, skippedQuests)
   local player = world.level or 1
   if minL > 0 and player < minL then
     return "minLevel " .. tostring(minL)
+  end
+  if not QuestDB.skillOk(id, world) then
+    return "skill (needs " .. QuestDB.requiredSkill(id) .. ")"
   end
   local qL = q[2] or 0
   if QuestDB.isDungeon(id) then

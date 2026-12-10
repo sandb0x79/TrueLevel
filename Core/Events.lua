@@ -584,6 +584,10 @@ handlers.TRAINER_SHOW = function()
   return onTrainer()
 end
 handlers.TRAINER_UPDATE = onTrainer
+-- A learned or unlearned profession changes which skill pickups are open.
+handlers.SPELLS_CHANGED = function()
+  return queueResolve("spells")
+end
 local trainerClosed = questEvent("trainer")
 handlers.TRAINER_CLOSED = function(...)
   if ns.Trainer then

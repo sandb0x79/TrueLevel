@@ -194,7 +194,13 @@ local function routeCtx(questID, extra)
     extra.skipped = extra.skipped or (p and p.skippedQuests and p.skippedQuests[questID])
   end
   if ns.Availability then
-    extra.unavailable = extra.unavailable or (ns.Availability.pickupBlocked(questID, world, p) and true or false)
+    local why = ns.Availability.pickupBlocked(questID, world, p)
+    -- The NPC offering this exact quest is ground truth: a "skill" or
+    -- "event" verdict (DB inference) does not outweigh it.
+    if (why == "skill" or why == "event") and C and C.dialogQuestID and C.dialogQuestID() == questID then
+      why = nil
+    end
+    extra.unavailable = extra.unavailable or (why and true or false)
   end
   return extra
 end
