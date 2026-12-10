@@ -757,8 +757,9 @@ end
 -- 0.17.36: one copy / paste dialog for every string TrueLevel shows or
 -- takes (/tl export, /tl profile export and import). One frame, reused:
 -- `title` heads it, `text` fills the box (highlighted for Ctrl+C when not
--- empty). With `action` ({ label, run = function(text) }) a second button
--- passes the box's text to run; run returning true closes the dialog.
+-- empty). With `action` ({ label, run = function(text), maxLetters }) a
+-- second button passes the box's text to run; run returning true closes
+-- the dialog.
 function Recorder.showTextDialog(title, text, action)
   if not CreateFrame then
     return nil
@@ -817,6 +818,9 @@ function Recorder.showTextDialog(title, text, action)
   else
     Recorder._exportButton:Hide()
   end
+  -- An import box (action.maxLetters) stops at the importer's own length
+  -- cap; an export box has no limit (0).
+  Recorder._exportBox:SetMaxLetters(action and action.maxLetters or 0)
   Recorder._exportBox:SetText(text or "")
   if text and text ~= "" then
     Recorder._exportBox:HighlightText()

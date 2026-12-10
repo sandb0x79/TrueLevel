@@ -528,11 +528,15 @@ function ns.Slash.profile(rest)
     end
   elseif sub == "import" then
     local function run(text)
-      local ok, msg = ns.Profile.import(text)
+      local ok, msg, automation = ns.Profile.import(text)
       ns.print(msg)
+      for i = 1, #(automation or {}) do
+        ns.print(automation[i])
+      end
       return ok
     end
-    local shown = R.showTextDialog and R.showTextDialog("TrueLevel profile import: paste with Ctrl+V, then Import", "", { label = "Import", run = run })
+    local shown = R.showTextDialog and R.showTextDialog("TrueLevel profile import: paste with Ctrl+V, then Import", "",
+      { label = "Import", run = run, maxLetters = ns.Profile.MAX_LENGTH })
     if not shown then
       ns.print("The import box needs the game UI.")
     end

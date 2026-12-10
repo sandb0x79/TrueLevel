@@ -156,11 +156,11 @@ CurseForge flavor: **Forever**. Game version: **1.60.1**. TOC interface: **16001
 
 ## Moving your setup to another PC (0.17.36)
 
-On the old PC, type `/tl profile export` (or Options > TrueLevel > Advanced > Export profile), press Ctrl+C on the highlighted string, and get it to the other PC however you like (a note, a message to yourself). On the new PC, log in the same character, type `/tl profile import`, paste with Ctrl+V into the box and press Import. Chat prints what came in, such as "Imported 46 settings, 12 skipped quests", and the route re-plans.
+On the old PC, type `/tl profile export` (or Options > TrueLevel > Advanced > Export profile), press Ctrl+C on the highlighted string, and get it to the other PC however you like (a note, a message to yourself). On the new PC, log in the same character, type `/tl profile import`, paste with Ctrl+V into the box and press Import. Chat prints what came in, such as "Imported 5 changed settings, 12 skipped quests", plus one line for every automation setting the import changed (auto accept, auto turn-in, auto repair, party sync and so on) with its old and new value, and the route re-plans. Import is refused during combat.
 
-- **What travels:** every TrueLevel setting except the guide window's screen position (`point`, which depends on the screen), plus this character's skipped quests from every guide and its "not offered" marks.
+- **What travels:** every TrueLevel setting except the guide window's screen position (`point`, which depends on the screen) and whether the window is hidden, plus this character's skipped quests (each guide's skips go back to the same guide) and its "not offered" marks.
 - **What does not:** the window position and size, the recorder data (use `/tl export`), the leveling timer, the suggestion log and the mob-level cache.
-- **Safe to paste:** the string starts with `TLP1|` and ends in a checksum, so a string cut short or changed is refused with one line in chat and nothing changes. Unknown settings and values of the wrong type are skipped, every value goes through the same limits as the Options sliders, and skips and marks are only ever added: an import never unskips anything.
+- **Safe to paste:** the string starts with `TLP1|` and ends in a checksum, so a string cut short or changed is refused with one line in chat and nothing changes, and so is a string with more than 2000 skipped quests or 2000 marks. Unknown settings, values of the wrong type, quests missing from the quest database and unknown guides are skipped, every value goes through the same limits as the Options sliders, and skips and marks are only ever added: an import never unskips anything.
 
 ## How tracking works
 
