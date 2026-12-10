@@ -45,6 +45,7 @@ local function printHelp()
   ns.print("  /tl party        party sync: members, versions, last seen, send status")
   ns.print("  /tl recorder     recorder status (on/off to toggle)")
   ns.print("  /tl export       copyable recorder string (nothing is sent anywhere)")
+  ns.print("  /tl profile      export: copy settings and skips to another PC; import: paste one in")
 end
 
 -- 0.17.14: ns.Slash.run is the one dispatcher, so the Settings Tools
@@ -507,8 +508,36 @@ function ns.Slash.run(msg)
         ns.print("Export is " .. #s .. " bytes. Copy from SavedVariables TrueLevel.lua (recorder table). Nothing is sent anywhere.")
       end
     end
+  elseif cmd == "profile" then
+    ns.Slash.profile(rest)
   else
     printHelp()
+  end
+end
+
+-- 0.17.36 /tl profile export | import (Core/Profile.lua). The paste goes in
+-- a dialog box, because a chat line stops near 255 characters.
+function ns.Slash.profile(rest)
+  local sub = string.lower(ns.Util.trim(rest or ""))
+  local R = ns.Recorder
+  if sub == "export" then
+    local s = ns.Profile.export()
+    ns.print("Profile: settings (not the window position) and this character's skipped quests. Copy the string, then /tl profile import on the other PC.")
+    if not (R.showTextDialog and R.showTextDialog("TrueLevel profile export", s)) then
+      ns.print(s)
+    end
+  elseif sub == "import" then
+    local function run(text)
+      local ok, msg = ns.Profile.import(text)
+      ns.print(msg)
+      return ok
+    end
+    local shown = R.showTextDialog and R.showTextDialog("TrueLevel profile import: paste with Ctrl+V, then Import", "", { label = "Import", run = run })
+    if not shown then
+      ns.print("The import box needs the game UI.")
+    end
+  else
+    ns.print("Usage: /tl profile export | import")
   end
 end
 

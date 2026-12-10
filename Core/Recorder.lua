@@ -750,6 +750,19 @@ function Recorder.showExport()
     end
     return s
   end
+  Recorder.showTextDialog("TrueLevel recorder export", s)
+  return s
+end
+
+-- 0.17.36: one copy / paste dialog for every string TrueLevel shows or
+-- takes (/tl export, /tl profile export and import). One frame, reused:
+-- `title` heads it, `text` fills the box (highlighted for Ctrl+C when not
+-- empty). With `action` ({ label, run = function(text) }) a second button
+-- passes the box's text to run; run returning true closes the dialog.
+function Recorder.showTextDialog(title, text, action)
+  if not CreateFrame then
+    return nil
+  end
   if not Recorder._export then
     local f = CreateFrame("Frame", "TrueLevelExportFrame", UIParent, "BackdropTemplate")
     f:SetSize(520, 180)
@@ -764,31 +777,52 @@ function Recorder.showExport()
       })
       f:SetBackdropColor(0.06, 0.06, 0.07, 0.96)
     end
-    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOPLEFT", 12, -10)
-    title:SetText("TrueLevel recorder export")
+    local titleText = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    titleText:SetPoint("TOPLEFT", 12, -10)
     local box = CreateFrame("EditBox", "TrueLevelExportBox", f, "InputBoxTemplate")
     box:SetPoint("TOPLEFT", 16, -36)
     box:SetPoint("BOTTOMRIGHT", -16, 40)
     box:SetAutoFocus(true)
     box:SetMultiLine(true)
     box:SetMaxLetters(0)
+    box:SetScript("OnEscapePressed", function() f:Hide() end)
     local close = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     close:SetSize(80, 22)
     close:SetPoint("BOTTOMRIGHT", -12, 10)
     close:SetText("Close")
     close:SetScript("OnClick", function() f:Hide() end)
+    local act = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    act:SetSize(80, 22)
+    act:SetPoint("RIGHT", close, "LEFT", -8, 0)
+    act:SetScript("OnClick", function()
+      local run = Recorder._exportAction
+      if run and run(box:GetText()) then
+        f:Hide()
+      end
+    end)
     f:SetScript("OnMouseDown", function(self) self:StartMoving() end)
     f:SetScript("OnMouseUp", function(self) self:StopMovingOrSizing() end)
     f:SetMovable(true)
     f:EnableMouse(true)
     Recorder._export = f
     Recorder._exportBox = box
+    Recorder._exportTitle = titleText
+    Recorder._exportButton = act
   end
-  Recorder._exportBox:SetText(s)
-  Recorder._exportBox:HighlightText()
+  Recorder._exportTitle:SetText(title or "TrueLevel")
+  Recorder._exportAction = action and action.run or nil
+  if action then
+    Recorder._exportButton:SetText(action.label or "OK")
+    Recorder._exportButton:Show()
+  else
+    Recorder._exportButton:Hide()
+  end
+  Recorder._exportBox:SetText(text or "")
+  if text and text ~= "" then
+    Recorder._exportBox:HighlightText()
+  end
   Recorder._export:Show()
-  return s
+  return Recorder._export
 end
 
 return Recorder

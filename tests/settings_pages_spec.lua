@@ -213,6 +213,8 @@ local EXPECTED_TOOL_CALLS = {
   skipped = "Slash.run:skipped",
   resync = "App.resync:manual",
   help = "Slash.run:help",
+  profileExport = "Slash.run:profile export",
+  profileImport = "Slash.run:profile import",
   resetWindow = "Progress.resetWindowLayout,UI.resetLayout",
 }
 

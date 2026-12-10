@@ -14,7 +14,7 @@ end
 
 TrueLevel = {
   addonName = "TrueLevel",
-  version = "0.17.35",
+  version = "0.17.36",
   debug = false,
   L = {},
 }
@@ -47,6 +47,7 @@ local files = {
   "Core/Automate.lua",
   "Core/Progress.lua",
   "Core/Recorder.lua",
+  "Core/Profile.lua",
   "Core/Travel.lua",
   "Core/Trainer.lua",
   "Core/Vendor.lua",

@@ -151,6 +151,16 @@ CurseForge flavor: **Forever**. Game version: **1.60.1**. TOC interface: **16001
 | `/tl perf [n]` | Time n re-plans (default 3, out of combat) and save them to `TrueLevelAccountDB.perfLog` (last 20 reports; one chat line, `/reload` writes it). `/tl perf chat` prints the old short report for the last run, `/tl perf clear` empties the log. Debug only; everything it wraps is restored |
 | `/tl recorder` | Recorder status. `/tl recorder on` / `off` to toggle (on by default) |
 | `/tl export` | Copyable recorder string. Nothing is sent anywhere. |
+| `/tl profile export` | Copyable profile string: your settings and this character's skipped quests (see below) |
+| `/tl profile import` | Opens a box to paste a profile string into, then Import |
+
+## Moving your setup to another PC (0.17.36)
+
+On the old PC, type `/tl profile export` (or Options > TrueLevel > Advanced > Export profile), press Ctrl+C on the highlighted string, and get it to the other PC however you like (a note, a message to yourself). On the new PC, log in the same character, type `/tl profile import`, paste with Ctrl+V into the box and press Import. Chat prints what came in, such as "Imported 46 settings, 12 skipped quests", and the route re-plans.
+
+- **What travels:** every TrueLevel setting except the guide window's screen position (`point`, which depends on the screen), plus this character's skipped quests from every guide and its "not offered" marks.
+- **What does not:** the window position and size, the recorder data (use `/tl export`), the leveling timer, the suggestion log and the mob-level cache.
+- **Safe to paste:** the string starts with `TLP1|` and ends in a checksum, so a string cut short or changed is refused with one line in chat and nothing changes. Unknown settings and values of the wrong type are skipped, every value goes through the same limits as the Options sliders, and skips and marks are only ever added: an import never unskips anything.
 
 ## How tracking works
 

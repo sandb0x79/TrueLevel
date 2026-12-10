@@ -78,7 +78,9 @@ local VENDOR_PLAN_KEYS = {
   ammoThreshold = true, foodThreshold = true,
 }
 
-function Settings.set(key, value)
+-- quiet (0.17.36): skip the re-plan a route key triggers; the caller
+-- (Profile.import) sets many keys and re-plans once at the end.
+function Settings.set(key, value, quiet)
   local db = ns.accountDB or TrueLevelAccountDB
   if not db then
     return
@@ -122,7 +124,7 @@ function Settings.set(key, value)
   if key == "partySync" and ns.Party then
     ns.Party.resetDisabled()
   end
-  if (key == "efficiencyMode" or key == "overLevel" or key == "overMobLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" or key == "trainerReminders" or key == "crowdAutoSwitch" or key == "autoSkipGrey" or key == "includeClassQuests" or key == "partySync" or key == "partyRouting" or VENDOR_PLAN_KEYS[key]) and ns.App then
+  if (key == "efficiencyMode" or key == "overLevel" or key == "overMobLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" or key == "trainerReminders" or key == "crowdAutoSwitch" or key == "autoSkipGrey" or key == "includeClassQuests" or key == "partySync" or key == "partyRouting" or VENDOR_PLAN_KEYS[key]) and ns.App and not quiet then
     ns.App:resolve("settings")
   end
 end
@@ -324,6 +326,18 @@ SettingsUI.TOOLS = {
     slash = "/tl help",
     run = function()
       ns.Slash.run("help")
+    end },
+  { id = "profileExport", page = "advanced", inMenu = false, label = "Export profile",
+    tip = "Shows your settings and this character's skipped quests as one string to copy to another PC.",
+    slash = "/tl profile export",
+    run = function()
+      ns.Slash.run("profile export")
+    end },
+  { id = "profileImport", page = "advanced", inMenu = false, label = "Import profile",
+    tip = "Paste a string from /tl profile export. Settings are replaced; skips are added, never cleared.",
+    slash = "/tl profile import",
+    run = function()
+      ns.Slash.run("profile import")
     end },
   { id = "resetWindow", page = "window", inMenu = false, label = "Reset window position",
     tip = "Moves the guide window back to its default place and size.",
@@ -666,6 +680,16 @@ function SettingsUI:create()
     end
   end
   self.panel = parent
+end
+
+-- 0.17.36: repaint every built control, after a profile import.
+function SettingsUI.refreshAll()
+  local widgets = SettingsUI.widgets
+  for i = 1, widgets and #widgets or 0 do
+    if widgets[i]._refresh then
+      widgets[i]._refresh()
+    end
+  end
 end
 
 function SettingsUI:toggle()
