@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: TrueLevel
-## Notes: Minimal step-by-step leveling guide for WoW: Forever. Tracking is derived from your quest log, not a counter.
+## Notes: Minimal step-by-step leveling guide for WoW: Forever. Tracking is derived from your quest log, not a counter. Type /tl for commands, /tl news for what's new.
 ## Author: TrueLevel
-## Version: 0.17.36
+## Version: 0.17.37
 ## X-License: GPL-3.0
 ## SavedVariables: TrueLevelAccountDB
 ## SavedVariablesPerCharacter: TrueLevelCharDB
@@ -42,6 +42,7 @@ Core\Automate.lua
 Core\Progress.lua
 Core\Recorder.lua
 Core\Profile.lua
+Core\News.lua
 Core\Travel.lua
 Core\Trainer.lua
 Core\Vendor.lua

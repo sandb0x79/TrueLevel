@@ -1,0 +1,100 @@
+--[[
+  What's new notes (0.17.37).
+
+  After an update, one short chat line per version the player has not seen
+  yet. NOTES is the only data: add a row at the top for each release.
+  TrueLevelAccountDB.lastSeenVersion remembers the newest version shown.
+]]
+
+local ns = TrueLevel
+
+local News = {}
+ns.News = News
+
+-- Newest first. One plain-words line each, player language.
+News.NOTES = {
+  { v = "0.17.37", text = "What's new notes and a changelog. Type /tl news to see them again." },
+  { v = "0.17.36", text = "/tl profile export and /tl profile import copy your settings and skipped quests to another PC." },
+}
+
+-- An existing account with no lastSeenVersion is treated as upgrading from
+-- here, so players on 0.17.36 or older see the notes for 0.17.36 onward.
+News.LEGACY_VERSION = "0.17.35"
+
+-- "0.17.10" -> 0, 17, 10 as numbers; nil when it is not x.y.z.
+function News.parse(v)
+  local a, b, c = tostring(v or ""):match("^(%d+)%.(%d+)%.(%d+)$")
+  if not a then
+    return nil
+  end
+  return tonumber(a), tonumber(b), tonumber(c)
+end
+
+-- -1, 0 or 1. An unparseable version sorts below every real one.
+function News.compare(x, y)
+  local xa, xb, xc = News.parse(x)
+  local ya, yb, yc = News.parse(y)
+  if not xa and not ya then
+    return 0
+  elseif not xa then
+    return -1
+  elseif not ya then
+    return 1
+  end
+  local xs, ys = { xa, xb, xc }, { ya, yb, yc }
+  for i = 1, 3 do
+    if xs[i] ~= ys[i] then
+      return xs[i] < ys[i] and -1 or 1
+    end
+  end
+  return 0
+end
+
+-- Notes with last < v <= current, oldest first.
+function News.pending(last, current)
+  local out = {}
+  for _, n in ipairs(News.NOTES) do
+    if News.compare(n.v, last) > 0 and News.compare(n.v, current) <= 0 then
+      out[#out + 1] = n
+    end
+  end
+  table.sort(out, function(p, q)
+    return News.compare(p.v, q.v) < 0
+  end)
+  return out
+end
+
+local function show(note, say)
+  say("What's new in " .. note.v .. ": " .. note.text)
+end
+
+-- Run once per login after the DB loads. fresh: no account DB existed
+-- before this login. Returns how many notes were printed.
+function News.onLogin(db, fresh, current, say)
+  if type(db) ~= "table" then
+    return 0
+  end
+  say = say or ns.print
+  current = current or ns.version
+  local shown = 0
+  if not fresh and not (db.settings and db.settings.showNews == false) then
+    for _, n in ipairs(News.pending(db.lastSeenVersion or News.LEGACY_VERSION, current)) do
+      show(n, say)
+      shown = shown + 1
+    end
+  end
+  if News.compare(current, db.lastSeenVersion) > 0 then
+    db.lastSeenVersion = current
+  end
+  return shown
+end
+
+-- /tl news: the newest notes again, oldest of them first.
+function News.recent(count, say)
+  say = say or ns.print
+  local n = math.min(count or 3, #News.NOTES)
+  for i = n, 1, -1 do
+    show(News.NOTES[i], say)
+  end
+  return n
+end

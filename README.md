@@ -151,6 +151,7 @@ CurseForge flavor: **Forever**. Game version: **1.60.1**. TOC interface: **16001
 | `/tl perf [n]` | Time n re-plans (default 3, out of combat) and save them to `TrueLevelAccountDB.perfLog` (last 20 reports; one chat line, `/reload` writes it). `/tl perf chat` prints the old short report for the last run, `/tl perf clear` empties the log. Debug only; everything it wraps is restored |
 | `/tl recorder` | Recorder status. `/tl recorder on` / `off` to toggle (on by default) |
 | `/tl export` | Copyable recorder string. Nothing is sent anywhere. |
+| `/tl news` | What's new in the latest updates. A short note also prints once after each update (Options > General turns that off). The full history is in `CHANGELOG.md` |
 | `/tl profile export` | Copyable profile string: your settings and this character's skipped quests (see below) |
 | `/tl profile import` | Opens a box to paste a profile string into, then Import |
 

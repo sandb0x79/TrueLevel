@@ -45,6 +45,7 @@ local function printHelp()
   ns.print("  /tl party        party sync: members, versions, last seen, send status")
   ns.print("  /tl recorder     recorder status (on/off to toggle)")
   ns.print("  /tl export       copyable recorder string (nothing is sent anywhere)")
+  ns.print("  /tl news         what's new in the latest updates")
   ns.print("  /tl profile      export: copy settings and skips to another PC; import: paste one in")
 end
 
@@ -508,6 +509,8 @@ function ns.Slash.run(msg)
         ns.print("Export is " .. #s .. " bytes. Copy from SavedVariables TrueLevel.lua (recorder table). Nothing is sent anywhere.")
       end
     end
+  elseif cmd == "news" then
+    ns.News.recent(3)
   elseif cmd == "profile" then
     ns.Slash.profile(rest)
   else

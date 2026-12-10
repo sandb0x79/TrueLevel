@@ -200,6 +200,9 @@ handlers.PLAYER_LOGIN = function()
   if ns.Stats and ns.charDB then
     ns.Stats.startSession(ns.Stats.db(ns.charDB), ns.Compat.epoch())
   end
+  if ns.News and ns.accountDB then
+    ns.News.onLogin(ns.accountDB, ns.freshAccountDB, ns.version)
+  end
   queueResolve("login")
   if ns.Travel then
     ns.Compat.hookTakeTaxi(ns.Travel.onTakeTaxi)

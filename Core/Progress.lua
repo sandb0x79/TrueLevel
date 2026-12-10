@@ -77,6 +77,8 @@ function Progress.defaultsAccount()
       -- 0.16.0 party sync (Core/Party.lua)
       partySync = true,
       partyRouting = true,
+      -- 0.17.37 what's new note after an update (Core/News.lua)
+      showNews = true,
       -- 0.17.5 mount savings line (Core/Mount.lua)
       showMount = true,
       -- 0.17.11 guide window: Info footer collapsed to one or two summary
@@ -127,6 +129,8 @@ local function applySaved(dst, src)
 end
 
 function Progress.load()
+  -- 0.17.37: no schema means no DB or an early stub (recorder, blocked log); News stays silent for it.
+  ns.freshAccountDB = type(TrueLevelAccountDB) ~= "table" or TrueLevelAccountDB.schema == nil
   TrueLevelAccountDB = applySaved(Progress.defaultsAccount(), TrueLevelAccountDB)
   TrueLevelCharDB = applySaved(Progress.defaultsChar(), TrueLevelCharDB)
   -- v0.2.0 floated at screen center; move that default next to the minimap.
