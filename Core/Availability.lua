@@ -28,6 +28,7 @@ end
 
 function Availability.resetSession()
   emptyGossip = {}
+  Availability.absentReset()
 end
 
 function Availability.getMark(questID)
@@ -179,6 +180,10 @@ function Availability.pickupBlocked(questID, world, progress)
     if world.level and minL > 0 and world.level < minL then
       return "level"
     end
+    -- 0.17.39: guide accepts too, not only the DB candidates (QuestDB.eligible).
+    if Q.eventHidden and Q.eventHidden(questID, world) then
+      return "event"
+    end
     -- One shared gate (QuestDB.prereqsOpen): a skip is not done, a live offer wins.
     if Q.prereqsOpen and not Q.prereqsOpen(questID, world) then
       return "prereq"
@@ -209,7 +214,7 @@ end
 -- Pickups that are gone for this character (not merely under-level).
 function Availability.pickupGone(questID, world, progress)
   local why = Availability.pickupBlocked(questID, world, progress)
-  if why == "breadcrumb" or why == "exclusive" or why == "not-offered" then
+  if why == "breadcrumb" or why == "exclusive" or why == "not-offered" or why == "event" then
     return why
   end
   return nil
@@ -503,7 +508,110 @@ function Availability.formatNoDialogue()
       title = title and title[1] or ("quest " .. tostring(row.quest))
       lines[#lines + 1] = (full.npcName or "The giver") .. " had nothing to offer: "
         .. title .. " set aside (talk to them again to bring it back)"
+    elseif full and full.via == "absent" then
+      local title = ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(row.quest)
+      title = title and title[1] or ("quest " .. tostring(row.quest))
+      lines[#lines + 1] = (full.npcName or "The giver") .. " was not at the spot: "
+        .. title .. " set aside (talk to them to bring it back)"
     end
   end
   return lines
+end
+
+--[[
+  Giver not there (0.17.39).
+
+  Standing next to the spot of the current accept step's giver proves
+  nothing by itself, and the game gives no NPC positions. What an addon can
+  see is units: the target, the mouseover and the nameplates. So "not
+  present" means: out of combat, within ABSENT_YARDS of the giver's spot for
+  ABSENT_SECONDS of samples, and the giver never showed up as any of those
+  units. Then the pickup is marked "not-offered" (via "absent") and the
+  planner moves on. Seeing the giver at any sample starts the clock over.
+  A wrong mark (friendly nameplates off and the giver ignored) recovers the
+  same way the no-dialogue mark does: talking to the giver confirms the
+  quest and clears the mark. Object and item starters are not watched; only
+  NPC givers can be seen. Core/Crowd.lua's 2 s ticker drives the samples.
+  The clock is session memory and is dropped whenever the current step is
+  not that same open pickup any more.
+]]
+Availability.ABSENT_YARDS = 30
+Availability.ABSENT_SECONDS = 20
+-- A gap between samples (loading screen, paused ticker) adds at most this.
+Availability.ABSENT_MAX_GAP = 5
+
+local absent = nil -- { quest, dwell, last }
+
+function Availability.absentReset()
+  absent = nil
+end
+
+function Availability.absentState()
+  return absent
+end
+
+-- Is the step's giver among the units the client lets us see right now?
+local function giverVisible(step)
+  local C = ns.Compat
+  if not C then
+    return false
+  end
+  local units = { "target", "mouseover" }
+  local plates = C.nameplateUnits and C.nameplateUnits() or {}
+  for i = 1, #plates do
+    units[#units + 1] = plates[i]
+  end
+  for i = 1, #units do
+    local u = units[i]
+    if C.unitExists and C.unitExists(u) == true then
+      local id = C.unitNpcId and C.unitNpcId(u)
+      local name = C.unitName and C.safeString and C.safeString(C.unitName(u))
+      if stepGiverMatches(step, id, name) then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+-- One sample. Returns true when it marked the pickup (the caller re-plans).
+function Availability.absentTick(step, world, now)
+  if not step or step.kind ~= "accept" or not step.quest or step.itemStart or not world or not now then
+    absent = nil
+    return false
+  end
+  local hasGiver = (step.where and step.where.npc and step.where.npc ~= "")
+    or (ns.Planner and ns.Planner.npcIdsForStep and #(ns.Planner.npcIdsForStep(step) or {}) > 0)
+  if not hasGiver or Availability.isConfirmed(step.quest) or Availability.getMark(step.quest)
+    or Availability.inLogOrDone(step.quest, world) then
+    absent = nil
+    return false
+  end
+  local yards = ns.Planner and ns.Planner.stepYards and ns.Planner.stepYards(step, world) or 4000
+  if yards > Availability.ABSENT_YARDS or giverVisible(step) then
+    absent = nil
+    return false
+  end
+  if not absent or absent.quest ~= step.quest then
+    absent = { quest = step.quest, dwell = 0, last = now }
+    return false
+  end
+  local gap = math.min(math.max(now - absent.last, 0), Availability.ABSENT_MAX_GAP)
+  absent.last = now
+  local C = ns.Compat
+  if world.inCombat or (C and C.inCombat and C.inCombat()) then
+    return false
+  end
+  absent.dwell = absent.dwell + gap
+  if absent.dwell < Availability.ABSENT_SECONDS then
+    return false
+  end
+  absent = nil
+  local ids = ns.Planner and ns.Planner.npcIdsForStep and ns.Planner.npcIdsForStep(step)
+  return Availability.mark(step.quest, "not-offered", {
+    level = world.level,
+    npc = type(ids) == "table" and ids[1] or nil,
+    npcName = step.where and step.where.npc,
+    via = "absent",
+  })
 end

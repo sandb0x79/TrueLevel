@@ -14,7 +14,7 @@ end
 
 TrueLevel = {
   addonName = "TrueLevel",
-  version = "0.17.38",
+  version = "0.17.39",
   debug = false,
   L = {},
 }
@@ -38,6 +38,7 @@ local files = {
   "DB/Inns.lua",
   "DB/InnkeepersGen.lua",
   "DB/FlightMasters.lua",
+  "DB/Events.lua",
   "Core/Util.lua",
   "Core/Display.lua",
   "Core/Compat.lua",

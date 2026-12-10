@@ -476,6 +476,10 @@ function QuestDB.eligible(id, world)
   if not (world.onQuest and world.onQuest[id]) and not QuestDB.skillOk(id, world) then
     return false
   end
+  -- 0.17.39: a world-event pickup only while its event runs.
+  if not (world.onQuest and world.onQuest[id]) and QuestDB.eventHidden(id, world) then
+    return false
+  end
   local fac = QuestDB.factionOf(q[4])
   if fac and world.faction and fac ~= world.faction then
     return false
@@ -495,6 +499,96 @@ function QuestDB.eligible(id, world)
     return false
   end
   return true
+end
+
+--[[
+  World-event quests (0.17.39). DB/Events.lua (tools/build_events.lua, from
+  Questie's holiday lists and its Scourge Invasion list) maps a quest ID to
+  { event, fromDay/Month, toDay/Month }. The snapshot puts the events the
+  client calendar shows today in world.events (a set of event names) and
+  today's date in world.today ({ month, day }). No calendar answer means
+  world.events is nil, and an unknown event counts as not running: a missing
+  seasonal giver costs more than a missed seasonal quest. A quest in the log
+  is never hidden (the callers check the log first).
+]]
+
+-- Calendar holiday titles name the event in their own words ("Feast of
+-- Winter Veil", "Midsummer Fire Festival"): one lowercase fragment per event.
+QuestDB.EVENT_TITLES = {
+  ["Winter Veil"] = "winter veil",
+  ["Darkmoon Faire"] = "darkmoon",
+  ["Lunar Festival"] = "lunar festival",
+  ["Love is in the Air"] = "love is in the air",
+  ["Children's Week"] = "children's week",
+  ["Midsummer"] = "midsummer",
+  ["Harvest Festival"] = "harvest festival",
+  ["Hallow's End"] = "hallow's end",
+  ["Scourge Invasion"] = "scourge invasion",
+  ["Noblegarden"] = "noblegarden",
+  ["Brewfest"] = "brewfest",
+  ["Pilgrim's Bounty"] = "pilgrim's bounty",
+  ["Day of the Dead"] = "day of the dead",
+}
+
+-- The event a quest belongs to, or nil for an ordinary quest.
+function QuestDB.eventOf(id)
+  local ev = ns._QD and ns._QD.EV and ns._QD.EV[id]
+  return ev and ev[1] or nil
+end
+
+-- Calendar titles (a list of strings) to a set of event names. Nil in, nil out.
+function QuestDB.eventsFromTitles(titles)
+  if type(titles) ~= "table" then
+    return nil
+  end
+  local set = {}
+  for i = 1, #titles do
+    local t = type(titles[i]) == "string" and string.lower(titles[i]) or ""
+    for event, frag in pairs(QuestDB.EVENT_TITLES) do
+      if string.find(t, frag, 1, true) then
+        set[event] = true
+      end
+    end
+  end
+  return set
+end
+
+-- "d/m" to a comparable month * 100 + day.
+local function dayKey(dm)
+  local slash = type(dm) == "string" and string.find(dm, "/", 1, true)
+  local d = slash and tonumber(string.sub(dm, 1, slash - 1))
+  local m = slash and tonumber(string.sub(dm, slash + 1))
+  return d and m and (m * 100 + d) or nil
+end
+
+-- Is today inside a quest's own window? A window may wrap the new year.
+local function inWindow(from, to, today)
+  local a, b = dayKey(from), dayKey(to)
+  if not a or not b then
+    return true
+  end
+  if type(today) ~= "table" or not today.month or not today.day then
+    return false
+  end
+  local k = today.month * 100 + today.day
+  if a <= b then
+    return k >= a and k <= b
+  end
+  return k >= a or k <= b
+end
+
+-- True when the quest is an event quest and its event is not known to be
+-- running today (or today is outside the quest's own window).
+function QuestDB.eventHidden(id, world)
+  local ev = ns._QD and ns._QD.EV and ns._QD.EV[id]
+  if not ev then
+    return false
+  end
+  local events = world and world.events
+  if type(events) ~= "table" or not events[ev[1]] then
+    return true
+  end
+  return not inWindow(ev[2], ev[3], world.today)
 end
 
 function QuestDB.prereqsMet(id, world)
@@ -2066,6 +2160,9 @@ function QuestDB.explainAccept(id, world, skippedQuests)
   end
   if world.onQuest and world.onQuest[id] then
     return "in-log"
+  end
+  if QuestDB.eventHidden(id, world) then
+    return "event (" .. QuestDB.eventOf(id) .. " not running)"
   end
   local fac = QuestDB.factionOf(q[4])
   if fac and world.faction and fac ~= world.faction then

@@ -2,6 +2,11 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.39
+- Holiday and Scourge Invasion quests (for example Investigate the Scourge of Ironforge, or the Festive Gift under the Ironforge tree) are suggested only while the in-game calendar shows that event today. If the calendar gives no answer they stay hidden. A quest already in your log stays in the route.
+- When you wait near a pickup giver's spot for about 20 seconds and the giver is nowhere to be seen, the guide sets that pickup aside and moves on. Talking to the giver brings it back.
+- `/tl probe` shows today's calendar holidays as TrueLevel reads them.
+
 ## 0.17.38
 - When the guide switched you away from a crowded kill area, that switch now ends as soon as the crowded quest is done. Before, it kept your other objectives in the same spot hidden for up to 10 minutes and could send you to a pickup in Ironforge while you stood in Gol'Bolar Quarry with open objectives.
 

@@ -83,7 +83,7 @@ H.describe("what's new notes", function()
     local n = N.recent(3, function(m)
       lines[#lines + 1] = m
     end)
-    H.eq(n, #N.NOTES)
+    H.eq(n, math.min(3, #N.NOTES)) -- 0.17.39: the fourth note made the old count wrong
     H.isTrue(lines[#lines]:find(N.NOTES[1].v, 1, true) ~= nil)
   end)
 

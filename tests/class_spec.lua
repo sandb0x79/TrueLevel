@@ -489,7 +489,11 @@ H.describe("0.17.30 class quest hints respect faction", function()
     ns.QuestDB.pickupFactionOk = function() return true end
     ns.QuestDB.resetCaches()
     local ok, err = pcall(function()
-      H.isTrue(contains(offerIds(dwarfPriest(1, DUN_MOROGH, 29.0, 71.0)), GIFT))
+      -- 0.17.39: the gift is a Winter Veil quest, so Christmas Day with the
+      -- holiday on the calendar, or the event gate would hide it first.
+      local w = dwarfPriest(1, DUN_MOROGH, 29.0, 71.0)
+      w.events, w.today = { ["Winter Veil"] = true }, { month = 12, day = 25 }
+      H.isTrue(contains(offerIds(w), GIFT))
     end)
     ns.QuestDB.isClassMask, ns.QuestDB.pickupFactionOk = oldMask, oldFac
     ns.QuestDB.resetCaches()

@@ -465,6 +465,15 @@ function Crowd.tick()
     lastVerdict = verdict
     replan = true
   end
+  -- 0.17.39: the same beat samples an absent pickup giver.
+  local A = ns.Availability
+  if A and A.absentTick and ns.lastWorld then
+    local accept = step and step.kind == "accept" and not step.itemStart
+    local world = accept and ns.Events and ns.Events.liveWorld and ns.Events.liveWorld() or ns.lastWorld
+    if A.absentTick(step, world, now) then
+      replan = true
+    end
+  end
   -- 0.16.7: a ticker, so the re-plan is sliced across frames.
   if replan and ns.App and ns.App.requestResolve then
     ns.App:requestResolve("crowd")

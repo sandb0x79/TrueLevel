@@ -675,6 +675,84 @@ end
 -- 0.12.0 leveling timer reads. Each returns nil for "no signal" (missing
 -- API, secret or non-number value), never an error.
 
+-- 0.17.39 world events. Today's date on the server calendar as
+-- { year, month, day }, or nil. C_DateAndTime first (server time), then
+-- the date() global (local time).
+function Compat.calendarToday()
+  local fn = C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime
+  if type(fn) == "function" then
+    local ok, t = pcall(fn)
+    if ok and type(t) == "table" and not Compat.isSecret(t.month) and type(t.month) == "number"
+      and type(t.monthDay) == "number" then
+      return { year = t.year, month = t.month, day = t.monthDay }
+    end
+  end
+  if type(date) == "function" then
+    local ok, t = pcall(date, "*t")
+    if ok and type(t) == "table" and type(t.month) == "number" and type(t.day) == "number" then
+      return { year = t.year, month = t.month, day = t.day }
+    end
+  end
+  return nil
+end
+
+-- Ask the server for the calendar once; CALENDAR_UPDATE_EVENT_LIST follows.
+local calendarOpened = false
+function Compat.openCalendar()
+  if calendarOpened or not C_Calendar then
+    return
+  end
+  calendarOpened = true
+  if type(C_Calendar.OpenCalendar) == "function" then
+    pcall(C_Calendar.OpenCalendar)
+  end
+  if type(C_Calendar.SetMonth) == "function" then
+    pcall(C_Calendar.SetMonth, 0)
+  end
+end
+
+-- Titles of today's calendar holidays as a list of strings, or nil when the
+-- client has no calendar or it answered nothing (unknown: event pickups stay
+-- hidden). Reads C_Calendar.GetDayEvent, else GetHolidayInfo, for today in
+-- the current month (offset 0), each through pcall with secret guards.
+function Compat.calendarHolidayTitles()
+  if not C_Calendar or type(C_Calendar.GetNumDayEvents) ~= "function" then
+    return nil
+  end
+  Compat.openCalendar()
+  local today = Compat.calendarToday()
+  if not today then
+    return nil
+  end
+  local ok, n = pcall(C_Calendar.GetNumDayEvents, 0, today.day)
+  if not ok or Compat.isSecret(n) or type(n) ~= "number" or n <= 0 then
+    return nil
+  end
+  local titles = {}
+  for i = 1, n do
+    local title
+    if type(C_Calendar.GetDayEvent) == "function" then
+      local okE, ev = pcall(C_Calendar.GetDayEvent, 0, today.day, i)
+      if okE and type(ev) == "table" then
+        title = Compat.safeString(ev.title)
+      end
+    end
+    if not title and type(C_Calendar.GetHolidayInfo) == "function" then
+      local okH, info = pcall(C_Calendar.GetHolidayInfo, 0, today.day, i)
+      if okH and type(info) == "table" then
+        title = Compat.safeString(info.name)
+      end
+    end
+    if type(title) == "string" and title ~= "" then
+      titles[#titles + 1] = title
+    end
+  end
+  if #titles == 0 then
+    return nil
+  end
+  return titles
+end
+
 -- Wall-clock seconds (the time() global) for ding timestamps, or nil.
 function Compat.epoch()
   if type(time) == "function" then

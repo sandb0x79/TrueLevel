@@ -248,6 +248,12 @@ function Events.resyncCombat()
   end
 end
 
+-- 0.17.39: the calendar's day events arrive after Compat.openCalendar asks
+-- for them; re-plan so event pickups appear once the holiday is known.
+handlers.CALENDAR_UPDATE_EVENT_LIST = function()
+  queueResolve("calendar")
+end
+
 handlers.PLAYER_ENTERING_WORLD = function()
   if ns.Snapshot and ns.Snapshot.rearmBulk then
     ns.Snapshot.rearmBulk()
