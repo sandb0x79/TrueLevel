@@ -501,6 +501,7 @@ local function newReport(runs)
     zone = world.zone or world.mapID,
     efficiencyMode = st.efficiencyMode,
     overLevel = st.overLevel,
+    underLevel = st.underLevel,
     overMobLevel = st.overMobLevel,
     runs = runs,
   }

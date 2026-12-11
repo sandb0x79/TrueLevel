@@ -355,6 +355,27 @@ function Planner.overLevelLimit()
   return n
 end
 
+-- Max quest level below you (Settings "underLevel", default 4). At 15
+-- with 4, pickups of level 10 and below leave the route; 11 and up stay.
+function Planner.underLevelLimit()
+  local n = ns.Settings and tonumber(ns.Settings.get("underLevel"))
+  if not n then
+    return 4
+  end
+  if n < 0 then
+    return 0
+  end
+  if n > 10 then
+    return 10
+  end
+  return n
+end
+
+-- Lowest quest level a pickup may have and still join the route.
+function Planner.lowestQuestLevel(world)
+  return ((world and world.level) or 1) - Planner.underLevelLimit()
+end
+
 function Planner.overMobLevelLimit()
   local n = ns.Settings and tonumber(ns.Settings.get("overMobLevel"))
   if not n then
@@ -3344,18 +3365,29 @@ end
 -- rows, injected buy stops). A skipped quest hides every generated step for
 -- it (db-<quest>-a / -c / -b / -t included); a skipped step id hides that
 -- step; with auto-skip grey on, a grey quest that is not in the log never
--- becomes a step. Filters `cands` in place.
+-- becomes a step; a quest below Max quest level below you that is not in
+-- the log never becomes one either (Planner.isBelowCutoff). Filters
+-- `cands` in place and returns the steps the level cutoff dropped, one per
+-- quest, for /tl why.
 function Planner.dropSkipped(cands, world, progress)
   local skipped = progress and progress.skipped or {}
   local skippedQuests = progress and progress.skippedQuests or {}
   local grey = Planner.autoSkipGrey()
   local keep = {}
+  local lowCut, seenLow = {}, {}
   for i = 1, #cands do
     local st = cands[i].step
     local q = st.quest
     local drop = (st.id and skipped[st.id])
       or (q and skippedQuests[q] and not ns.Engine.questDone(world, q))
       or (grey and q and not ns.Engine.questOn(world, q) and Planner.isGrey(st, world))
+    if not drop and q and not ns.Engine.questOn(world, q) and Planner.isBelowCutoff(st, world) then
+      drop = true
+      if not seenLow[q] then
+        seenLow[q] = true
+        lowCut[#lowCut + 1] = st
+      end
+    end
     if not drop then
       keep[#keep + 1] = cands[i]
     end
@@ -3363,6 +3395,79 @@ function Planner.dropSkipped(cands, world, progress)
   for i = 1, #cands do
     cands[i] = keep[i]
   end
+  return lowCut
+end
+
+-- Max quest level below you: true when a quest sits under the cutoff
+-- (Planner.lowestQuestLevel). Level 0 scales to the player and is never
+-- cut. A chain opener stays when a later quest in its chain ends at or
+-- above the cutoff, so a low first step still leads somewhere useful.
+-- Grey quests belong to the "Auto-skip grey quests" setting, not to this
+-- cutoff, so turning that setting off brings grey pickups back. Class
+-- quests are never cut (they give spells and class items). This is the
+-- one predicate the planner (dropSkipped), auto-accept
+-- (Automate.shouldAccept) and /tl avail (QuestDB.explainAccept) share, so
+-- they cannot disagree. Callers decide what "in the log" means.
+function Planner.isBelowCutoff(step, world)
+  if not step or not step.quest then
+    return false
+  end
+  if Planner.isClassStep(step) then
+    return false
+  end
+  local ql = Planner.questLevel(step)
+  if ql <= 0 then
+    return false
+  end
+  local lowest = Planner.lowestQuestLevel(world)
+  if ql >= lowest then
+    return false
+  end
+  if Planner.isGrey(step, world) then
+    return false
+  end
+  local info = Planner.chainMeta(step, world)
+  if info and (info.index or 1) < (info.length or 1) and (info.lastQlevel or 0) >= lowest then
+    return false
+  end
+  return true
+end
+
+-- /tl why: name up to three quests the level cutoff took off the route.
+-- `zones` (a set of zone map ids: the player's zone and the focus zone)
+-- limits the names to quests picked up there, so far-off cut quests do
+-- not sit in the message for the whole guide. Without `zones` every cut
+-- quest counts.
+function Planner.belowCutoffWhy(cut, world, zones)
+  if not cut or #cut == 0 then
+    return nil
+  end
+  if zones then
+    local here = {}
+    for i = 1, #cut do
+      local m = stepMap(cut[i])
+      local z = m and (Planner.zoneMapID(m) or m)
+      if z and zones[z] then
+        here[#here + 1] = cut[i]
+      end
+    end
+    cut = here
+  end
+  if #cut == 0 then
+    return nil
+  end
+  local lowest = Planner.lowestQuestLevel(world)
+  local bits = {}
+  for i = 1, math.min(#cut, 3) do
+    local st = cut[i]
+    bits[#bits + 1] = (st.title or tostring(st.quest)) .. " (level "
+      .. tostring(Planner.questLevel(st)) .. ", below " .. tostring(lowest) .. ")"
+  end
+  local text = "Skipped " .. table.concat(bits, "; ")
+  if #cut > 3 then
+    text = text .. " and " .. (#cut - 3) .. " more below the level cutoff"
+  end
+  return text
 end
 
 -- Grey work already in the log: shown once as a notice, never forced.
@@ -3561,7 +3666,7 @@ function Planner.plan(guide, world, progress, reasons)
   Planner.injectBuys(cands, world)
   Planner.injectVendorStops(cands, world)
   phase()
-  Planner.dropSkipped(cands, world, progress)
+  local lowCut = Planner.dropSkipped(cands, world, progress)
   Planner.dropOtherClass(cands, world)
   phase()
   local hereZone = world and (Planner.zoneMapID(world.mapID) or world.mapID)
@@ -3859,6 +3964,21 @@ function Planner.plan(guide, world, progress, reasons)
       whyPick = whyPick .. "  ·  " .. skippedBit
     else
       whyPick = skippedBit
+    end
+  end
+  local lowZones = {}
+  if hereZone then
+    lowZones[hereZone] = true
+  end
+  if focus then
+    lowZones[focus] = true
+  end
+  local lowBit = Planner.belowCutoffWhy(lowCut, world, lowZones)
+  if lowBit then
+    if whyPick and whyPick ~= "" then
+      whyPick = whyPick .. "  ·  " .. lowBit
+    else
+      whyPick = lowBit
     end
   end
   phase()

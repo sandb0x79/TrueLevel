@@ -58,6 +58,8 @@ function Progress.defaultsAccount()
       crowdAutoSwitch = false,
       -- 0.10.1
       overMobLevel = 2,
+      -- Max quest level below you (Planner.underLevelLimit)
+      underLevel = 4,
       -- 0.11.0
       autoSkipGrey = true,
       -- 0.12.0 leveling timer line in the window footer

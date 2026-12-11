@@ -59,6 +59,53 @@ function Automate.isRouteQuest(questID, result)
   return false
 end
 
+-- The route's step for `questID` (current, next, pickups, whyList; an
+-- accept step first), or nil. Its level and chain facts feed the
+-- below-cutoff check, so a guide-only level is not read as level 0.
+function Automate.routeStep(questID, result)
+  if not questID or not result then
+    return nil
+  end
+  local found
+  local function look(st)
+    if type(st) == "table" and st.quest == nil and type(st.step) == "table" then
+      st = st.step
+    end
+    if type(st) == "table" and st.quest == questID and (not found or (found.kind ~= "accept" and st.kind == "accept")) then
+      found = st
+    end
+  end
+  look(result.current)
+  look(result.next)
+  local lists = { result.pickups, result.whyList }
+  for li = 1, #lists do
+    local list = lists[li]
+    if type(list) == "table" then
+      for i = 1, #list do
+        look(list[i])
+      end
+    end
+  end
+  return found
+end
+
+local STEP_FACTS = { "qlevel", "chainIndex", "chainLength", "chainRestXP", "chainLastQlevel", "classQuest" }
+
+-- Copies the route step's level and chain facts into a ctx (fields the
+-- caller already set win).
+function Automate.copyStepFacts(ctx, step)
+  if not step then
+    return ctx
+  end
+  for i = 1, #STEP_FACTS do
+    local k = STEP_FACTS[i]
+    if ctx[k] == nil then
+      ctx[k] = step[k]
+    end
+  end
+  return ctx
+end
+
 -- Pure decision. ctx fields: shift, combat, sharePrompt, gold, skipped,
 -- elite, unavailable, route, mode, numChoices, autoPick, class, race.
 function Automate.shouldAccept(questID, ctx)
@@ -107,6 +154,24 @@ function Automate.shouldAccept(questID, ctx)
     local step = { kind = "accept", quest = questID, qlevel = ctx.qlevel }
     if ns.Planner.isDeferred(step, { level = player }) then
       return false, "over-level"
+    end
+  end
+  -- Max quest level below you: route mode never takes a pickup the planner
+  -- cut as too low (a chain opener whose chain ends in range is fine).
+  -- "all" mode takes anything, as before.
+  -- Reads ctx.level only (routeCtx fills it from the live world). The
+  -- step carries the route step's level and chain facts (routeCtx copies
+  -- them), so Planner.isBelowCutoff sees what the planner saw; class
+  -- quests are exempt inside that one predicate.
+  if mode ~= "all" and ctx.level and ns.Planner and ns.Planner.isBelowCutoff then
+    local step = {
+      kind = "accept", quest = questID, qlevel = ctx.qlevel,
+      chainIndex = ctx.chainIndex, chainLength = ctx.chainLength,
+      chainRestXP = ctx.chainRestXP, chainLastQlevel = ctx.chainLastQlevel,
+      classQuest = ctx.classQuest,
+    }
+    if ns.Planner.isBelowCutoff(step, { level = ctx.level }) then
+      return false, "under-level"
     end
   end
   if mode == "all" then
@@ -180,6 +245,7 @@ local function routeCtx(questID, extra)
   local result = ns.lastResult
   extra.route = extra.route or Automate.isRouteQuest(questID, result)
   extra.level = extra.level or world.level
+  Automate.copyStepFacts(extra, Automate.routeStep(questID, result))
   local C = ns.Compat
   extra.class = extra.class or world.class or (C and C.playerClass and C.playerClass())
   extra.race = extra.race or world.race or (C and C.playerRace and C.playerRace())

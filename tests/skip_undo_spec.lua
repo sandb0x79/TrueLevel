@@ -261,6 +261,9 @@ H.describe("0.11.0 B auto-skip grey quests", function()
   H.it("default on: grey quests not in the log never become steps; grey in-log is never forced", function()
     withSettings(function()
       H.eq(ns.Settings.get("autoSkipGrey"), true, "default on")
+      -- On level 1166 (43) at 50 sits under the default Max quest level
+      -- below you (4); this test is about grey, so widen that cutoff.
+      ns.Settings.set("underLevel", 10)
       local p = ns.Progress.newEmpty()
       local r = ns.Engine.resolve(greyGuide(), greyWorld(), p)
       H.isFalse(hasStep(r, "g-a"), "grey pickup hidden")

@@ -96,6 +96,8 @@ function Settings.set(key, value, quiet)
     value = ns.Display.clampScale(value)
   elseif key == "overLevel" then
     value = ns.Display.clampOverLevel(value)
+  elseif key == "underLevel" then
+    value = ns.Display.clampUnderLevel(value)
   elseif key == "overMobLevel" then
     value = ns.Display.clampOverMobLevel(value)
   elseif key == "efficiencyMode" then
@@ -124,7 +126,7 @@ function Settings.set(key, value, quiet)
   if key == "partySync" and ns.Party then
     ns.Party.resetDisabled()
   end
-  if (key == "efficiencyMode" or key == "overLevel" or key == "overMobLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" or key == "trainerReminders" or key == "crowdAutoSwitch" or key == "autoSkipGrey" or key == "includeClassQuests" or key == "partySync" or key == "partyRouting" or VENDOR_PLAN_KEYS[key]) and ns.App and not quiet then
+  if (key == "efficiencyMode" or key == "overLevel" or key == "underLevel" or key == "overMobLevel" or key == "autoAccept" or key == "autoTurnin" or key == "autoPickReward" or key == "showMapPins" or key == "showAreaHighlights" or key == "areaOpacity" or key == "trainerReminders" or key == "crowdAutoSwitch" or key == "autoSkipGrey" or key == "includeClassQuests" or key == "partySync" or key == "partyRouting" or VENDOR_PLAN_KEYS[key]) and ns.App and not quiet then
     ns.App:resolve("settings")
   end
 end
@@ -225,6 +227,10 @@ SettingsUI.OPTIONS = {
     min = 0, max = 10, step = 1, fmt = "%.0f", clamp = ns.Display.clampOverLevel,
     tip = "Quests more than this many levels above you wait until you catch up.",
     slash = "/tl avail (lists excluded pickups)" },
+  { page = "route", kind = "slider", key = "underLevel", label = "Max quest level below you",
+    min = 0, max = 10, step = 1, fmt = "%.0f", clamp = ns.Display.clampUnderLevel,
+    tip = "Pickups more than this many levels below you leave the route, unless their chain leads back in range. Quests in your log still finish.",
+    slash = "/tl why (names quests cut this way)" },
   { page = "route", kind = "slider", key = "overMobLevel", label = "Max mob level above you",
     min = 0, max = 10, step = 1, fmt = "%.0f", clamp = ns.Display.clampOverMobLevel,
     tip = "Objectives whose mobs are more than this many levels above you wait until you catch up." },

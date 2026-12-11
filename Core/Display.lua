@@ -887,6 +887,11 @@ function Display.anchorTopLeft(f, parent)
   return { "TOPLEFT", "BOTTOMLEFT", left, top }
 end
 
+-- Max quest level below you: 0 to 10, default 4.
+function Display.clampUnderLevel(n)
+  return Display.clamp(n, 0, 10, 4)
+end
+
 -- 0.10.1 Max mob level above you: same range and default as overLevel.
 function Display.clampOverMobLevel(n)
   return Display.clamp(n, 0, 10, 2)
