@@ -3546,6 +3546,12 @@ function Planner.plan(guide, world, progress, reasons)
   end
   local cands = Planner.candidates(guide, world, progress, reasons)
   Planner.mergeDB(cands, world, guide, progress)
+  -- 0.17.46: a giver missed at some of its spots: point at the next one.
+  if ns.Availability and ns.Availability.repointGiver then
+    for i = 1, #cands do
+      cands[i].step = ns.Availability.repointGiver(cands[i].step, world)
+    end
+  end
   -- 0.16.7: a sliced re-plan safe point between phases (this function's
   -- own body is plain Lua, never under a pcall or a comparator).
   local function phase()

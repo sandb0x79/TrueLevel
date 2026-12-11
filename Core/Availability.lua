@@ -37,6 +37,10 @@ end
 -- made, and absentClear drops them all (zone change, level-up).
 local absentMarks = {}
 Availability.ABSENT_TTL = 600
+-- 0.17.46: spots of a several-spot giver already dwelt at without seeing
+-- it. questID -> { at, keys = { [spotKey] = true } }; the same
+-- session-only life as absentMarks, and the TTL runs from the latest check.
+local spotChecks = {}
 
 -- The clock absent marks are read against (Core/Crowd.lua's ticker
 -- stamps them with the same Compat.time clock).
@@ -77,6 +81,7 @@ function Availability.confirm(questID)
     return
   end
   absentMarks[questID] = nil
+  spotChecks[questID] = nil
   db.confirmed[questID] = true
   if db.unavailable[questID] then
     db.unavailable[questID] = nil
@@ -86,6 +91,7 @@ end
 function Availability.unmark(questID)
   if questID then
     absentMarks[questID] = nil
+    spotChecks[questID] = nil
   end
   local db = charDB()
   if not db or not questID then
@@ -553,64 +559,107 @@ function Availability.formatNoDialogue()
     if m then
       local title = ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(id)
       title = title and title[1] or ("quest " .. tostring(id))
-      lines[#lines + 1] = (m.npcName or "The giver") .. " was not at the spot: " .. title
-        .. " set aside for up to 10 min (talk to them, change zone or level up to bring it back)"
+      local where = (m.spots and m.spots > 1) and ("at any of its " .. m.spots .. " spots") or "at the spot"
+      lines[#lines + 1] = (m.npcName or "The giver") .. " was not " .. where .. ": " .. title
+        .. " set aside for up to 10 min (see them, talk to them, change zone or level up to bring it back)"
+    end
+  end
+  -- 0.17.46: a several-spot giver still being looked for.
+  ids = {}
+  for id in pairs(spotChecks) do
+    ids[#ids + 1] = id
+  end
+  table.sort(ids)
+  for _, id in ipairs(ids) do
+    local c = Availability.spotCheck(id)
+    if c and not absentMark(id) then
+      local title = ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(id)
+      title = title and title[1] or ("quest " .. tostring(id))
+      lines[#lines + 1] = (c.npcName or "The giver") .. " was not at " .. c.count .. " of its "
+        .. c.total .. " spots: " .. title .. " points at the next nearest spot"
     end
   end
   return lines
 end
 
 --[[
-  Giver not there (0.17.39).
+  Giver not there (0.17.39, every NPC giver since 0.17.46).
 
   Standing next to the spot of the current accept step's giver proves
   nothing by itself, and the game gives no NPC positions. What an addon can
-  see is units: the target, the mouseover and the nameplates. So "not
-  present" means: out of combat, within ABSENT_YARDS of the giver's spot for
-  ABSENT_SECONDS of samples, and the giver never showed up as any of those
-  units. Then the pickup is marked "not-offered" (via "absent") and the
-  planner moves on. Seeing the giver at any sample starts the clock over.
+  see is units: the target, the mouseover, the NPC you talk to, the focus
+  and the nameplates. So "not present" means: out of combat, within
+  ABSENT_YARDS of the giver's spot for the dwell (absentDwell) of samples,
+  and the giver never showed up as any of those units. Seeing the giver at
+  any sample starts the clock over.
 
-  Round 2 limits, because the evidence is weak (friendly nameplates are
-  often off): only world-event pickups are watched (a holiday or invasion
-  giver can be missing while the calendar says the event runs), and never
-  one the event gate already hides. The mark lives in session memory
-  (absentMarks near the top), lapses after ABSENT_TTL, and is dropped on a
-  zone change, a level-up, or talking to the giver; it is never saved and
-  never sent to the recorder. Dwell does not count in combat, dead, as a
-  ghost, or without a position. Object and item starters are not watched;
-  only NPC givers can be seen. Core/Crowd.lua's 2 s ticker drives the
-  samples. The clock is dropped whenever the current step is not that same
-  open pickup any more.
+  0.17.46: every pickup whose giver is an NPC is watched (objects and item
+  starts are not; they cannot be seen as units). A giver the data places at
+  several spots in this zone (Mouse, N[6271], four Westfall spots) is
+  looked for spot by spot: a miss marks the spots near you checked
+  (spotChecks near the top) and the planner points the step at the giver's
+  nearest unchecked spot (repointGiver). Only when every known spot in the
+  zone is checked, or the giver has one spot, is the pickup set aside
+  ("not-offered" via "absent") and the planner moves on.
+
+  Dwell: ABSENT_SECONDS (20 s) for an event pickup only; every ordinary
+  giver gets ABSENT_STATIC_SECONDS (45 s) per spot, one spot or several,
+  because friendly nameplates are often off and a present giver must then
+  be targeted, moused over or talked to before it counts as seen. A player
+  who came for the quest does one of those well inside 45 s. A real giver
+  set aside hides real work, so the watch errs toward not marking.
+
+  Guards: never a pickup the event gate already hides. Marks and checked
+  spots live in session memory, lapse after ABSENT_TTL, and are dropped on a
+  zone change, a level-up, talking to the giver, or seeing the giver as any
+  unit above (absentSeen, every sample, whatever the current step); they
+  are never saved and never sent to the recorder. Dwell does not count in
+  combat, dead, as a ghost, without a position, or while any NPC or service
+  window is open (gossip, quest, merchant, trainer, flight map, mail, bank,
+  auction, trade): the player is busy with someone else then. Core/Crowd.lua's 2 s
+  ticker drives the samples. The clock is dropped whenever the current step
+  is not that same open pickup any more.
 ]]
 Availability.ABSENT_YARDS = 30
 Availability.ABSENT_SECONDS = 20
+Availability.ABSENT_STATIC_SECONDS = 45
 -- A gap between samples (loading screen, paused ticker) adds at most this.
 Availability.ABSENT_MAX_GAP = 5
 
-local absent = nil -- { quest, dwell, last }
+local absent = nil -- { quest, dwell, last, spots }
 
 function Availability.absentReset()
   absent = nil
 end
 
--- Forget every absent mark and the running clock (zone change, level-up).
+-- Forget every absent mark, checked spot and the running clock (zone
+-- change, level-up).
 function Availability.absentClear()
   absent = nil
   absentMarks = {}
+  spotChecks = {}
 end
 
 function Availability.absentState()
   return absent
 end
 
--- Is the step's giver among the units the client lets us see right now?
-local function giverVisible(step)
-  local C = ns.Compat
-  if not C then
-    return false
+-- Seconds of dwell before a miss counts: see the block comment above.
+function Availability.absentDwell(isEvent)
+  if isEvent then
+    return Availability.ABSENT_SECONDS
   end
-  local units = { "target", "mouseover" }
+  return Availability.ABSENT_STATIC_SECONDS
+end
+
+-- The units the client lets us see right now, as { id, name } pairs.
+local function visibleNpcs()
+  local C = ns.Compat
+  local out = {}
+  if not C then
+    return out
+  end
+  local units = { "target", "mouseover", "npc", "focus" }
   local plates = C.nameplateUnits and C.nameplateUnits() or {}
   for i = 1, #plates do
     units[#units + 1] = plates[i]
@@ -620,69 +669,256 @@ local function giverVisible(step)
     if C.unitExists and C.unitExists(u) == true then
       local id = C.unitNpcId and C.unitNpcId(u)
       local name = C.unitName and C.safeString and C.safeString(C.unitName(u))
-      if stepGiverMatches(step, id, name) then
-        return true
+      if id or name then
+        out[#out + 1] = { id = id, name = name }
       end
+    end
+  end
+  return out
+end
+
+local function anyVisible(step, seen)
+  for i = 1, #seen do
+    if stepGiverMatches(step, seen[i].id, seen[i].name) then
+      return true
     end
   end
   return false
 end
 
--- One sample. Returns true when it marked the pickup (the caller re-plans).
-function Availability.absentTick(step, world, now)
-  if not step or step.kind ~= "accept" or not step.quest or step.itemStart or not world or not now then
-    absent = nil
+-- Drops every absent mark and checked-spot set whose giver is in view now.
+-- Returns true when it dropped any (the caller re-plans).
+function Availability.absentSeen(seen)
+  if next(absentMarks) == nil and next(spotChecks) == nil then
     return false
   end
-  -- Event pickups only, and only while the event gate lets them through.
-  local Q = ns.QuestDB
-  if not (Q and Q.eventOf and Q.eventOf(step.quest))
-    or (Q.eventHidden and Q.eventHidden(step.quest, world)) then
-    absent = nil
+  seen = seen or visibleNpcs()
+  if #seen == 0 then
     return false
   end
-  if type(world.x) ~= "number" or type(world.y) ~= "number" then
-    absent = nil
-    return false
+  local dropped = false
+  for _, set in ipairs({ absentMarks, spotChecks }) do
+    for q, m in pairs(set) do
+      local probe = { kind = "accept", quest = q, where = { npc = m.npcName } }
+      if anyVisible(probe, seen) then
+        absentMarks[q] = nil
+        spotChecks[q] = nil
+        dropped = true
+      end
+    end
   end
-  local hasGiver = (step.where and step.where.npc and step.where.npc ~= "")
-    or (ns.Planner and ns.Planner.npcIdsForStep and #(ns.Planner.npcIdsForStep(step) or {}) > 0)
-  if not hasGiver or Availability.isConfirmed(step.quest) or Availability.getMark(step.quest)
-    or Availability.inLogOrDone(step.quest, world) then
-    absent = nil
-    return false
-  end
-  local yards = ns.Planner and ns.Planner.stepYards and ns.Planner.stepYards(step, world) or 4000
-  if yards > Availability.ABSENT_YARDS or giverVisible(step) then
-    absent = nil
-    return false
-  end
-  if not absent or absent.quest ~= step.quest then
-    absent = { quest = step.quest, dwell = 0, last = now }
-    return false
-  end
-  local gap = math.min(math.max(now - absent.last, 0), Availability.ABSENT_MAX_GAP)
-  absent.last = now
-  local C = ns.Compat
-  if world.inCombat or (C and C.inCombat and C.inCombat())
-    or (C and C.unitIsDead and C.unitIsDead("player") == true)
-    or (C and C.isGhost and C.isGhost()) then
-    return false
-  end
-  absent.dwell = absent.dwell + gap
-  if absent.dwell < Availability.ABSENT_SECONDS then
-    return false
-  end
-  absent = nil
+  return dropped
+end
+
+-- An NPC gives this pickup (not an object or an item). A quest the data
+-- knows with no NPC giver is an object or item start; a guide step with
+-- no data row counts when it names an NPC.
+local function npcGiver(step)
   local ids = ns.Planner and ns.Planner.npcIdsForStep and ns.Planner.npcIdsForStep(step)
-  absentMarks[step.quest] = {
+  if type(ids) == "table" and #ids > 0 then
+    return true
+  end
+  if step.where and step.where.npcId then
+    return true
+  end
+  local q = ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(step.quest)
+  if q then
+    return false
+  end
+  return step.where and step.where.npc and step.where.npc ~= "" and true or false
+end
+
+local function spotKey(s)
+  return string.format("%s:%d:%d", tostring(s.mapID), math.floor(s.x * 10 + 0.5), math.floor(s.y * 10 + 0.5))
+end
+
+local function spotYards(s, from)
+  if not ns.Planner or not ns.Planner.stepYards then
+    return 4000
+  end
+  return ns.Planner.stepYards({ where = s }, from, from)
+end
+
+local function giverSpots(quest, world)
+  local Q = ns.QuestDB
+  return Q and Q.starterSpots and Q.starterSpots(quest, world) or {}
+end
+
+-- The live checked-spot set for a pickup ({ at, keys, npcName, total,
+-- count }), or nil once it lapsed (ABSENT_TTL from the latest check).
+function Availability.spotCheck(questID)
+  local c = questID and spotChecks[questID]
+  if c and Availability.now() - c.at > Availability.ABSENT_TTL then
+    spotChecks[questID] = nil
+    return nil
+  end
+  if c then
+    local n = 0
+    for _ in pairs(c.keys) do
+      n = n + 1
+    end
+    c.count = n
+  end
+  return c
+end
+
+-- A full dwell without the giver. Marks the spots near you (and near the
+-- step's point) checked; with an unchecked spot left the step moves on to
+-- it, else the pickup is set aside. Always returns true (re-plan).
+local function absentMiss(step, world, now, spots)
+  local q = step.quest
+  local name = step.where and step.where.npc
+  local c = Availability.spotCheck(q) or { keys = {}, npcName = name }
+  c.at, c.total = now, #spots
+  local at = step.where and type(step.where.x) == "number" and step.where or nil
+  local matched = false
+  for i = 1, #spots do
+    local s = spots[i]
+    if spotYards(s, world) <= Availability.ABSENT_YARDS
+      or (at and spotYards(s, { mapID = at.mapID or world.mapID, x = at.x, y = at.y }) <= Availability.ABSENT_YARDS) then
+      c.keys[spotKey(s)] = true
+      matched = true
+    end
+  end
+  -- A step point no data spot sits near (a guide's own coords) still
+  -- checks one spot of a several-spot giver, the one nearest the step's
+  -- point, so the arrow moves on instead of setting the pickup aside.
+  if #spots > 1 and not matched then
+    local from = at and { mapID = at.mapID or world.mapID, x = at.x, y = at.y } or world
+    local best, bestD
+    for i = 1, #spots do
+      local d = spotYards(spots[i], from)
+      if not bestD or d < bestD then
+        best, bestD = spots[i], d
+      end
+    end
+    c.keys[spotKey(best)] = true
+    matched = true
+  end
+  if #spots > 1 and matched then
+    for i = 1, #spots do
+      if not c.keys[spotKey(spots[i])] then
+        spotChecks[q] = c
+        return true
+      end
+    end
+  end
+  spotChecks[q] = nil
+  local ids = ns.Planner and ns.Planner.npcIdsForStep and ns.Planner.npcIdsForStep(step)
+  absentMarks[q] = {
     reason = "not-offered",
     via = "absent",
     at = now,
     level = world.level,
     -- 0.17.41: the giver the step points at, not the first listed one.
     npc = (step.where and step.where.npcId) or (type(ids) == "table" and ids[1]) or nil,
-    npcName = step.where and step.where.npc,
+    npcName = name,
+    spots = (#spots > 1 and matched) and #spots or nil,
   }
   return true
+end
+
+-- 0.17.46: an accept step whose giver has checked spots, pointed at the
+-- giver's nearest unchecked spot in this zone (a copy; the step itself is
+-- never changed). Any other step comes back as it is.
+function Availability.repointGiver(step, world)
+  if not step or step.kind ~= "accept" or not step.quest or not world then
+    return step
+  end
+  local c = Availability.spotCheck(step.quest)
+  if not c then
+    return step
+  end
+  local best, bestD
+  local spots = giverSpots(step.quest, world)
+  for i = 1, #spots do
+    local s = spots[i]
+    if not c.keys[spotKey(s)] then
+      local d = spotYards(s, world)
+      if not bestD or d < bestD then
+        best, bestD = s, d
+      end
+    end
+  end
+  local w = step.where
+  if not best or (w and w.mapID == best.mapID and w.x == best.x and w.y == best.y) then
+    return step
+  end
+  local copy = {}
+  for k, v in pairs(step) do
+    copy[k] = v
+  end
+  local where = {}
+  for k, v in pairs(w or {}) do
+    where[k] = v
+  end
+  where.mapID, where.x, where.y, where.npcId = best.mapID, best.x, best.y, best.npcId
+  where.map = ns.QuestDB.mapName and ns.QuestDB.mapName(best.mapID) or where.map
+  local row = ns._QD and ns._QD.N and ns._QD.N[best.npcId]
+  where.npc = (row and row[1]) or where.npc
+  copy.where = where
+  return copy
+end
+
+-- One sample. Returns true when it marked the pickup, checked a spot, or
+-- dropped a mark because its giver came into view (the caller re-plans).
+-- The unit read (visibleNpcs) is built only when a mark or checked spot
+-- exists, or once the step gates below pass: Crowd's ticker exits cheap.
+function Availability.absentTick(step, world, now)
+  local seen = nil
+  if next(absentMarks) ~= nil or next(spotChecks) ~= nil then
+    seen = visibleNpcs()
+  end
+  local dropped = Availability.absentSeen(seen)
+  if not step or step.kind ~= "accept" or not step.quest or step.itemStart or not world or not now then
+    absent = nil
+    return dropped
+  end
+  -- An event pickup the event gate already hides is not watched.
+  local Q = ns.QuestDB
+  local isEvent = Q and Q.eventOf and Q.eventOf(step.quest) and true or false
+  if isEvent and Q.eventHidden and Q.eventHidden(step.quest, world) then
+    absent = nil
+    return dropped
+  end
+  if type(world.x) ~= "number" or type(world.y) ~= "number" then
+    absent = nil
+    return dropped
+  end
+  if not npcGiver(step) or Availability.isConfirmed(step.quest) or Availability.getMark(step.quest)
+    or Availability.inLogOrDone(step.quest, world) then
+    absent = nil
+    return dropped
+  end
+  local yards = ns.Planner and ns.Planner.stepYards and ns.Planner.stepYards(step, world) or 4000
+  if yards > Availability.ABSENT_YARDS then
+    absent = nil
+    return dropped
+  end
+  seen = seen or visibleNpcs()
+  if anyVisible(step, seen) then
+    absent = nil
+    return dropped
+  end
+  if not absent or absent.quest ~= step.quest then
+    absent = { quest = step.quest, dwell = 0, last = now, spots = giverSpots(step.quest, world) }
+    return dropped
+  end
+  local gap = math.min(math.max(now - absent.last, 0), Availability.ABSENT_MAX_GAP)
+  absent.last = now
+  local C = ns.Compat
+  if world.inCombat or (C and C.inCombat and C.inCombat())
+    or (C and C.unitIsDead and C.unitIsDead("player") == true)
+    or (C and C.isGhost and C.isGhost())
+    or (C and C.dialogueOpen and C.dialogueOpen())
+    or (C and C.serviceFrameOpen and C.serviceFrameOpen()) then
+    return dropped
+  end
+  absent.dwell = absent.dwell + gap
+  if absent.dwell < Availability.absentDwell(isEvent) then
+    return dropped
+  end
+  local spots = absent.spots
+  absent = nil
+  return absentMiss(step, world, now, spots)
 end

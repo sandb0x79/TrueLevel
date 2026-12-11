@@ -1136,6 +1136,38 @@ function QuestDB.starterWhere(id, world)
     or itemDropWhere(q[11], world, prefer)
 end
 
+-- 0.17.46: every known spawn point, in the player's zone, of the quest's
+-- NPC givers (objects and items are not included): a list of
+-- { mapID, x, y, npcId }, remapped the same way starterWhere is, so a
+-- point here equals the one starterWhere would pick. Empty when none.
+function QuestDB.starterSpots(id, world)
+  local out = {}
+  local q = QuestDB.row(id)
+  local N = ns._QD and ns._QD.N
+  if not q or type(q[9]) ~= "table" or not N then
+    return out
+  end
+  local zone = playerZoneOf(world)
+  for i = 1, #q[9] do
+    local npcId = q[9][i]
+    local packed = N[npcId] and N[npcId][2]
+    if type(packed) == "table" then
+      for e = 1, #packed do
+        if type(packed[e][2]) == "table" then
+          local list = remappedEntry(packed[e], q[6])
+          for j = 1, #list do
+            local r = list[j]
+            if zone and r[1] == zone then
+              out[#out + 1] = { mapID = r[1], x = r[2], y = r[3], npcId = npcId }
+            end
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+
 function QuestDB.enderWhere(id, world)
   local q = QuestDB.row(id)
   if not q or not ns._QD then
