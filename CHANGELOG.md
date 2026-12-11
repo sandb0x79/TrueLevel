@@ -2,6 +2,10 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.42
+- NPC and object spots in Stormwind City, Mulgore, Redridge Mountains and Eastern Plaguelands are where the game shows them again. The data tools converted those four maps (the ones Forever redrew) twice, so Archbishop Benedictus sat at 58.6, 59.6 instead of 50.3, 45.4 and the arrow sent you to empty parts of The Canals. 438 spawn rows, 14 vendor rows, the three Stormwind auctioneers and the Bloodhoof Village innkeeper are corrected, and the kill and loot areas are rebuilt from them.
+- Points stored on Elwynn Forest's map that lie inside Stormwind (Dungar Longdrink, Bolvar, Innkeeper Allison) now land in the right place on the Stormwind map: the same double conversion was in the runtime map bounds. Ironforge, Orgrimmar, Thunder Bluff, Darnassus and Undercity were not affected.
+
 ## 0.17.41
 - A quest that several NPCs give or take now names the NPC the arrow points at. Report to Gryan Stoutmantle pointed at Marshal Dughan in Goldshire but said "Talk to Farmer Saldean", a Westfall farmer who also gives it. The pickup and turn-in steps now name the giver or ender whose spot was chosen, and a holiday giver set aside as absent is recorded under that same NPC. Quests with a single giver, and quests an object or a dropped item starts, are unchanged.
 - The "zone done for your level" step's arrow label now reads where it sends you ("Go to Sentinel Hill") instead of "Go to Stormwind City done for your level".

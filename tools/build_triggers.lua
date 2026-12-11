@@ -17,7 +17,9 @@
   Rethban Caverns reads 14.05 there, 19.14 in data/Classic). The legacy
   fixes carry classic map percents, so a point they set, on a map the
   Forever conversion changed (tools/vendor/conversion.json "changed":
-  true), gets the Forever coefficients, as tools/coords.py does. Zones are mapped to
+  true), gets the Forever coefficients: they map Classic percents to
+  Forever. tools/coords.py now applies them only when a changed map has no
+  target_bounds. Zones are mapped to
   uiMapIDs with tools/area_map.lua; an unmapped zone is dropped and counted.
 
   Row format (also in DB/Triggers.lua's header):

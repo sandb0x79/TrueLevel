@@ -15,7 +15,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from coords import load_transforms  # noqa: E402
+from coords import bounds_and_coef, load_transforms  # noqa: E402
 
 
 def fmt(n: float) -> str:
@@ -38,7 +38,7 @@ def main() -> int:
         mmap = t.get("map_id")
         if ui is None or mmap is None:
             continue
-        b = t.get("target_bounds") or t.get("source_bounds")
+        b, coef = bounds_and_coef(t)
         if not b:
             continue
         try:
@@ -48,18 +48,9 @@ def main() -> int:
             continue
         left, right = float(b["left"]), float(b["right"])
         top, bottom = float(b["top"]), float(b["bottom"])
-        coef = t.get("coefficients") or {}
-        changed = bool(t.get("changed"))
         parts = [str(mmap), fmt(left), fmt(right), fmt(top), fmt(bottom)]
-        if changed:
-            parts.extend(
-                [
-                    fmt(float(coef.get("scale_x") or 1)),
-                    fmt(float(coef.get("offset_x") or 0)),
-                    fmt(float(coef.get("scale_y") or 1)),
-                    fmt(float(coef.get("offset_y") or 0)),
-                ]
-            )
+        if coef:
+            parts.extend(fmt(v) for v in coef)
         rows.append((ui, "{" + ",".join(parts) + "}"))
 
     rows.sort(key=lambda r: r[0])
