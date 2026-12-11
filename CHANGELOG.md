@@ -2,6 +2,10 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.44
+- Twelve Forever quests now carry the level the game shows in the quest log. Delicate Instruments (Kobold Geomancers, Elwynn) was listed as level 10 and suggested at 14; the game has it at 8, so at 14 it is grey and no longer suggested. The others: Spark of Freedom 32 to 30, Bring Back a Bang 32 to 31, Rough Wolf Pelts 7 to 8, Defending the Dead 30 to 29, The Syndicate Sting 34 to 36, The Argent Emissary 13 to 12, Stolen Freewind Supplies 31 to 30, A Missing Hand and Threat from Below 11 to 9, Drive Them Out and The High Chieftain 9 to 11. Chain XP estimates that include these quests follow.
+- The levels come from QuestieDB's in-game traces, read in QuestieDB's own order, so an authored Questie fix still wins (Applejack Still stays 1). Quests listed at level 0, which scale to your level, are unchanged.
+
 ## 0.17.43
 - A kill objective you have finished no longer draws the Targets line, the "in view" notice or the arrow. On Protect the Frontier with Prowlers at 8/8 and Young Forest Bears at 1/5, the window still listed both, the arrow said "Prowler in view" and aimed 129 yd at Prowlers; now only the bears count. Each kill objective in the log is matched to its creature by name (or by order when the names do not match), and when the log cannot say which is which every creature still counts, as before.
 - The crowd check counts only the creatures of objectives still open, so another player tapping Prowlers after your 8/8 no longer marks the bear area crowded.

@@ -16,6 +16,10 @@
       Forever quest whose provenance is questie (P[id] == 1), set to
       QuestieDB's objectives when QuestieDB lists any. Other fields, and
       quests from server-db, recorded or manual data, are left alone.
+    - Q[id] quest level q[2] for the same quests, when the last layer that
+      set questLevel is foreverQuestTraces.lua (db.levelFrom) and both the
+      old and the traced level are above 0. The same rule as the trace
+      layer in tools/build_questdb.lua: a 0 means "scales to the player".
     - N/O/I rows reachable from those quests' objectives:
         * a row a quest below 80000 references (directly or through an
           I[] row) is never added or edited, only counted;
@@ -330,8 +334,10 @@ end
 local stats = {
   qObjChanged = 0, qOtherDiffers = 0, qSkippedProv = 0, qMissing = 0,
   nAdded = 0, nFilled = 0, nKept = 0, oAdded = 0, oFilled = 0, oKept = 0,
-  iAdded = 0, iFilled = 0, iKept = 0, classicTouched = 0,
+  iAdded = 0, iFilled = 0, iKept = 0, classicTouched = 0, qLevelChanged = 0,
 }
+local TRACES = "foreverQuestTraces.lua"
+local levelChanges = {}
 
 -- Q rows.
 for id, row in pairs(db.quests) do
@@ -348,6 +354,12 @@ for id, row in pairs(db.quests) do
         snapQ[id] = { q[17], q[18], q[19] }
         q[17], q[18], q[19] = oc, oo, oi
         stats.qObjChanged = stats.qObjChanged + 1
+      end
+      local traced = tonumber(row[5]) or 0
+      if db.levelFrom[id] == TRACES and traced > 0 and (q[2] or 0) > 0 and traced ~= q[2] then
+        levelChanges[#levelChanges + 1] = string.format("%d %s: %d -> %d", id, q[1], q[2], traced)
+        q[2] = traced
+        stats.qLevelChanged = stats.qLevelChanged + 1
       end
       if row[1] ~= q[1] or (tonumber(row[5]) or 0) ~= q[2] or (tonumber(row[4]) or 0) ~= q[3] then
         stats.qOtherDiffers = stats.qOtherDiffers + 1
@@ -452,15 +464,15 @@ end
 
 -- Self-check: no row a classic quest references may differ from the snapshot.
 -- Every Q id is compared field by field with the snapshot: ids below 80000
--- on all of fields 1..20, Forever ids on 1..16 and 20 (17..19 are the
--- objective fields this tool writes). N/O/I rows a classic quest references
+-- on all of fields 1..20, Forever ids on 1, 3..16 and 20 (2 is the quest
+-- level and 17..19 the objective fields this tool writes). N/O/I rows a classic quest references
 -- are compared by content key, not table identity.
 local function selfcheck()
   local bad = 0
   for id, f in pairs(snapQAll) do
     local q = Q[id]
     for i = 1, 20 do
-      if (id < FOREVER or i < 17 or i > 19) and (not q or ser(q[i]) ~= f[i]) then
+      if (id < FOREVER or (i ~= 2 and (i < 17 or i > 19))) and (not q or ser(q[i]) ~= f[i]) then
         bad = bad + 1
       end
     end
@@ -496,6 +508,11 @@ print(string.format("gained: %d of the %d fully unlocated, %d of the %d partly l
   gainedNone, before.none, gainedSome, before.some))
 print(string.format("Q objective rows changed %d (rows whose name/levels also differ, not written: %d)",
   stats.qObjChanged, stats.qOtherDiffers))
+table.sort(levelChanges)
+print(string.format("Q quest levels set from the traces %d", stats.qLevelChanged))
+for _, line in ipairs(levelChanges) do
+  print("  " .. line)
+end
 print(string.format("N added %d filled %d kept-differs %d", stats.nAdded, stats.nFilled, stats.nKept))
 print(string.format("O added %d filled %d kept-differs %d", stats.oAdded, stats.oFilled, stats.oKept))
 print(string.format("I added %d filled %d kept-differs %d", stats.iAdded, stats.iFilled, stats.iKept))

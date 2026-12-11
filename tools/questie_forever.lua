@@ -23,7 +23,8 @@
   else. A file that is missing or fails is logged and skipped.
 
   Used by tools/refresh_forever.lua. tools/build_questdb.lua keeps its own
-  older loader (raw + delta-base for quests, npcs, objects, and quest fixes).
+  older loader (raw + delta-base for quests, npcs, objects, quest-trace
+  levels, and quest fixes).
 ]]
 
 local M = {}
@@ -316,7 +317,9 @@ end
 -- Only tools/build_triggers.lua passes it (for triggerEnd); refresh_forever
 -- keeps the legacy fixes out, see the header.
 -- db.triggerFrom[id] names the last layer that set a quest's triggerEnd
--- (key 9): "raw" or a file name.
+-- (key 9): "raw" or a file name. db.levelFrom[id] does the same for
+-- questLevel (key 5), so a caller can tell a level the traces set from one
+-- the delta-base or the authored fixes set.
 function M.load(dir, opts)
   opts = opts or {}
   local log = {}
@@ -382,9 +385,13 @@ function M.load(dir, opts)
       opts.legacyQuestFixes })
   end
   db.triggerFrom = {}
+  db.levelFrom = {}
   for id, row in pairs(db.quests) do
     if row[questKeys.triggerEnd] ~= nil then
       db.triggerFrom[id] = "raw"
+    end
+    if row[questKeys.questLevel] ~= nil then
+      db.levelFrom[id] = "raw"
     end
   end
   for _, L in ipairs(layers) do
@@ -397,6 +404,9 @@ function M.load(dir, opts)
         n = n + 1
         if kind == "quests" and patch[questKeys.triggerEnd] ~= nil then
           db.triggerFrom[id] = file
+        end
+        if kind == "quests" and patch[questKeys.questLevel] ~= nil then
+          db.levelFrom[id] = file
         end
       end
     end

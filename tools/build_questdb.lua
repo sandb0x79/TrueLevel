@@ -360,6 +360,26 @@ if haveQuestie then
   end
   print("  object patches", no)
 
+  -- Generated traces sit between the delta-base and the authored fixes in
+  -- QuestieDB's order (tools/questie_forever.lua header), so a fix still
+  -- wins. Only questLevel is taken: it is what players saw in the quest log
+  -- (Delicate Instruments 91723 is 8 in game, 10 in the delta-base). A level
+  -- of 0 is kept: the planner reads 0 as "scales to the player", and a
+  -- traced level there is just the level of whoever took it. The other
+  -- trace fields are left out, see tools/SOURCES.md.
+  local qTraces = load_correction(SRC .. "/foreverQuestTraces.lua", "ForeverQuestTraces")
+  local nt = 0
+  for id, patch in pairs(qTraces) do
+    local row = quests[id]
+    local traced = type(patch) == "table" and tonumber(patch[questKeys.questLevel])
+    local current = row and tonumber(row[questKeys.questLevel]) or 0
+    if traced and traced > 0 and current > 0 and traced ~= current then
+      row[questKeys.questLevel] = traced
+      nt = nt + 1
+    end
+  end
+  print("  quest levels changed by the traces", nt)
+
   local qFixes = load_correction(SRC .. "/foreverQuestFixes.lua", "ForeverQuestFixes")
   local nf = 0
   for id, patch in pairs(qFixes) do
