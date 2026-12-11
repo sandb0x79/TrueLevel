@@ -3,6 +3,7 @@
 -- conversion changed (Mulgore, Eastern Plaguelands, Redridge, Stormwind) was
 -- converted twice, and DB/MapBounds.lua carried the same coefficients into
 -- the runtime re-projection. Ground truth read on the Forever minimap:
+--   (Same points as REFERENCE_POINTS in tools/coords.py; change both together.)
 --   Archbishop Benedictus (N[1284]) Stormwind 50.3, 45.4 (DB had 58.6, 59.6)
 --   Dungar Longdrink (N[352]), stored in the Elwynn frame at 30.1, 38.7,
 --   stands at Stormwind 71.3, 72.2 (the runtime projected 74.6, 80.5).

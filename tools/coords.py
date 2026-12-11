@@ -157,6 +157,7 @@ def cluster(points: List[Tuple[int, float, float]], maxn: int = 4) -> List[List]
 
 # Ground truth read on the in-game minimap on Forever, 2026-12-10. World
 # points are those NPCs' spawns, recovered from their Questie Forever rows.
+# Same ground truth as tests/reference_positions_spec.lua; change both together.
 REFERENCE_POINTS = [
     # (name, map, world_x, world_y, uiMapID, pctX, pctY)
     ("Archbishop Benedictus", 0, -8522.9, 849.0, 1453, 50.3, 45.4),
