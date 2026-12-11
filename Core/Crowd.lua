@@ -98,31 +98,22 @@ end
 
 -- Creature IDs that count for this quest: kill targets (row 17) and the
 -- creatures that drop its loot items (row 19 through the item table).
-function Crowd.mobIds(questID)
+-- 0.17.43: with world, only the still-open objectives' creatures
+-- (Targeting.openWant), so a finished Prowler 8/8 is no quest mob; with
+-- no world, or a log that cannot say, every creature counts.
+function Crowd.mobIds(questID, world)
   local Q = ns._QD and ns._QD.Q
   local q = Q and questID and Q[questID]
   local set, any = {}, false
-  if not q then
+  if not q or not ns.QuestDB or not ns.QuestDB.objectiveCreatures then
     return set, false
   end
-  if type(q[17]) == "table" then
-    for i = 1, #q[17] do
-      set[q[17][i]] = true
-      any = true
-    end
-  end
-  local I = ns._QD and ns._QD.I
-  if type(q[19]) == "table" and I then
-    for i = 1, #q[19] do
-      local drop = I[q[19][i]]
-      local npcs = drop and drop[1]
-      if type(npcs) == "table" then
-        for j = 1, #npcs do
-          set[npcs[j]] = true
-          any = true
-        end
-      end
-    end
+  local T = ns.Targeting
+  local want = world and T and T.openWant and T.openWant(world, questID) or nil
+  local ids = ns.QuestDB.objectiveCreatures(questID, want)
+  for i = 1, #ids do
+    set[ids[i]] = true
+    any = true
   end
   return set, any
 end
@@ -221,7 +212,7 @@ function Crowd.sample(step, world, now)
   s.inside = inside
   s.at = now
   if inside then
-    local mobs = Crowd.mobIds(step.quest)
+    local mobs = Crowd.mobIds(step.quest, world)
     local tapped, players = Crowd.scanUnits(mobs)
     s.tapped = tapped
     s.players = players
@@ -414,7 +405,7 @@ function Crowd.report(result, world, now)
     lines[#lines + 1] = "Crowd: the current step is not a kill / loot area; nothing to watch."
   else
     local v = Crowd.assess(step, world, now)
-    local mobs, anyMob = Crowd.mobIds(step.quest)
+    local mobs, anyMob = Crowd.mobIds(step.quest, world)
     lines[#lines + 1] = "Crowd: " .. ns.Util.stepTitle(step) .. (v.crowded and " (crowded)" or " (not crowded)")
     lines[#lines + 1] = "  inside area: " .. (v.inside and "yes" or "no")
     lines[#lines + 1] = "  quest mobs tapped by others: " .. v.tapped

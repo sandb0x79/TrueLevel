@@ -59,11 +59,16 @@ function Targeting.openWant(world, questId)
   local row = ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(questId)
   local itemIds = row and type(row[19]) == "table" and row[19] or nil
   local items, itemSeen = {}, 0
+  local monsters = {}
+  local otherOpen = false
   for i = 1, #objs do
     local o = objs[i]
     local open = not o.finished
     if not open and o.numRequired and o.numFulfilled and o.numFulfilled < o.numRequired then
       open = true
+    end
+    if o.type == "monster" then
+      monsters[#monsters + 1] = { open = open, text = o.text }
     end
     if o.type == "item" then
       itemSeen = itemSeen + 1
@@ -78,13 +83,98 @@ function Targeting.openWant(world, questId)
         want.drop = true
       else
         want.kill, want.drop = true, true
+        otherOpen = true
       end
     end
   end
   if itemIds and itemSeen == #itemIds then
     want.items = items
   end
+  -- An open event, object or untyped objective can be about any kill
+  -- creature (want.kill above), so the per-creature cut only applies when
+  -- every open objective is a monster or an item one.
+  if not otherOpen then
+    want.mobs = Targeting.openMobs(row and row[17], monsters)
+  end
   return want
+end
+
+-- The creature name of npcId, or nil.
+local function npcName(npcId)
+  local N = ns._QD and ns._QD.N
+  local row = N and N[npcId]
+  local name = row and row[1]
+  if type(name) == "string" and name ~= "" then
+    return name
+  end
+  return nil
+end
+
+-- 0.17.43: the set of kill creatures (q[17]) still open, from the log's
+-- monster objectives ({ open =, text = }, in log order), or nil when the
+-- log cannot say which is which (every creature then counts as open).
+-- Protect the Frontier (52): with "Prowler slain: 8/8" done, only the
+-- Young Forest Bear is left, so the Prowler drops from the Targets line,
+-- the "in view" notice and the arrow's spots.
+--   1. By name: each objective names the creature whose name its text
+--      contains (the longest, so "Young Prowler" beats "Prowler"). When
+--      every objective names one, a creature is open when an open
+--      objective names it, or when no objective names it (unknown, kept).
+--   2. Else by order, as items do: when the counts agree, the i-th monster
+--      objective is the i-th creature of q[17].
+--   3. Else nil.
+function Targeting.openMobs(killIds, monsters)
+  if type(killIds) ~= "table" or #killIds == 0 or #monsters == 0 then
+    return nil
+  end
+  local named, openSet, allNamed = {}, {}, true
+  for m = 1, #monsters do
+    local text = monsters[m].text
+    local best, bestLen = nil, 0
+    if type(text) == "string" then
+      for k = 1, #killIds do
+        local name = npcName(killIds[k])
+        if name and #name > bestLen and text:find(name, 1, true) then
+          best, bestLen = killIds[k], #name
+        end
+      end
+    end
+    if not best then
+      allNamed = false
+      break
+    end
+    named[best] = true
+    if monsters[m].open then
+      openSet[best] = true
+    end
+  end
+  if allNamed then
+    for k = 1, #killIds do
+      if not named[killIds[k]] then
+        openSet[killIds[k]] = true
+      end
+    end
+    return openSet
+  end
+  if #monsters ~= #killIds then
+    return nil
+  end
+  local byOrder = {}
+  for k = 1, #killIds do
+    if monsters[k].open then
+      byOrder[killIds[k]] = true
+    end
+  end
+  return byOrder
+end
+
+-- True when npcId's kill objective is still open under want (openWant).
+-- Unknown (no want, or no per-creature set) counts as open.
+function Targeting.mobOpen(want, npcId)
+  if not want or type(want.mobs) ~= "table" then
+    return true
+  end
+  return want.mobs[npcId] == true
 end
 
 -- True when itemId's objective is still open under want (openWant).

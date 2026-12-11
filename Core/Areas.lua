@@ -752,10 +752,14 @@ end
 -- Nil when every item still counts or the log cannot say which is which.
 -- Kurzen's Mystery: with three tablets read, only the fourth's object is
 -- left, so the arrow heads there instead of the ruins already done.
-function Areas.openItemTable(id, world)
+-- want (optional) is Targeting.openWant(world, id), passed in when the
+-- caller already has it.
+function Areas.openItemTable(id, world, want)
   local T = ns.Targeting
   local QD = ns._QD
-  local want = T and T.openWant and T.openWant(world, id)
+  if want == nil then
+    want = T and T.openWant and T.openWant(world, id)
+  end
   if not want or type(want.items) ~= "table" or not QD or not QD.I or not QD.Q then
     return nil
   end
@@ -775,12 +779,119 @@ function Areas.openItemTable(id, world)
   return cut and I or nil
 end
 
+-- 0.17.43: the creature table (DB N) with the quest's finished kill
+-- creatures reading as nil, from the live log (Targeting.openWant
+-- want.mobs). A creature that also drops an open item stays. Nil when
+-- nothing is cut. Protect the Frontier: with Prowler 8/8 done, the arrow
+-- heads for the Young Forest Bears instead of the nearest Prowler.
+function Areas.openNpcTable(id, world, want)
+  local T = ns.Targeting
+  local QD = ns._QD
+  if want == nil then
+    want = T and T.openWant and T.openWant(world, id)
+  end
+  if not want or type(want.mobs) ~= "table" or not QD or not QD.N or not QD.Q then
+    return nil
+  end
+  local q = QD.Q[id]
+  if not q or type(q[17]) ~= "table" or not ns.QuestDB then
+    return nil
+  end
+  local keep = {}
+  local open = ns.QuestDB.objectiveCreatures(id, want)
+  for i = 1, #open do
+    keep[open[i]] = true
+  end
+  local cut
+  for i = 1, #q[17] do
+    local npcId = q[17][i]
+    if not keep[npcId] and QD.N[npcId] then
+      cut = cut or {}
+      cut[npcId] = false
+    end
+  end
+  if not cut then
+    return nil
+  end
+  -- Reads fall through to the real table; a cut id reads false (no row).
+  return setmetatable(cut, { __index = QD.N })
+end
+
+-- A set's keys as one sorted string, or "-" for no set.
+local function setSig(set)
+  if type(set) ~= "table" then
+    return "-"
+  end
+  local keys = {}
+  for k, v in pairs(set) do
+    if v then
+      keys[#keys + 1] = tostring(k)
+    end
+  end
+  table.sort(keys)
+  return table.concat(keys, ",")
+end
+
+-- What the open tables depend on from the live log, as a string: two
+-- calls with the same signature cut the same creatures and items.
+function Areas.wantSignature(want)
+  if not want then
+    return "all"
+  end
+  return (want.kill and "k" or "") .. (want.drop and "d" or "")
+    .. "|" .. setSig(want.mobs) .. "|" .. setSig(want.items)
+end
+
+-- 0.17.43: openTables answers, kept per quest id with the want signature
+-- and the DB tables they were built from, so Crowd.inside (every 2 s
+-- tick), Areas.isAreaObjective and the map pins do not rebuild the cut
+-- tables and the circles on each call. A new log state (signature) or a
+-- swapped DB builds fresh. Entry: { sig, Q, N, I, O, Lv, openN, openI,
+-- cut, clusters (allClustersForQuest, built on first use) }.
+local openCache = {}
+
+function Areas.resetOpenCache()
+  openCache = {}
+end
+
+local function openEntry(id, world)
+  local T = ns.Targeting
+  local QD = ns._QD
+  local want = T and T.openWant and T.openWant(world, id)
+  local sig = Areas.wantSignature(want)
+  local e = id and openCache[id]
+  if e and e.sig == sig and QD and e.Q == QD.Q and e.N == QD.N and e.I == QD.I
+    and e.O == QD.O and e.Lv == QD.Lv then
+    return e
+  end
+  -- The want is computed once here and handed to both builders.
+  local openN = want and Areas.openNpcTable(id, world, want) or nil
+  local openI = want and Areas.openItemTable(id, world, want) or nil
+  e = {
+    sig = sig,
+    Q = QD and QD.Q, N = QD and QD.N, I = QD and QD.I, O = QD and QD.O, Lv = QD and QD.Lv,
+    openN = openN, openI = openI, cut = (openN or openI) ~= nil,
+  }
+  if id then
+    openCache[id] = e
+  end
+  return e
+end
+
+-- N and I for the quest's still-open objectives, and whether either cut
+-- anything (Areas.openNpcTable, Areas.openItemTable).
+function Areas.openTables(id, world)
+  local QD = ns._QD
+  local e = openEntry(id, world)
+  return e.openN or (QD and QD.N), e.openI or (QD and QD.I), e.cut
+end
+
 function Areas.spawnPointsForQuest(id, world)
-  local openI = Areas.openItemTable(id, world)
+  local N, I, cut = Areas.openTables(id, world)
   local byMap
-  if openI then
+  if cut then
     local QD = ns._QD
-    byMap = Areas.pointsByMapForQuest(id, QD.Q, QD.N, QD.O, openI, QD.Lv)
+    byMap = Areas.pointsByMapForQuest(id, QD.Q, N, QD.O, I, QD.Lv)
   else
     byMap = Areas.pointsByMapForQuest(id)
   end
@@ -811,18 +922,35 @@ function Areas.allClustersForQuest(id, world)
     ns.QuestDB.ensureAreas()
   end
   local A = ns._QD and ns._QD.A
+  -- 0.17.43: with a finished kill or item objective in the log, the baked
+  -- row still holds its spawns; build the circles from the open ones.
+  local e = openEntry(id, world)
+  local QD = ns._QD
+  local N, I, cut = e.openN or (QD and QD.N), e.openI or (QD and QD.I), e.cut
   local clusters
-  if A and A[id] then
+  if A and A[id] and not cut then
     clusters = Areas.decodeRow(A[id])
+  elseif cut and e.clusters then
+    -- Same log state as last time: reuse the circles built from the open
+    -- points (a fresh list; callers copy circles before changing one).
+    clusters = {}
+    for i = 1, #e.clusters do
+      clusters[i] = e.clusters[i]
+    end
   else
     -- No baked row: build circles now, with creature levels so they carry minL.
-    local QD = ns._QD
-    local byMap = Areas.pointsByMapForQuest(id, QD and QD.Q, QD and QD.N, QD and QD.O, QD and QD.I, QD and QD.Lv)
+    local byMap = Areas.pointsByMapForQuest(id, QD and QD.Q, N, QD and QD.O, I, QD and QD.Lv)
     clusters = {}
     for ui, pts in pairs(byMap) do
       local cs = mapClusters(pts, ui) or Areas.clusterPoints(pts, Areas.MAX_CLUSTERS, ui)
       for i = 1, #cs do
         clusters[#clusters + 1] = cs[i]
+      end
+    end
+    if cut then
+      e.clusters = {}
+      for i = 1, #clusters do
+        e.clusters[i] = clusters[i]
       end
     end
   end
@@ -1313,8 +1441,9 @@ function Areas.applyToStep(step, world, headingWhere)
   local allClusters, clusters, levelNote
   -- 0.17.14: with finished item objectives left out of pts, the circles
   -- come from pts too, or the done ruins would still draw the area.
-  local itemsCut = Areas.openItemTable(step.quest, world) ~= nil
-  if learned or itemsCut then
+  -- 0.17.43: finished kill objectives too (the Prowlers of 52).
+  local _, _, objectivesCut = Areas.openTables(step.quest, world)
+  if learned or objectivesCut then
     allClusters = Areas.clustersForPoints(pts, world)
     clusters, levelNote = Areas.fitClusters(allClusters, world, step.quest)
   else

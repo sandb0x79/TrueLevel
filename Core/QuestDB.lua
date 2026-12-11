@@ -1612,9 +1612,9 @@ QuestDB.GENERIC_DROP_SOURCES = 25
 
 -- Every creature behind a kill/loot objective: direct kill targets and
 -- the drop sources of each collected item. want (optional) is
--- { kill = bool, drop = bool, items = set, specificDrops = bool }; a false
--- group leaves it out, items (Targeting.openWant) keeps only open item
--- objectives, specificDrops leaves out world drops.
+-- { kill = bool, drop = bool, items = set, mobs = set, specificDrops = bool };
+-- a false group leaves it out, items and mobs (Targeting.openWant) keep
+-- only open item / kill objectives, specificDrops leaves out world drops.
 function QuestDB.objectiveCreatures(id, want)
   local q = QuestDB.row(id)
   local out, seen = {}, {}
@@ -1627,13 +1627,16 @@ function QuestDB.objectiveCreatures(id, want)
       out[#out + 1] = npcId
     end
   end
+  local T = ns.Targeting
   if type(q[17]) == "table" and not (want and want.kill == false) then
     for i = 1, #q[17] do
-      add(q[17][i])
+      -- 0.17.43: a finished kill objective's creature is done (Prowler 8/8).
+      if not (T and T.mobOpen) or T.mobOpen(want, q[17][i]) then
+        add(q[17][i])
+      end
     end
   end
   if type(q[19]) == "table" and ns._QD.I and not (want and want.drop == false) then
-    local T = ns.Targeting
     for i = 1, #q[19] do
       local drop = ns._QD.I[q[19][i]]
       local npcs = drop and drop[1]
