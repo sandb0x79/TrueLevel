@@ -155,4 +155,72 @@ H.describe("0.17.43 a finished kill objective drops from targets and the arrow",
     local n = names(T.candidatesForQuest(52, both()))
     H.isTrue(n["Prowler"] == true)
   end)
+
+  -- Review fix 1: the crowd scan counted taps on finished Prowlers.
+  H.it("crowd scan: a finished Prowler is no quest mob; no world keeps every creature", function()
+    local set, any = ns.Crowd.mobIds(52, gregg())
+    H.isTrue(any == true)
+    H.isTrue(set[BEAR] == true)
+    H.isTrue(set[PROWLER] == nil, "a tapped Prowler no longer counts")
+    local all = ns.Crowd.mobIds(52)
+    H.isTrue(all[BEAR] == true and all[PROWLER] == true, "unknown world: old behaviour")
+    local open = ns.Crowd.mobIds(52, both())
+    H.isTrue(open[BEAR] == true and open[PROWLER] == true, "both open: both count")
+  end)
+
+  -- Review fix 2: an open event / untyped objective can be about any kill
+  -- creature, so it keeps them all even when every monster line is done.
+  H.it("an open non-monster objective keeps every kill creature", function()
+    local types = { "event", "object", nil }
+    for t = 1, 3 do
+      local objs = { kill("Prowler slain", 8, 8), kill("Young Forest Bear slain", 5, 5),
+        { type = types[t], text = "Scout the frontier", finished = false } }
+      local want = T.openWant(world(objs), 52)
+      H.isNil(want.mobs, "no per-creature cut while a non-monster objective is open")
+      local set = ids(ns.QuestDB.objectiveCreatures(52, want))
+      H.isTrue(set[BEAR] == true and set[PROWLER] == true, tostring(types[t]) .. " keeps both")
+    end
+    -- Negative control: once that objective is done too, the cut is back.
+    local done = { kill("Prowler slain", 8, 8), kill("Young Forest Bear slain", 1, 5),
+      { type = "event", text = "Scout the frontier", finished = true } }
+    local want = T.openWant(world(done), 52)
+    H.isTrue(type(want.mobs) == "table" and want.mobs[PROWLER] == nil and want.mobs[BEAR] == true)
+  end)
+
+  -- Review fix 3: the cut tables and rebuilt circles are kept per log state.
+  H.it("allClustersForQuest reuses the cut circles for the same log state, rebuilds on a new one", function()
+    local A = ns.Areas
+    local realPoints, realWant = A.pointsByMapForQuest, T.openWant
+    local builds, wants = 0, 0
+    A.pointsByMapForQuest = function(...)
+      builds = builds + 1
+      return realPoints(...)
+    end
+    T.openWant = function(...)
+      wants = wants + 1
+      return realWant(...)
+    end
+    local ok, err = pcall(function()
+      A.resetOpenCache()
+      local first = A.allClustersForQuest(52, gregg())
+      H.eq(builds, 1, "first call builds the circles")
+      H.eq(wants, 1, "the want is computed once per call")
+      local second = A.allClustersForQuest(52, gregg())
+      H.eq(builds, 1, "same log state: no rebuild")
+      H.eq(#second, #first)
+      H.isTrue(second ~= first, "a fresh list each call")
+      H.eq(second[1], first[1])
+      -- Bears done, Prowlers open: a new signature builds again.
+      local flipped = world({ kill("Prowler slain", 2, 8), kill("Young Forest Bear slain", 5, 5) })
+      A.allClustersForQuest(52, flipped)
+      H.eq(builds, 2, "changed log state: rebuilt")
+      A.allClustersForQuest(52, flipped)
+      H.eq(builds, 2)
+    end)
+    A.pointsByMapForQuest, T.openWant = realPoints, realWant
+    A.resetOpenCache()
+    if not ok then
+      error(err, 0)
+    end
+  end)
 end)

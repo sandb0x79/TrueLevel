@@ -60,6 +60,7 @@ function Targeting.openWant(world, questId)
   local itemIds = row and type(row[19]) == "table" and row[19] or nil
   local items, itemSeen = {}, 0
   local monsters = {}
+  local otherOpen = false
   for i = 1, #objs do
     local o = objs[i]
     local open = not o.finished
@@ -82,13 +83,19 @@ function Targeting.openWant(world, questId)
         want.drop = true
       else
         want.kill, want.drop = true, true
+        otherOpen = true
       end
     end
   end
   if itemIds and itemSeen == #itemIds then
     want.items = items
   end
-  want.mobs = Targeting.openMobs(row and row[17], monsters)
+  -- An open event, object or untyped objective can be about any kill
+  -- creature (want.kill above), so the per-creature cut only applies when
+  -- every open objective is a monster or an item one.
+  if not otherOpen then
+    want.mobs = Targeting.openMobs(row and row[17], monsters)
+  end
   return want
 end
 

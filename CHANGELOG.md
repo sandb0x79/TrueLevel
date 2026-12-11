@@ -4,6 +4,9 @@ Newest first. In game, `/tl news` shows the latest notes.
 
 ## 0.17.43
 - A kill objective you have finished no longer draws the Targets line, the "in view" notice or the arrow. On Protect the Frontier with Prowlers at 8/8 and Young Forest Bears at 1/5, the window still listed both, the arrow said "Prowler in view" and aimed 129 yd at Prowlers; now only the bears count. Each kill objective in the log is matched to its creature by name (or by order when the names do not match), and when the log cannot say which is which every creature still counts, as before.
+- The crowd check counts only the creatures of objectives still open, so another player tapping Prowlers after your 8/8 no longer marks the bear area crowded.
+- While an event, object or untyped objective of the quest is still open, every kill creature keeps counting, even when its kill lines are done (such an objective can be about any of them).
+- The kill and loot circles built from the open spawns are kept until the quest log changes, instead of being rebuilt on every crowd tick and map refresh.
 
 ## 0.17.42
 - NPC and object spots in Stormwind City, Mulgore, Redridge Mountains and Eastern Plaguelands are where the game shows them again. The data tools converted those four maps (the ones Forever redrew) twice, so Archbishop Benedictus sat at 58.6, 59.6 instead of 50.3, 45.4 and the arrow sent you to empty parts of The Canals. 438 spawn rows, 14 vendor rows, the three Stormwind auctioneers and the Bloodhoof Village innkeeper are corrected, and the kill and loot areas are rebuilt from them.
