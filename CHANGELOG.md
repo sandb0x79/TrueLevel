@@ -2,6 +2,10 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.46
+- The "giver is not there" check now covers every quest an NPC gives, not only holiday and Scourge Invasion quests. On Of Mice and Milk (93928) the arrow sat at 7 yd on one of Mouse's four Westfall spots with no mouse there and the step never moved. Now, after 20 s at a spot without seeing the giver (as your target, mouseover, the NPC you talk to, your focus or a nameplate), that spot counts as checked and the arrow points at the giver's next nearest spot; only when every spot in the zone is checked is the quest set aside. A giver with one spot is set aside after 45 s (event givers still 20 s), because friendly nameplates are often off.
+- Quests started by an object or an item are not watched. Checked spots and set-aside quests last for this session only, at most 10 min, and clear on a zone change, a level-up, talking to the giver or seeing the giver anywhere. `/tl why` names both: "Mouse was not at 1 of its 4 spots" while looking, "was not at any of its 4 spots" once set aside.
+
 ## 0.17.45
 - 21 quests in Forever quest chains (for example Among the Faithful 92528 through Havoc in the Highlands 92550, Drum Up Trouble 92329) no longer carry the "notable reward" mark. The mark means the last quest has no objective; the 2026-12-08 Forever objective refresh gave those last quests objectives, but the chain table was not rebuilt then. Only that one flag changes.
 - Build tools: every downloaded QuestieDB file and every generated cache file (`tools/cache/server.lua`, `recorded.lua`) now runs in an empty sandbox with no file, shell or loader access, in `tools/build_questdb.lua`, `tools/build_moblevels.lua`, `tools/refresh_item_links.lua` and `tools/refresh_spawns.lua` as it already did in `tools/questie_forever.lua`. The full quest-DB build runs under LuaJIT (raw blobs are read one row at a time), and the trace-level rule has one copy, `QF.trace_level`. `tests/sandbox_spec.lua` guards all three. No other shipped data changes.

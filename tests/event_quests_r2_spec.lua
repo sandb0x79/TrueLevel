@@ -134,10 +134,13 @@ H.describe("0.17.39 round 2: absent-giver marks are session-only and short-lived
     end
   end)
 
-  H.it("negative control: a non-event giver is never marked absent", function()
+  -- 0.17.46: ordinary NPC givers are watched too, on the longer dwell.
+  H.it("a one-spot ordinary giver needs ABSENT_STATIC_SECONDS, not the event dwell", function()
     local w = dwarf({ level = 5, events = running, today = today })
-    H.isFalse(run(stepFor(GRIZZLED_DEN), w, 60))
+    H.isFalse(run(stepFor(GRIZZLED_DEN), w, A.ABSENT_SECONDS + 10))
     H.isNil(A.getMark(GRIZZLED_DEN))
+    H.isTrue(run(stepFor(GRIZZLED_DEN), w, A.ABSENT_STATIC_SECONDS + 2))
+    H.eq(A.getMark(GRIZZLED_DEN).via, "absent")
   end)
 
   H.it("an event pickup the event gate already hides is not watched", function()

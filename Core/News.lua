@@ -1,5 +1,5 @@
 --[[
-  What's new notes (0.17.45).
+  What's new notes (0.17.46).
 
   After an update, one short chat line per version the player has not seen
   yet. NOTES is the only data: add a row at the top for each release.
@@ -13,6 +13,7 @@ ns.News = News
 
 -- Newest first. One plain-words line each, player language.
 News.NOTES = {
+  { v = "0.17.46", text = "A quest giver who is not where the arrow points is noticed for any quest: a wandering giver like the Westfall Mouse sends the arrow to its next spot, and after every spot the quest is set aside for up to 10 min." },
   { v = "0.17.45", text = "21 Forever chain quests whose chain ends in a quest with an objective are no longer marked as leading to a notable reward." },
   { v = "0.17.44", text = "Twelve Forever quests use the level the game shows: Delicate Instruments is level 8, not 10, so at 14 it is grey and no longer suggested." },
   { v = "0.17.43", text = "A finished kill objective stops counting: with Prowlers 8/8 on Protect the Frontier, the Targets line, the \"in view\" notice and the arrow move on to the Young Forest Bears." },
