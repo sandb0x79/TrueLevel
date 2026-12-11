@@ -109,6 +109,16 @@ function Automate.shouldAccept(questID, ctx)
       return false, "over-level"
     end
   end
+  -- Max quest level below you: route mode never takes a pickup the planner
+  -- cut as too low (a chain opener whose chain ends in range is fine).
+  -- "all" mode takes anything, as before.
+  -- Reads ctx.level only (routeCtx fills it from the live world).
+  if mode ~= "all" and ctx.level and ns.Planner and ns.Planner.isBelowCutoff then
+    local step = { kind = "accept", quest = questID, qlevel = ctx.qlevel }
+    if ns.Planner.isBelowCutoff(step, { level = ctx.level }) then
+      return false, "under-level"
+    end
+  end
   if mode == "all" then
     return true, "all"
   end
