@@ -40,6 +40,22 @@ lua5.1 tools/build_areas.lua --out DB
 lua5.1 tools/refresh_spawns.lua --old server_before.lua --new tools/cache/server.lua --out DB
 lua5.1 tools/build_areas.lua --out DB
 
+# 0.17.42 one-off repair, already applied to DB/: before 0.17.42,
+# tools/coords.py converted the four maps conversion.json marks "changed"
+# (1412, 1423, 1433, 1453) twice. This undoes it on rows the old extractor
+# wrote, without the dump; a second run changes nothing. A full rebuild with
+# the fixed coords.py makes it unnecessary. Then the areas and map bounds:
+mkdir -p /tmp/before && for f in Spawns Vendors Crafted InnkeepersGen; do git show 754d530:DB/$f.lua > /tmp/before/$f.lua; done
+git show a78b215:DB/Spawns.lua > /tmp/server_spawns.lua
+git show 01610c2:DB/Spawns.lua > /tmp/questie_spawns.lua
+luajit tools/fix_forever_coef.lua --before /tmp/before --server-spawns /tmp/server_spawns.lua --questie-spawns /tmp/questie_spawns.lua --out DB
+luajit tools/build_areas.lua --out DB
+python3 tools/build_mapbounds.py
+
+# Coordinate self-check: exits non-zero when a reference NPC (Benedictus,
+# Dungar Longdrink, read on the Forever minimap) converts more than 1.0 off.
+python3 tools/coords.py
+
 # Refresh only Forever objective data (quest ids >= 80000) from a QuestieDB
 # download when server.lua and recorded.lua are not at hand. Rows a quest
 # below 80000 references are never edited. --dry-run prints counts only.
