@@ -1218,6 +1218,7 @@ function Areas.pinTrigger(step, world, trig)
   where.x = best.x
   where.y = best.y
   where.npc = nil
+  where.npcId = nil
   where.coordsVerified = true
   copy.where = where
   copy.trigger = true
@@ -1244,6 +1245,7 @@ local function noDataStep(step, world, dropNpc)
   where.y = nil
   if dropNpc or where.coordsVerified ~= true then
     where.npc = nil
+    where.npcId = nil
   end
   copy.where = where
   return copy
@@ -1292,6 +1294,7 @@ function Areas.applyToStep(step, world, headingWhere)
       where.x = nil
       where.y = nil
       where.npc = nil
+      where.npcId = nil
       copy.where = where
       copy.locationUnverified = true
     end

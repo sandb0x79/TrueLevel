@@ -2,6 +2,10 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.41
+- A quest that several NPCs give or take now names the NPC the arrow points at. Report to Gryan Stoutmantle pointed at Marshal Dughan in Goldshire but said "Talk to Farmer Saldean", a Westfall farmer who also gives it. The pickup and turn-in steps now name the giver or ender whose spot was chosen, and a holiday giver set aside as absent is recorded under that same NPC. Quests with a single giver, and quests an object or a dropped item starts, are unchanged.
+- The "zone done for your level" step's arrow label now reads where it sends you ("Go to Sentinel Hill") instead of "Go to Stormwind City done for your level".
+
 ## 0.17.40
 - A quest whose giver hands you an item when you accept it (for example Stormpike's Delivery from Grimand Elmore, Report to Goldshire, or Westfall Stew) is a normal pickup again: "Pick up Stormpike's Delivery." Before, the guide showed it as an optional "Loot the item that starts..." step. Quests that only a dropped item starts, like Furlbrow's Deed, still get the loot step, and quests that only an object starts, like The Orc Report at the Loose Dirt, are unchanged.
 - The quest log cleanup no longer keeps such a quest as "started by an item": the giver hands you the item again if you abandon it.

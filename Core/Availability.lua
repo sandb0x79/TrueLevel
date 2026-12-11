@@ -680,7 +680,8 @@ function Availability.absentTick(step, world, now)
     via = "absent",
     at = now,
     level = world.level,
-    npc = type(ids) == "table" and ids[1] or nil,
+    -- 0.17.41: the giver the step points at, not the first listed one.
+    npc = (step.where and step.where.npcId) or (type(ids) == "table" and ids[1]) or nil,
     npcName = step.where and step.where.npc,
   }
   return true

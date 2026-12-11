@@ -510,6 +510,11 @@ function Display.arrowObjective(step, world)
       return Display.truncateEllipsis(verb .. npc, 40)
     end
   end
+  -- 0.17.41: a step that names its own leg ("Go to Sentinel Hill") says so;
+  -- the zone-done goto's title is "Stormwind City done for your level".
+  if step.legCaption and step.legCaption ~= "" then
+    return Display.truncateEllipsis(step.legCaption, 40)
+  end
   if step.title and step.title ~= "" then
     return Display.truncateEllipsis(ns.Util.kindVerb(kind) .. " " .. step.title, 40)
   end

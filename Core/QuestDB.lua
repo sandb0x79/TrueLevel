@@ -1023,12 +1023,14 @@ local function remappedEntry(entry, preferMap)
   return list
 end
 
+-- Returns the chosen point and the index into packed it came from, so a
+-- caller that pooled several entities can tell whose spawn won.
 local function firstPoint(packed, world, preferMap)
   if type(packed) ~= "table" then
     return nil
   end
   local playerZone = playerZoneOf(world)
-  local best, bestD, bestSame
+  local best, bestD, bestSame, bestIndex
   for i = 1, #packed do
     local pts = packed[i][2]
     if type(pts) == "table" then
@@ -1046,10 +1048,12 @@ local function firstPoint(packed, world, preferMap)
             bestSame = true
             bestD = d
             best = { mapID = ui, x = x, y = y }
+            bestIndex = i
           end
         elseif not bestSame then
           if not best then
             best = { mapID = ui, x = x, y = y }
+            bestIndex = i
           end
         end
       end
@@ -1059,24 +1063,41 @@ local function firstPoint(packed, world, preferMap)
     return nil
   end
   best.map = QuestDB.mapName(best.mapID)
-  return best
+  return best, bestIndex
 end
 
+-- 0.17.41: pools every spawn of every id and returns the chosen point plus
+-- the id whose spawn it is. Naming ids[1] instead sent Report to Gryan
+-- Stoutmantle (109) to Marshal Dughan's spot as "Farmer Saldean".
 local function entityWhere(ids, lookup, world, preferMap)
   if type(ids) ~= "table" or not lookup then
     return nil
   end
-  local packedAll = {}
+  local packedAll, owner = {}, {}
   for i = 1, #ids do
     local row = lookup[ids[i]]
     if row and row[2] then
       local packed = row[2]
       for j = 1, #packed do
         packedAll[#packedAll + 1] = packed[j]
+        owner[#packedAll] = ids[i]
       end
     end
   end
-  return firstPoint(packedAll, world, preferMap)
+  local w, index = firstPoint(packedAll, world, preferMap)
+  if not w then
+    return nil
+  end
+  return w, owner[index]
+end
+
+-- An NPC giver or ender point carries npcId: the NPC whose spawn it is.
+local function npcWhere(ids, world, preferMap)
+  local w, npcId = entityWhere(ids, ns._QD.N, world, preferMap)
+  if w then
+    w.npcId = npcId
+  end
+  return w
 end
 
 local function itemDropWhere(itemIds, world, preferMap)
@@ -1100,8 +1121,8 @@ local function itemDropWhere(itemIds, world, preferMap)
       end
     end
   end
-  return entityWhere(npcIds, ns._QD.N, world, preferMap)
-    or entityWhere(objIds, ns._QD.O, world, preferMap)
+  return (entityWhere(npcIds, ns._QD.N, world, preferMap))
+    or (entityWhere(objIds, ns._QD.O, world, preferMap))
 end
 
 function QuestDB.starterWhere(id, world)
@@ -1110,8 +1131,8 @@ function QuestDB.starterWhere(id, world)
     return nil
   end
   local prefer = q[6]
-  return entityWhere(q[9], ns._QD.N, world, prefer)
-    or entityWhere(q[10], ns._QD.O, world, prefer)
+  return npcWhere(q[9], world, prefer)
+    or (entityWhere(q[10], ns._QD.O, world, prefer))
     or itemDropWhere(q[11], world, prefer)
 end
 
@@ -1121,7 +1142,7 @@ function QuestDB.enderWhere(id, world)
     return nil
   end
   local prefer = q[6]
-  return entityWhere(q[12], ns._QD.N, world, prefer) or entityWhere(q[13], ns._QD.O, world, prefer)
+  return npcWhere(q[12], world, prefer) or (entityWhere(q[13], ns._QD.O, world, prefer))
 end
 
 local function nonemptyIds(t)
@@ -2002,14 +2023,17 @@ function QuestDB.relevantIds(world)
   return list
 end
 
+-- 0.17.41: names the NPC whose spawn the point came from (w.npcId). A point
+-- from an object or an item drop has no npcId and keeps the first listed NPC.
 local function whereWithNpc(id, w, npcField)
   if not w then
     return nil
   end
   local q = QuestDB.row(id)
   local ids = q and q[npcField]
-  if type(ids) == "table" and ids[1] and ns._QD and ns._QD.N and ns._QD.N[ids[1]] then
-    w.npc = ns._QD.N[ids[1]][1]
+  local nid = w.npcId or (type(ids) == "table" and ids[1])
+  if nid and ns._QD and ns._QD.N and ns._QD.N[nid] then
+    w.npc = ns._QD.N[nid][1]
   end
   return w
 end
