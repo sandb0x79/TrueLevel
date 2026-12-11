@@ -266,6 +266,19 @@ H.describe("0.11.0 A4 zone done for your level", function()
     end)
   end)
 
+  -- 0.17.41: the arrow read "Go to Dustwallow Marsh done for your level".
+  H.it("the zone-done arrow label is the leg caption, not the title", function()
+    withSettings(function()
+      onLevel(1)
+      local w, g = greggWorld()
+      local r = ns.Engine.resolve(g, w, ns.Progress.newEmpty())
+      local c = r.current
+      H.notNil(c and c.legCaption)
+      H.eq(ns.Display.arrowObjective(c, w), ns.Display.truncateEllipsis(c.legCaption, 40))
+      H.isNil(ns.Display.arrowObjective(c, w):find("done for your level", 1, true))
+    end)
+  end)
+
   H.it("Next never offers the all-Later Tanaris hub at 34 (cap +1); Desolace comes with a reason", function()
     withSettings(function()
       onLevel(1)
