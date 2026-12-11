@@ -25,6 +25,8 @@ local function human(x, y)
 end
 
 local seen = {} -- unit token -> npc id the stub client shows
+local busy = {} -- { dialogue = true } or { service = true }: a window is open
+local reads = 0 -- how many times the watch read the units
 
 -- Samples the watch every 2 s for `seconds` (clock from t0). No reset, so
 -- a run carries the checked spots of the run before it.
@@ -34,7 +36,12 @@ local function dwell(step, w, seconds, t0)
     unitExists = function(u) return seen[u] ~= nil end,
     unitNpcId = function(u) return seen[u] end,
     unitName = function() return nil end,
-    nameplateUnits = function() return seen.nameplate1 and { "nameplate1" } or {} end,
+    nameplateUnits = function()
+      reads = reads + 1
+      return seen.nameplate1 and { "nameplate1" } or {}
+    end,
+    dialogueOpen = function() return busy.dialogue == true end,
+    serviceFrameOpen = function() return busy.service == true end,
     inCombat = function() return false end,
     unitIsDead = function() return false end,
     isGhost = function() return false end,
@@ -63,6 +70,7 @@ end
 
 local function fresh()
   seen = {}
+  busy = {}
   TrueLevelCharDB = { unavailable = {}, confirmed = {}, guides = {} }
   ns.charDB = TrueLevelCharDB
   A.resetSession()
@@ -93,9 +101,9 @@ H.describe("0.17.46: a several-spot giver is looked for spot by spot", function(
     atClock(10, function()
       local w = human(60.1, 43.4)
       local step = QD.makeStep("accept", MICE, w)
-      H.isFalse(dwell(step, w, A.ABSENT_SECONDS - 4), "short of the dwell")
+      H.isFalse(dwell(step, w, A.ABSENT_STATIC_SECONDS - 6), "short of the dwell")
       H.isNil(A.spotCheck(MICE))
-      H.isTrue(dwell(step, w, A.ABSENT_SECONDS + 2), "a full dwell asks for a re-plan")
+      H.isTrue(dwell(step, w, A.ABSENT_STATIC_SECONDS + 2), "a full dwell asks for a re-plan")
       H.isNil(A.getMark(MICE), "one empty spot of four does not set the pickup aside")
       H.isNil(A.pickupBlocked(MICE, w))
       local c = A.spotCheck(MICE)
@@ -120,7 +128,7 @@ H.describe("0.17.46: a several-spot giver is looked for spot by spot", function(
         H.isNil(visited[moved.where.x], "a new spot each time")
         visited[moved.where.x] = true
         local here = human(moved.where.x, moved.where.y)
-        H.isTrue(dwell(moved, here, A.ABSENT_SECONDS + 2, t))
+        H.isTrue(dwell(moved, here, A.ABSENT_STATIC_SECONDS + 2, t))
         t = t + 100
         if i < 3 then
           H.isNil(A.getMark(MICE), "spot " .. (i + 1) .. " of 4")
@@ -142,7 +150,7 @@ H.describe("0.17.46: a several-spot giver is looked for spot by spot", function(
     atClock(10, function()
       local w = human(60.1, 43.4)
       local step = QD.makeStep("accept", MICE, w)
-      H.isTrue(dwell(step, w, A.ABSENT_SECONDS + 2))
+      H.isTrue(dwell(step, w, A.ABSENT_STATIC_SECONDS + 2))
       H.isTrue(A.spotCheck(MICE) ~= nil)
       seen = { mouseover = MOUSE }
       H.isTrue(dwell(nil, w, 0), "the drop asks for a re-plan")
@@ -156,13 +164,13 @@ H.describe("0.17.46: a several-spot giver is looked for spot by spot", function(
     local w = human(60.1, 43.4)
     local step = QD.makeStep("accept", MICE, w)
     atClock(10, function()
-      H.isTrue(dwell(step, w, A.ABSENT_SECONDS + 2))
+      H.isTrue(dwell(step, w, A.ABSENT_STATIC_SECONDS + 2))
     end)
-    atClock(10 + A.ABSENT_SECONDS + A.ABSENT_TTL + 5, function()
+    atClock(10 + A.ABSENT_STATIC_SECONDS + A.ABSENT_TTL + 5, function()
       H.isNil(A.spotCheck(MICE))
     end)
     atClock(10, function()
-      H.isTrue(dwell(step, w, A.ABSENT_SECONDS + 2))
+      H.isTrue(dwell(step, w, A.ABSENT_STATIC_SECONDS + 2))
       ns.Events.handlers.ZONE_CHANGED_NEW_AREA()
       H.isNil(A.spotCheck(MICE))
     end)
@@ -218,5 +226,71 @@ H.describe("0.17.46: ordinary givers and the guards", function()
     H.isFalse(dwell(step, w, 300))
     H.isNil(A.spotCheck(MICE))
     H.isNil(A.getMark(MICE))
+  end)
+end)
+
+-- 0.17.46 review round: err toward not marking, and exit cheap.
+H.describe("0.17.46: the watch errs toward not marking", function()
+  H.it("negative control: no ordinary giver is marked or checked at 20 s, one spot or several", function()
+    fresh()
+    local g = human(56.2, 47.4)
+    H.isFalse(dwell(QD.makeStep("accept", MILITIA, g), g, A.ABSENT_SECONDS + 10))
+    H.isNil(A.getMark(MILITIA))
+    local m = human(60.1, 43.4)
+    H.isFalse(dwell(QD.makeStep("accept", MICE, m), m, A.ABSENT_SECONDS + 10))
+    H.isNil(A.spotCheck(MICE), "a several-spot giver also waits ABSENT_STATIC_SECONDS per spot")
+  end)
+
+  H.it("negative control: dwell pauses while a gossip, quest or merchant window is open", function()
+    for _, kind in ipairs({ "dialogue", "service" }) do
+      fresh()
+      busy = { [kind] = true }
+      local g = human(56.2, 47.4)
+      H.isFalse(dwell(QD.makeStep("accept", MILITIA, g), g, 300), kind)
+      H.isNil(A.getMark(MILITIA), kind)
+      local m = human(60.1, 43.4)
+      H.isFalse(dwell(QD.makeStep("accept", MICE, m), m, 300), kind)
+      H.isNil(A.spotCheck(MICE), kind)
+    end
+  end)
+
+  H.it("a step point near no data spot checks the spot nearest it and moves on, not set aside", function()
+    fresh()
+    atClock(10, function()
+      local m = human(60.1, 43.4)
+      local step = QD.makeStep("accept", MICE, m)
+      local off = {}
+      for k, v in pairs(step) do
+        off[k] = v
+      end
+      off.where = {}
+      for k, v in pairs(step.where) do
+        off.where[k] = v
+      end
+      off.where.x = 57.5 -- a guide's own coords, well over 30 yd from every spot
+      local w = human(57.5, 43.3)
+      H.isTrue(dwell(off, w, A.ABSENT_STATIC_SECONDS + 2))
+      H.isNil(A.getMark(MICE), "one dwell does not set a four-spot giver aside")
+      local c = A.spotCheck(MICE)
+      H.eq(c and c.count, 1)
+      local moved = A.repointGiver(off, w)
+      H.isTrue(moved.where.x ~= 60.2, "60.2,43.3 (nearest the step point) is the checked one")
+      H.isTrue(moved.where.x ~= 57.5, "pointed at a data spot")
+    end)
+  end)
+
+  H.it("no unit read while nothing is marked and no accept step is near", function()
+    fresh()
+    reads = 0
+    local w = human(45.0, 60.0)
+    dwell(nil, w, 20)
+    dwell(QD.makeStep("accept", MICE, human(60.1, 43.4)), w, 20)
+    H.eq(reads, 0, "cheap exit before visibleNpcs")
+    -- Control: a checked spot makes every sample read the units.
+    local m = human(60.1, 43.4)
+    H.isTrue(dwell(QD.makeStep("accept", MICE, m), m, A.ABSENT_STATIC_SECONDS + 2))
+    reads = 0
+    dwell(nil, w, 20)
+    H.isTrue(reads > 0, "a checked spot is looked for on every sample")
   end)
 end)

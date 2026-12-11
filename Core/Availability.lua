@@ -602,18 +602,21 @@ end
   zone is checked, or the giver has one spot, is the pickup set aside
   ("not-offered" via "absent") and the planner moves on.
 
-  Dwell: ABSENT_SECONDS (20 s) for an event pickup and for each spot of a
-  several-spot giver; ABSENT_STATIC_SECONDS (45 s) for a one-spot, ordinary
-  giver, because friendly nameplates are often off and a present giver must
-  then be targeted, moused over or talked to before it counts as seen. A
-  player who came for the quest does one of those well inside 45 s.
+  Dwell: ABSENT_SECONDS (20 s) for an event pickup only; every ordinary
+  giver gets ABSENT_STATIC_SECONDS (45 s) per spot, one spot or several,
+  because friendly nameplates are often off and a present giver must then
+  be targeted, moused over or talked to before it counts as seen. A player
+  who came for the quest does one of those well inside 45 s. A real giver
+  set aside hides real work, so the watch errs toward not marking.
 
   Guards: never a pickup the event gate already hides. Marks and checked
   spots live in session memory, lapse after ABSENT_TTL, and are dropped on a
   zone change, a level-up, talking to the giver, or seeing the giver as any
   unit above (absentSeen, every sample, whatever the current step); they
   are never saved and never sent to the recorder. Dwell does not count in
-  combat, dead, as a ghost, or without a position. Core/Crowd.lua's 2 s
+  combat, dead, as a ghost, without a position, or while any NPC or service
+  window is open (gossip, quest, merchant, trainer, flight map, mail, bank,
+  auction, trade): the player is busy with someone else then. Core/Crowd.lua's 2 s
   ticker drives the samples. The clock is dropped whenever the current step
   is not that same open pickup any more.
 ]]
@@ -642,8 +645,8 @@ function Availability.absentState()
 end
 
 -- Seconds of dwell before a miss counts: see the block comment above.
-function Availability.absentDwell(isEvent, spotCount)
-  if isEvent or (spotCount or 0) > 1 then
+function Availability.absentDwell(isEvent)
+  if isEvent then
     return Availability.ABSENT_SECONDS
   end
   return Availability.ABSENT_STATIC_SECONDS
@@ -777,6 +780,21 @@ local function absentMiss(step, world, now, spots)
       matched = true
     end
   end
+  -- A step point no data spot sits near (a guide's own coords) still
+  -- checks one spot of a several-spot giver, the one nearest the step's
+  -- point, so the arrow moves on instead of setting the pickup aside.
+  if #spots > 1 and not matched then
+    local from = at and { mapID = at.mapID or world.mapID, x = at.x, y = at.y } or world
+    local best, bestD
+    for i = 1, #spots do
+      local d = spotYards(spots[i], from)
+      if not bestD or d < bestD then
+        best, bestD = spots[i], d
+      end
+    end
+    c.keys[spotKey(best)] = true
+    matched = true
+  end
   if #spots > 1 and matched then
     for i = 1, #spots do
       if not c.keys[spotKey(spots[i])] then
@@ -844,8 +862,13 @@ end
 
 -- One sample. Returns true when it marked the pickup, checked a spot, or
 -- dropped a mark because its giver came into view (the caller re-plans).
+-- The unit read (visibleNpcs) is built only when a mark or checked spot
+-- exists, or once the step gates below pass: Crowd's ticker exits cheap.
 function Availability.absentTick(step, world, now)
-  local seen = visibleNpcs()
+  local seen = nil
+  if next(absentMarks) ~= nil or next(spotChecks) ~= nil then
+    seen = visibleNpcs()
+  end
   local dropped = Availability.absentSeen(seen)
   if not step or step.kind ~= "accept" or not step.quest or step.itemStart or not world or not now then
     absent = nil
@@ -868,7 +891,12 @@ function Availability.absentTick(step, world, now)
     return dropped
   end
   local yards = ns.Planner and ns.Planner.stepYards and ns.Planner.stepYards(step, world) or 4000
-  if yards > Availability.ABSENT_YARDS or anyVisible(step, seen) then
+  if yards > Availability.ABSENT_YARDS then
+    absent = nil
+    return dropped
+  end
+  seen = seen or visibleNpcs()
+  if anyVisible(step, seen) then
     absent = nil
     return dropped
   end
@@ -881,11 +909,13 @@ function Availability.absentTick(step, world, now)
   local C = ns.Compat
   if world.inCombat or (C and C.inCombat and C.inCombat())
     or (C and C.unitIsDead and C.unitIsDead("player") == true)
-    or (C and C.isGhost and C.isGhost()) then
+    or (C and C.isGhost and C.isGhost())
+    or (C and C.dialogueOpen and C.dialogueOpen())
+    or (C and C.serviceFrameOpen and C.serviceFrameOpen()) then
     return dropped
   end
   absent.dwell = absent.dwell + gap
-  if absent.dwell < Availability.absentDwell(isEvent, #absent.spots) then
+  if absent.dwell < Availability.absentDwell(isEvent) then
     return dropped
   end
   local spots = absent.spots
