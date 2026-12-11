@@ -162,3 +162,91 @@ H.describe("Max quest level below you: auto-accept", function()
     end)
   end)
 end)
+
+-- fix2: one predicate (Planner.isBelowCutoff) for planner, auto-accept and
+-- /tl avail; class quests exempt; route step facts reach auto-accept.
+local TAMING = 6062 -- Taming the Beast, Orc/Troll hunter class quest, level 10
+local ELWYNN = 1429
+
+H.describe("Max quest level below you: one predicate everywhere", function()
+  H.it("a level 10 class quest stays on the route and is auto-accepted at 15", function()
+    withSettings(function()
+      local hunter = ns.Snapshot.fromTest({ level = 15, class = "HUNTER", race = "Orc", faction = "Horde",
+        mapID = DUST, x = 66, y = 46 })
+      local kept = filter({ accept(TAMING, 10), accept(LOW, 10) }, hunter)
+      H.isTrue(kept[TAMING], "class quest kept by the planner")
+      H.isNil(kept[LOW], "negative control: the same level, not a class quest, is cut")
+      local ok, why = ns.Automate.shouldAccept(TAMING, { route = true, mode = "route", level = 15, qlevel = 10,
+        class = "HUNTER", race = "Orc" })
+      H.isTrue(ok, tostring(why))
+      local flagged = ns.Automate.shouldAccept(LOW, { route = true, mode = "route", level = 15, qlevel = 10,
+        classQuest = true })
+      H.isTrue(flagged, "a step flagged classQuest is exempt too")
+    end)
+  end)
+
+  H.it("routeCtx carries the route step's guide-only level and chain facts", function()
+    withSettings(function()
+      local prevW, prevR = ns.lastWorld, ns.lastResult
+      local ok, err = pcall(function()
+        ns.lastWorld = world15()
+        ns.lastResult = { current = accept(LOW, 10) }
+        local ctx = ns.Automate.routeCtx(LOW)
+        H.eq(ctx.qlevel, 10, "guide-only level reaches the ctx")
+        local yes, why = ns.Automate.shouldAccept(LOW, ctx)
+        H.isFalse(yes)
+        H.eq(why, "under-level")
+        -- Chain facts too: the planner keeps this opener, so auto-accept must.
+        ns.lastResult = { pickups = { { step = accept(OPENER, 10,
+          { chainIndex = 1, chainLength = 3, chainRestXP = 900, chainLastQlevel = 14 }) } } }
+        ctx = ns.Automate.routeCtx(OPENER)
+        H.eq(ctx.chainLastQlevel, 14)
+        yes, why = ns.Automate.shouldAccept(OPENER, ctx)
+        H.isTrue(yes, tostring(why))
+      end)
+      ns.lastWorld, ns.lastResult = prevW, prevR
+      if not ok then
+        error(err)
+      end
+    end)
+  end)
+
+  H.it("/tl why names only cut quests in the current or focus zone", function()
+    withSettings(function()
+      local far = accept(EDGE, 10, { title = "Far Away",
+        where = { mapID = ELWYNN, map = "Elwynn Forest", x = 40, y = 60 } })
+      local cut = { accept(LOW, 10, { title = "Too Low" }), far }
+      local text = ns.Planner.belowCutoffWhy(cut, world15(), { [DUST] = true }) or ""
+      H.isTrue(text:find("Too Low", 1, true) ~= nil, text)
+      H.isFalse(text:find("Far Away", 1, true) ~= nil, text)
+      H.isNil(ns.Planner.belowCutoffWhy({ far }, world15(), { [DUST] = true }), "only far-off cuts: no bit")
+      -- Through the planner as well.
+      local g = { id = "t-low2", title = "t", faction = "Alliance", minLevel = 1, maxLevel = 60,
+        steps = { accept(LOW, 10, { title = "Too Low" }), far, accept(INLOG, 12, { title = "Fine" }) } }
+      local r = ns.Engine.resolve(g, world15(), ns.Progress.newEmpty())
+      H.isTrue((r.whyPick or ""):find("Too Low", 1, true) ~= nil, r.whyPick or "")
+      H.isFalse((r.whyPick or ""):find("Far Away", 1, true) ~= nil, r.whyPick or "")
+    end)
+  end)
+
+  H.it("/tl avail says below cutoff, not green, for a cut quest", function()
+    withSettings(function()
+      local id = 788 -- Cutting Teeth, Horde, no class
+      local qL = ns.QuestDB.row(id)[2]
+      ns.Settings.set("underLevel", 2, true)
+      local w = ns.Snapshot.fromTest({ level = qL + 3, class = "WARRIOR", race = "Orc", faction = "Horde",
+        mapID = 1411, x = 50, y = 50 })
+      local text = ns.QuestDB.explainAccept(id, w) or ""
+      H.eq(text, "below cutoff (level " .. qL .. ", lowest " .. (qL + 1) .. ")")
+      ns.Settings.set("underLevel", 10, true)
+      text = ns.QuestDB.explainAccept(id, w) or ""
+      H.eq(text, "green (quest level " .. qL .. ")", "negative control: inside the cutoff it is green")
+      -- A class quest at the same gap is never "below cutoff".
+      ns.Settings.set("underLevel", 4, true)
+      local hw = ns.Snapshot.fromTest({ level = 15, class = "HUNTER", race = "Orc", faction = "Horde",
+        mapID = 1411, x = 50, y = 50 })
+      text = ns.QuestDB.explainAccept(TAMING, hw) or ""
+      H.isTrue(text:find("^below cutoff") == nil, text)
+    end)
+  end)
+end)

@@ -2291,6 +2291,13 @@ function QuestDB.explainAccept(id, world, skippedQuests)
   if qL > 0 and qL > player + 5 then
     return "over-level (quest level " .. tostring(qL) .. ")"
   end
+  -- Max quest level below you: the planner's own predicate, so /tl avail
+  -- never calls a quest "green" that the route has cut.
+  if ns.Planner and ns.Planner.isBelowCutoff
+    and ns.Planner.isBelowCutoff({ kind = "accept", quest = id, qlevel = qL }, world) then
+    return "below cutoff (level " .. tostring(qL) .. ", lowest "
+      .. tostring(ns.Planner.lowestQuestLevel(world)) .. ")"
+  end
   if ns.Planner and ns.Planner.levelBand then
     local band = ns.Planner.levelBand({ kind = "accept", quest = id, qlevel = qL }, world)
     if band == "grey" then

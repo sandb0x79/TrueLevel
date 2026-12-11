@@ -3403,10 +3403,16 @@ end
 -- cut. A chain opener stays when a later quest in its chain ends at or
 -- above the cutoff, so a low first step still leads somewhere useful.
 -- Grey quests belong to the "Auto-skip grey quests" setting, not to this
--- cutoff, so turning that setting off brings grey pickups back.
--- Callers decide what "in the log" means; this only reads levels.
+-- cutoff, so turning that setting off brings grey pickups back. Class
+-- quests are never cut (they give spells and class items). This is the
+-- one predicate the planner (dropSkipped), auto-accept
+-- (Automate.shouldAccept) and /tl avail (QuestDB.explainAccept) share, so
+-- they cannot disagree. Callers decide what "in the log" means.
 function Planner.isBelowCutoff(step, world)
   if not step or not step.quest then
+    return false
+  end
+  if Planner.isClassStep(step) then
     return false
   end
   local ql = Planner.questLevel(step)
@@ -3428,8 +3434,26 @@ function Planner.isBelowCutoff(step, world)
 end
 
 -- /tl why: name up to three quests the level cutoff took off the route.
-function Planner.belowCutoffWhy(cut, world)
+-- `zones` (a set of zone map ids: the player's zone and the focus zone)
+-- limits the names to quests picked up there, so far-off cut quests do
+-- not sit in the message for the whole guide. Without `zones` every cut
+-- quest counts.
+function Planner.belowCutoffWhy(cut, world, zones)
   if not cut or #cut == 0 then
+    return nil
+  end
+  if zones then
+    local here = {}
+    for i = 1, #cut do
+      local m = stepMap(cut[i])
+      local z = m and (Planner.zoneMapID(m) or m)
+      if z and zones[z] then
+        here[#here + 1] = cut[i]
+      end
+    end
+    cut = here
+  end
+  if #cut == 0 then
     return nil
   end
   local lowest = Planner.lowestQuestLevel(world)
@@ -3936,7 +3960,14 @@ function Planner.plan(guide, world, progress, reasons)
       whyPick = skippedBit
     end
   end
-  local lowBit = Planner.belowCutoffWhy(lowCut, world)
+  local lowZones = {}
+  if hereZone then
+    lowZones[hereZone] = true
+  end
+  if focus then
+    lowZones[focus] = true
+  end
+  local lowBit = Planner.belowCutoffWhy(lowCut, world, lowZones)
   if lowBit then
     if whyPick and whyPick ~= "" then
       whyPick = whyPick .. "  ·  " .. lowBit
