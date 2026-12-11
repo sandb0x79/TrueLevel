@@ -321,7 +321,7 @@ pctY = 100 * (top  - worldX) / (top  - bottom)
 If the map `changed` (Mulgore, EPL, Redridge, Stormwind assignment),
 Forever scale/offset coefficients are applied. The smallest containing
 outdoor map wins (Elwynn over Eastern Kingdoms). Points outside
-−2..102 are dropped; survivors are clamped to 0 to 100 and clustered
+-2..102 are dropped; survivors are clamped to 0 to 100 and clustered
 to at most four points per entity per map.
 
 Validated against Forever-verified Human 1 to 10 NPCs:
