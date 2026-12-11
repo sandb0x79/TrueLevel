@@ -1,5 +1,5 @@
 --[[
-  What's new notes (0.17.39).
+  What's new notes (0.17.40).
 
   After an update, one short chat line per version the player has not seen
   yet. NOTES is the only data: add a row at the top for each release.
@@ -13,6 +13,7 @@ ns.News = News
 
 -- Newest first. One plain-words line each, player language.
 News.NOTES = {
+  { v = "0.17.40", text = "Quests a giver hands you with an item (Stormpike's Delivery, Report to Goldshire) are normal pickups again, not optional \"loot the item\" steps." },
   { v = "0.17.39", text = "Holiday and Scourge Invasion quests show only while the calendar has that event, and a missing event giver is set aside for up to 10 min; profession quests need the profession." },
   { v = "0.17.38", text = "Crowd switches end when that quest is done, so your other objectives where you stand come back first." },
   { v = "0.17.37", text = "What's new notes and a changelog. Type /tl news to see them again." },

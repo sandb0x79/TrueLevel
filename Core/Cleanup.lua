@@ -168,7 +168,9 @@ local function neverFlag(questID, row, step, world, inGuide, used)
   if ns.QuestDB.isClassQuest(questID) or (step and ns.Planner.isClassStep(step)) then
     return "class quest"
   end
-  if row and nonempty(row[11]) then
+  -- 0.17.40: a real item start only. An item an NPC or object hands you on
+  -- accept comes back from that giver, so it does not keep the quest.
+  if row and ns.QuestDB.isItemStart(questID) then
     return "started by an item"
   end
   if row and nonempty(row[19]) and itemProgress(questID, row, world) then

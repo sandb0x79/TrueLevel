@@ -2789,7 +2789,7 @@ function Planner.mergeDB(cands, world, guide, progress)
         if progress and progress.skippedQuests and step.quest and progress.skippedQuests[step.quest] then
           allow = false
         elseif step.kind == "accept" and not (guide and guide.synthetic) then
-          local itemStart = ns.QuestDB.isItemStart and ns.QuestDB.isItemStart(step.quest)
+          local itemStart = ns.QuestDB.lootStart and ns.QuestDB.lootStart(step.quest)
           if itemStart then
             -- Optional loot hints, even on maps the file already covers.
             allow = true

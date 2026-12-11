@@ -1136,15 +1136,16 @@ function QuestDB.hasListedObjectives(id)
   return nonemptyIds(q[17]) or nonemptyIds(q[18]) or nonemptyIds(q[19])
 end
 
+-- 0.17.40: true only when nobody hands you the quest: no NPC giver (q[9]),
+-- no object giver (q[10]), and a start item (q[11]). The cMaNGOS build also
+-- fills q[11] with the item an NPC hands you on accept (Stormpike's
+-- Delivery, Report to Goldshire), so q[11] alone is not an item start.
 function QuestDB.isItemStart(id)
   local q = QuestDB.row(id)
   if not q then
     return false
   end
-  if nonemptyIds(q[11]) then
-    return true
-  end
-  return nonemptyIds(q[10]) and not nonemptyIds(q[9])
+  return nonemptyIds(q[11]) and not nonemptyIds(q[9]) and not nonemptyIds(q[10])
 end
 
 -- 0.17.9: true when the quest's giver (kind "accept") or ender (kind
@@ -1163,6 +1164,13 @@ function QuestDB.objectGiver(id, kind)
     return (nonemptyIds(q[13]) and not nonemptyIds(q[12])) and true or false
   end
   return false
+end
+
+-- 0.17.40: the accept step is a loot or click hint, not a talk-to pickup:
+-- an item start (isItemStart) or a quest only a game object gives (Loose
+-- Dirt starts The Orc Report). makeStep marks these steps itemStart.
+function QuestDB.lootStart(id)
+  return QuestDB.isItemStart(id) or QuestDB.objectGiver(id, "accept")
 end
 
 function QuestDB.startObjectName(id)
@@ -2046,7 +2054,7 @@ function QuestDB.makeStep(kind, id, world)
     optional = grey,
     grey = grey,
   }
-  if kind == "accept" and QuestDB.isItemStart(id) then
+  if kind == "accept" and QuestDB.lootStart(id) then
     step.itemStart = true
     step.optional = true
     local obj = QuestDB.startObjectName(id)

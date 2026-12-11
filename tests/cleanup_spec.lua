@@ -9,7 +9,8 @@ local ELWYNN, WESTFALL, WETLANDS, ARATHI, FERALAS = 1429, 1436, 1437, 1417, 1444
 local GARRICK = 6 -- Bounty on Garrick Padfoot, Elwynn, level 5, item objective
 local ECHO = 15 -- Investigate Echo Ridge, Elwynn, level 3, leads to 21
 local SKIRMISH = 21 -- Skirmish at Echo Ridge, the follow-up
-local REPORT = 54 -- Report to Goldshire, started by an item
+local REPORT = 54 -- Report to Goldshire, Marshal McBride hands you a letter
+local DEED = 184 -- Furlbrow's Deed, Westfall, level 9, started by a dropped item
 local TOME = 1598 -- The Stolen Tome, warlock class quest
 local FURY = 378 -- The Fury Runs Deep, Wetlands dungeon quest, level 27
 local MARK = 2821 -- The Mark of Quality, Feralas, level 46
@@ -118,9 +119,17 @@ H.describe("0.17.4 cleanup: never flagged", function()
 
   H.it("a quest started by an item", function()
     withSettings(function()
-      local r, why = verdict(REPORT, world(20, WESTFALL, { [REPORT] = open() }))
+      local r, why = verdict(DEED, world(20, WESTFALL, { [DEED] = open() }))
       H.isNil(r)
       H.eq(why, "started by an item")
+    end)
+  end)
+
+  -- 0.17.40: the giver hands the letter again, so it does not keep the quest.
+  H.it("not a quest whose giver hands you its item", function()
+    withSettings(function()
+      local _, why = verdict(REPORT, world(20, WESTFALL, { [REPORT] = open() }))
+      H.neq(why, "started by an item")
     end)
   end)
 
@@ -229,7 +238,7 @@ H.describe("0.17.4 cleanup: scan", function()
       local w = world(20, WESTFALL, {
         [GARRICK] = { complete = true, objectives = {} },
         [TOME] = open(),
-        [REPORT] = open(),
+        [DEED] = open(),
       })
       H.eq(#C.scan(w, {}, nil), 0)
       H.eq(#C.scan(world(20, WESTFALL, {}), {}, nil), 0)

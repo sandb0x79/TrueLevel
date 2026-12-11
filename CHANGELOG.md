@@ -2,6 +2,10 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.40
+- A quest whose giver hands you an item when you accept it (for example Stormpike's Delivery from Grimand Elmore, Report to Goldshire, or Westfall Stew) is a normal pickup again: "Pick up Stormpike's Delivery." Before, the guide showed it as an optional "Loot the item that starts..." step. Quests that only a dropped item starts, like Furlbrow's Deed, still get the loot step, and quests that only an object starts, like The Orc Report at the Loose Dirt, are unchanged.
+- The quest log cleanup no longer keeps such a quest as "started by an item": the giver hands you the item again if you abandon it.
+
 ## 0.17.39
 - Holiday and Scourge Invasion quests (for example Investigate the Scourge of Ironforge, or the Festive Gift under the Ironforge tree) are suggested only while the in-game calendar shows that event today. If the calendar gives no answer they stay hidden. A quest already in your log stays in the route.
 - When you wait near a holiday or invasion pickup giver's spot for about 20 seconds (alive, out of combat) and the giver is nowhere to be seen, the guide sets that pickup aside for up to 10 minutes and moves on. Talking to the giver, changing zone or levelling up brings it back sooner. Ordinary quest givers are never set aside this way, and nothing is saved.
