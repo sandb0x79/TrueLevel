@@ -4,9 +4,11 @@
   Lv[npcId] = max spawn level (Questie Forever npcData, else omitted).
   Used at runtime so kill/loot scoring uses mob level, not only quest level.
 
-    lua5.1 tools/build_moblevels.lua --npc /tmp/foreverNpcDB.lua --out DB
+    luajit tools/build_moblevels.lua --npc <questiedb dir>/foreverNpcDB.lua --out DB
 
-  Also invoked at the end of tools/build_questdb.lua when the npc file exists.
+  Also invoked at the end of tools/build_questdb.lua when --src holds
+  foreverNpcDB.lua. The blob is read one row at a time inside
+  tools/questie_forever.lua's sandbox (no host globals).
 ]]
 
 local OUT = "DB"
@@ -51,29 +53,18 @@ local function read(path)
   return t
 end
 
+-- id -> Questie NPC row, read one sandboxed row at a time
+-- (tools/questie_forever.lua); nil when the file is missing.
 local function load_blob(path)
-  local text = read(path)
-  if not text then
+  if not read(path) then
     return nil
   end
-  local s = text:find("[[return {", 1, true)
-  if not s then
-    return nil
+  local log = {}
+  local data = dofile("tools/questie_forever.lua").load_blob(path, log)
+  for _, l in ipairs(log) do
+    io.stderr:write(l .. "\n")
   end
-  local e, last = 0, 0
-  while true do
-    local n = text:find("]]", last + 1, true)
-    if not n then
-      break
-    end
-    e, last = n, n
-  end
-  local blob = text:sub(s + 2, e - 1)
-  local fn, err = loadstring(blob)
-  if not fn then
-    error(err)
-  end
-  return fn()
+  return data
 end
 
 local need = {}

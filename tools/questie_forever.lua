@@ -22,9 +22,18 @@
   os, require, loadstring or dofile, so a file can return tables and nothing
   else. A file that is missing or fails is logged and skipped.
 
-  Used by tools/refresh_forever.lua. tools/build_questdb.lua keeps its own
-  older loader (raw + delta-base for quests, npcs, objects, quest-trace
-  levels, and quest fixes).
+  Used by tools/refresh_forever.lua and tools/build_triggers.lua.
+  tools/build_questdb.lua, tools/build_moblevels.lua,
+  tools/refresh_item_links.lua and tools/refresh_spawns.lua use the same
+  sandbox through the pieces below, so no tool runs a fetched or generated
+  data file with the host's globals (tests/sandbox_spec.lua guards it):
+
+    QF.sandbox(text, name[, env])   -> ok, value-or-error
+    QF.load_table(path[, log])      -> the table a "return {...}" file returns
+    QF.load_blob(path, log)         -> id -> row, one "[id] = {...}," line at a time
+    QF.context(dir)                 -> the QuestieDB / ZoneDB stubs a provider imports
+    QF.load_provider(path, mod, ctx, log) -> what the module's :Load() returns
+    QF.trace_level(current, traced) -> the quest level rule for the traces
 ]]
 
 local M = {}
@@ -53,6 +62,47 @@ local function shallow(t, drop)
     if k ~= drop then o[k] = v end
   end
   return o
+end
+
+-- Run text as Lua inside env (default: a new empty table). A precompiled
+-- (binary) chunk is refused. Returns true and the chunk's first value, or
+-- false and an error string. The chunk never sees the host globals, so it
+-- cannot reach io, os, require, loadstring, dofile, load or setfenv unless
+-- env hands them over, and no caller here does.
+function M.sandbox(text, name, env)
+  if type(text) ~= "string" then
+    return false, "no text " .. tostring(name)
+  end
+  if text:byte(1) == 27 then
+    return false, "binary chunk rejected " .. tostring(name)
+  end
+  local fn, err = loadstring(text, name)
+  if not fn then
+    return false, "parse fail " .. tostring(name) .. ": " .. tostring(err)
+  end
+  setfenv(fn, env or {})
+  local ok, v = pcall(fn)
+  if not ok then
+    return false, "exec fail " .. tostring(name) .. ": " .. tostring(v)
+  end
+  return true, v
+end
+
+-- A data file that is one "return {...}" (tools/cache/server.lua and
+-- recorded.lua, tools/forever_overlay.lua). nil when it is missing or fails;
+-- the reason goes to log when one is given.
+function M.load_table(path, log)
+  local text = read(path)
+  if not text then
+    if log then log[#log + 1] = "missing " .. path end
+    return nil
+  end
+  local ok, v = M.sandbox(text, path)
+  if not ok or type(v) ~= "table" then
+    if log then log[#log + 1] = ok and ("no table in " .. path) or v end
+    return nil
+  end
+  return v
 end
 
 local questKeys = fallback({
@@ -121,7 +171,7 @@ local function parse_enum(text, block)
 end
 
 -- The "return {...}" literal inside a data/Forever/*DB.lua file.
-local function load_blob(path, log)
+function M.load_blob(path, log)
   local text = read(path)
   if not text then
     log[#log + 1] = "missing " .. path
@@ -132,17 +182,13 @@ local function load_blob(path, log)
     return {}
   end
   -- One row per line, "[id] = {...},". Rows are read one at a time because
-  -- the NPC blob as a whole has more constants than one Lua chunk may hold.
+  -- the quest and NPC blobs as a whole hold more constants than one LuaJIT
+  -- chunk may (65536).
   local data, bad = {}, 0
   for line in text:gmatch("[^\n]+") do
     local id, rhs = line:match("^%[(%d+)%]%s*=%s*(.-),?%s*\r?$")
     if id then
-      local fn = loadstring("return " .. rhs, path)
-      local ok, row = false, nil
-      if fn then
-        setfenv(fn, {})
-        ok, row = pcall(fn)
-      end
+      local ok, row = M.sandbox("return " .. rhs, path)
       if ok and type(row) == "table" then
         data[tonumber(id)] = row
       else
@@ -157,7 +203,8 @@ local function load_blob(path, log)
 end
 
 -- Evaluate a correction provider and return what its :Load() returns.
-local function load_provider(path, modName, ctx, log)
+-- ctx comes from M.context(dir).
+function M.load_provider(path, modName, ctx, log)
   local text = read(path)
   if not text then
     log[#log + 1] = "missing " .. path
@@ -193,19 +240,9 @@ local function load_provider(path, modName, ctx, log)
     table = shallow(table),
     bit = { bor = function(a, b) return a + b end },
   }
-  if text:byte(1) == 27 then
-    log[#log + 1] = "binary chunk rejected " .. path
-    return {}
-  end
-  local fn, err = loadstring(text, path)
-  if not fn then
-    log[#log + 1] = "parse fail " .. path .. ": " .. tostring(err)
-    return {}
-  end
-  setfenv(fn, env)
-  local ok, e = pcall(fn)
+  local ok, e = M.sandbox(text, path, env)
   if not ok then
-    log[#log + 1] = "exec fail " .. path .. ": " .. tostring(e)
+    log[#log + 1] = e
     return {}
   end
   local mod = modules[modName]
@@ -320,9 +357,10 @@ end
 -- (key 9): "raw" or a file name. db.levelFrom[id] does the same for
 -- questLevel (key 5), so a caller can tell a level the traces set from one
 -- the delta-base or the authored fixes set.
-function M.load(dir, opts)
-  opts = opts or {}
-  local log = {}
+-- The stubs a correction provider imports through QuestieLoader, built from
+-- the download in dir: item key order from foreverItemDB.lua's header, zone
+-- ids from zones.lua. Both are parsed as text, neither is run.
+function M.context(dir)
   local itemText = read(dir .. "/foreverItemDB.lua")
   local parsedItemKeys = parse_enum(itemText, "QuestieDB%.itemKeys")
   for k, v in pairs(parsedItemKeys) do
@@ -350,12 +388,37 @@ function M.load(dir, opts)
       specializationKeys = fallback({}), rankNames = fallback({}),
     },
   }
+  return ctx
+end
 
+M.questKeys, M.npcKeys, M.objectKeys = questKeys, npcKeys, objectKeys
+
+-- The trace layer's file name, as db.levelFrom records it.
+M.TRACES = "foreverQuestTraces.lua"
+
+-- The one rule for a quest level from foreverQuestTraces.lua: the traced
+-- level wins when it and the level the earlier layers gave are both above
+-- 0 and differ. A 0 is kept: the planner reads 0 as "scales to the
+-- player", and a traced level there is only the level of whoever took it.
+-- Returns the new level, or nil to keep current. Which quests it runs on is
+-- the caller's scope (tools/build_questdb.lua, tools/refresh_forever.lua).
+function M.trace_level(current, traced)
+  current, traced = tonumber(current) or 0, tonumber(traced) or 0
+  if traced > 0 and current > 0 and traced ~= current then
+    return traced
+  end
+  return nil
+end
+
+function M.load(dir, opts)
+  opts = opts or {}
+  local log = {}
+  local ctx = M.context(dir)
   local db = {
-    quests = load_blob(dir .. "/foreverQuestDB.lua", log),
-    npcs = load_blob(dir .. "/foreverNpcDB.lua", log),
-    objects = load_blob(dir .. "/foreverObjectDB.lua", log),
-    items = load_blob(dir .. "/foreverItemDB.lua", log),
+    quests = M.load_blob(dir .. "/foreverQuestDB.lua", log),
+    npcs = M.load_blob(dir .. "/foreverNpcDB.lua", log),
+    objects = M.load_blob(dir .. "/foreverObjectDB.lua", log),
+    items = M.load_blob(dir .. "/foreverItemDB.lua", log),
   }
   for _, kind in ipairs({ "quests", "npcs", "objects", "items" }) do
     log[#log + 1] = string.format("raw %s %d", kind, count(db[kind]))
@@ -396,7 +459,7 @@ function M.load(dir, opts)
   end
   for _, L in ipairs(layers) do
     local kind, keys, file, mod = L[1], L[2], L[3], L[4]
-    local patches = load_provider(L[5] or (dir .. "/" .. file), mod, ctx, log)
+    local patches = M.load_provider(L[5] or (dir .. "/" .. file), mod, ctx, log)
     local n = 0
     for id, patch in pairs(patches) do
       if type(id) == "number" and type(patch) == "table" then

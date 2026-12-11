@@ -2,6 +2,10 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.45
+- 21 quests in Forever quest chains (for example Among the Faithful 92528 through Havoc in the Highlands 92550, Drum Up Trouble 92329) no longer carry the "notable reward" mark. The mark means the last quest has no objective; the 2026-12-08 Forever objective refresh gave those last quests objectives, but the chain table was not rebuilt then. Only that one flag changes.
+- Build tools: every downloaded QuestieDB file and every generated cache file (`tools/cache/server.lua`, `recorded.lua`) now runs in an empty sandbox with no file, shell or loader access, in `tools/build_questdb.lua`, `tools/build_moblevels.lua`, `tools/refresh_item_links.lua` and `tools/refresh_spawns.lua` as it already did in `tools/questie_forever.lua`. The full quest-DB build runs under LuaJIT (raw blobs are read one row at a time), and the trace-level rule has one copy, `QF.trace_level`. `tests/sandbox_spec.lua` guards all three. No other shipped data changes.
+
 ## 0.17.44
 - Twelve Forever quests now carry the level the game shows in the quest log. Delicate Instruments (Kobold Geomancers, Elwynn) was listed as level 10 and suggested at 14; the game has it at 8, so at 14 it is grey and no longer suggested. The others: Spark of Freedom 32 to 30, Bring Back a Bang 32 to 31, Rough Wolf Pelts 7 to 8, Defending the Dead 30 to 29, The Syndicate Sting 34 to 36, The Argent Emissary 13 to 12, Stolen Freewind Supplies 31 to 30, A Missing Hand and Threat from Below 11 to 9, Drive Them Out and The High Chieftain 9 to 11. Chain XP estimates that include these quests follow.
 - The levels come from QuestieDB's in-game traces, read in QuestieDB's own order, so an authored Questie fix still wins (Applejack Still stays 1). Quests listed at level 0, which scale to your level, are unchanged.

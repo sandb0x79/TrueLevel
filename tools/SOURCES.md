@@ -5,23 +5,55 @@ Regenerate from the open server dump (primary) plus optional Questie
 gap-fill:
 
 ```bash
+# tools/cache/ is in .gitignore; both cache files are rebuilt offline.
+# server.lua (about 7 s): the dump is kept at
+# Game Dev/TrueLevel-data/serverdb/ (sha256 below), or fetch it again:
 tools/fetch_serverdb.sh /tmp/serverdb
 python3 tools/extract_serverdb.py \
   --sql /tmp/serverdb/ClassicDB_1_12_1_z2815.sql.gz \
   --maps tools/vendor/conversion.json \
   --out tools/cache/server.lua
+# prints: wrote tools/cache/server.lua quests 4245 npcs 5745 objects 848
+
+# recorded.lua, from a copy of the owner's SavedVariables (see the
+# Recorded section). Not used for the shipped DB/: its quest rows are
+# skeletons ("Quest 170", level 0, zone only) and the build replaces the
+# whole Q row with them. Leave the file out of tools/cache/ (the build
+# reads it by default) or pass --recorded <missing path>, until the
+# ingest merges fields instead of rows.
+luajit tools/ingest_recorded.lua --sv /path/to/TrueLevel.lua --out tools/cache/recorded.lua
 
 # Optional: Questie Forever as cross-check / 9xxxx fill
 tools/fetch_questdb.sh /tmp/qdb-src
 
-lua5.1 tools/build_questdb.lua \
+# Full build, LuaJIT, from the addon root. Every input file runs in the
+# empty sandbox of tools/questie_forever.lua (no io, os or loaders); the
+# raw blobs are read one row at a time (LuaJIT allows 65536 constants per
+# chunk). It also writes Chains, MobLevels (from --src), MapBounds and
+# Areas into --out. Build into a scratch directory and compare first:
+luajit tools/build_questdb.lua \
   --src /tmp/qdb-src \
   --server tools/cache/server.lua \
-  --recorded tools/cache/recorded.lua \
-  --out DB
+  --recorded /tmp/no-recorded.lua \
+  --out /tmp/db-new
 
 # Questie-free build (reports coverage lost):
-lua5.1 tools/build_questdb.lua --no-questie --server tools/cache/server.lua --out /tmp/db-no-questie
+luajit tools/build_questdb.lua --no-questie --server tools/cache/server.lua --out /tmp/db-no-questie
+
+# 0.17.45: a full build is not a drop-in for DB/. DB/ has had targeted
+# refreshes since the last full build (0.6.0) that the build does not
+# reproduce: tools/refresh_forever.lua objective rows and the N/O/I rows
+# they reach, tools/fix_forever_coef.lua and refresh_spawns.lua spawn
+# repairs, item-link refreshes. A full build against the 2026-12-08
+# QuestieDB download drops those (452 I, 373 N, 223 O rows, objectives on
+# 41 + 35 Forever quests), and Q map (field 6) differs on 518 quests whose
+# zone has no uiMap and falls back to the starter's first spawn map.
+# Ship a full build only after reconciling those; re-run refresh_forever
+# afterwards as below.
+
+# Chains only, from the committed Quest.lua (re-run after any Quest.lua
+# edit, including refresh_forever objective changes):
+luajit tools/build_chains.lua --out DB
 
 # Extractor self-check: exits non-zero if gameobject or creature loot,
 # or id-0 creature or gameobject spawns, stop resolving.
@@ -30,15 +62,15 @@ python3 tools/spawns.py --selfcheck
 
 # Refresh only item-to-object links (I[] rows) from a new server.lua when
 # the Questie snapshot a full build needs is not at hand, then the areas:
-lua5.1 tools/refresh_item_links.lua --server tools/cache/server.lua --out DB
-lua5.1 tools/build_areas.lua --out DB
+luajit tools/refresh_item_links.lua --server tools/cache/server.lua --out DB
+luajit tools/build_areas.lua --out DB
 
 # Refresh only spawns (N[]/O[] rows) after an extractor fix: --old is the
 # server.lua the previous extractor wrote, --new the fixed one. Only rows
 # that still equal the old server spawns are replaced; rows already equal
 # to the new spawns are reported as "already current". Then the areas:
-lua5.1 tools/refresh_spawns.lua --old server_before.lua --new tools/cache/server.lua --out DB
-lua5.1 tools/build_areas.lua --out DB
+luajit tools/refresh_spawns.lua --old server_before.lua --new tools/cache/server.lua --out DB
+luajit tools/build_areas.lua --out DB
 
 # 0.17.42 one-off repair, already applied to DB/: before 0.17.42,
 # tools/coords.py converted the four maps conversion.json marks "changed"
@@ -90,7 +122,7 @@ python3 tools/extract_innkeepers.py \
 refreshes GPL inputs when you rebuild `DB/`.
 
 `tools/build_areas.lua` (also run from `build_questdb.lua`) clusters
-packed creature/gameobject spawn coords into 1–3 circles per zone for
+packed creature/gameobject spawn coords into 1 to 3 circles per zone for
 kill/loot/object objectives and writes `DB/Areas.lua`. No extra dump is
 required; it reads the same packed `N`/`O`/`I` tables already generated
 from cMaNGOS (primary), Questie gap-fill, and recorded data.
@@ -172,9 +204,11 @@ marks `questie` so those rows can be dropped later (`--no-questie`).
 `tools/build_questdb.lua` applies the quest layers as raw base, delta-base
 (`foreverBaseQuest.lua`), traces (`traces/foreverQuestTraces.lua`, sha256
 `4be47a0ad6fdd70063c2f25fc1f7ceb224178fbbf2f85eed5479ece2852098bd`, the
-commit pinned below), then authored fixes. From the traces it takes only
-`questLevel`, the level players saw in the quest log, and only where the
-earlier layers gave a level above 0 (the planner reads 0 as "scales to the
+commit pinned below), then authored fixes, each file evaluated through
+`tools/questie_forever.lua` (`QF.load_blob`, `QF.load_provider`). From the
+traces it takes only `questLevel`, under the one rule `QF.trace_level`
+that `tools/refresh_forever.lua` also calls: the traced level is taken
+where it and the earlier layers' level are both above 0 (the planner reads 0 as "scales to the
 player"; a traced level there is the tracer's own level). The other trace
 fields are not taken: `requiredLevel` is not in the file; `startedBy_add` /
 `finishedBy_add`, `objectives`, `objectivesText` and `reputationReward`
@@ -195,7 +229,19 @@ every static layer in QuestieDB's own order: raw base, generated
 delta-base (quest, npc, object, item), generated traces, then authored
 `forever*Fixes.lua`. It skips the legacy `classic*Fixes` and the
 per-faction Dynamic traces. Each file is evaluated in an empty sandbox
-(no io, os or loaders), the raw DBs one row at a time.
+(no io, os or loaders), the raw DBs one row at a time. Its sandbox
+(`QF.sandbox`, `QF.load_table`, `QF.load_blob`, `QF.load_provider`) is the
+only way a tool runs a downloaded or generated data file;
+`tests/sandbox_spec.lua` fails on a `tools/*.lua` loadstring without
+setfenv or a dofile of a non-repo path.
+
+Trace-level scope (0.17.45): `build_questdb.lua` runs `QF.trace_level` on
+every quest the traces name, but the server dump overlaid afterwards
+replaces every classic id, so in its output the rule reaches only
+questie-provenance rows; `refresh_forever.lua` runs it on
+questie-provenance Forever quests whose level the traces set last. The
+two scopes reach the same rows; the shipped `DB/Quest.lua` levels come
+from the `refresh_forever.lua` pass (0.17.44).
 
 The QuestieDB Forever download the current Forever rows came from
 (2026-12-08), upstream commit
@@ -264,7 +310,7 @@ Override hierarchy: **manual > recorded > server-db > questie**.
 ## Coordinate conversion
 
 Mangos stores ADT world coordinates: **X north, Y west, Z up**.
-Blizzard uiMap percents are 0–100 with (0,0) at the top-left of the
+Blizzard uiMap percents are 0 to 100 with (0,0) at the top-left of the
 map texture. `tools/coords.py` uses `conversion.json` bounds:
 
 ```
@@ -275,10 +321,10 @@ pctY = 100 * (top  - worldX) / (top  - bottom)
 If the map `changed` (Mulgore, EPL, Redridge, Stormwind assignment),
 Forever scale/offset coefficients are applied. The smallest containing
 outdoor map wins (Elwynn over Eastern Kingdoms). Points outside
-−2..102 are dropped; survivors are clamped to 0–100 and clustered
+-2..102 are dropped; survivors are clamped to 0 to 100 and clustered
 to at most four points per entity per map.
 
-Validated against Forever-verified Human 1–10 NPCs:
+Validated against Forever-verified Human 1 to 10 NPCs:
 
 | NPC | Expected | Converted | Error (map %) |
 | --- | --- | --- | --- |
@@ -304,12 +350,12 @@ breadcrumbs. `restXP` is unscaled base XP (45+qlevel*70); the planner
 scales and discounts it at runtime. Flag bits: leaves-zone, notable
 reward, big XP, elite follow-up, breadcrumb.
 
-`ns._QD.Lv[npcId] = maxLevel` — sparse creature max levels for kill/loot
+`ns._QD.Lv[npcId] = maxLevel`: sparse creature max levels for kill/loot
 objectives (`DB/MobLevels.lua`, from Questie Forever npcData when present).
 Used at runtime for kill-time / XP/min, not for the Later (level X) cutoff.
 
 `V[itemId] = { name, buyCopper, { {npcId, name, mapID, x, y, faction}, ... } }`
-— vendor-only quest reagents (`DB/Vendors.lua`, from cMaNGOS `npc_vendor`).
+Vendor-only quest reagents (`DB/Vendors.lua`, from cMaNGOS `npc_vendor`).
 Used at runtime for **Buy N X from Vendor** steps.
 
 Empty lists are the token `n`.

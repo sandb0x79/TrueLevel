@@ -47,7 +47,9 @@ TrueLevel = {}
 dofile(path)
 local QD = TrueLevel._QD
 local N, O, I = QD.N, QD.O, QD.I
-local old, new = dofile(OLD), dofile(NEW)
+-- server.lua files are generated data: run them in the empty sandbox.
+local QF = dofile("tools/questie_forever.lua")
+local old, new = QF.load_table(OLD), QF.load_table(NEW)
 for _, s in ipairs({ old, new }) do
   assert(type(s) == "table" and type(s.npcs) == "table" and type(s.objects) == "table",
     "no npcs/objects in a server file")
