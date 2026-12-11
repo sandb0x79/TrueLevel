@@ -65,7 +65,11 @@ luajit tools/refresh_forever.lua --src /tmp/qdb-src --out DB
 luajit tools/build_areas.lua --out DB
 # After any tools/build_questdb.lua run, re-run tools/refresh_forever.lua (then
 # build_areas): build_questdb's Questie loader does not read the Forever item
-# base, traces or fixes.
+# base or fixes, and of the traces it takes only quest levels.
+# refresh_forever also sets q[2] from foreverQuestTraces.lua under the same
+# rule (questie-provenance Forever quests, trace last to set the level, old
+# and new level above 0). It does not regenerate DB/Chains.lua; for a level
+# change, recompute only the chain rows the changed quests reach.
 # fetch_questdb.sh checks each file's sha256 against the table below when
 # QDB_REF is the commit pinned there, and exits nonzero on a mismatch.
 
@@ -163,7 +167,23 @@ marks `questie` so those rows can be dropped later (`--no-questie`).
 | Input | Upstream | License |
 | --- | --- | --- |
 | `foreverQuestDB.lua` and friends | QuestieDB `data/Forever/` | GPL-3.0 |
-| `foreverBase*` + `foreverQuestFixes.lua` | QuestieDB `src/corrections/Forever/` | GPL-3.0 |
+| `foreverBase*` + `foreverQuestTraces.lua` + `foreverQuestFixes.lua` | QuestieDB `src/corrections/Forever/` | GPL-3.0 |
+
+`tools/build_questdb.lua` applies the quest layers as raw base, delta-base
+(`foreverBaseQuest.lua`), traces (`traces/foreverQuestTraces.lua`, sha256
+`4be47a0ad6fdd70063c2f25fc1f7ceb224178fbbf2f85eed5479ece2852098bd`, the
+commit pinned below), then authored fixes. From the traces it takes only
+`questLevel`, the level players saw in the quest log, and only where the
+earlier layers gave a level above 0 (the planner reads 0 as "scales to the
+player"; a traced level there is the tracer's own level). The other trace
+fields are not taken: `requiredLevel` is not in the file; `startedBy_add` /
+`finishedBy_add`, `objectives`, `objectivesText` and `reputationReward`
+are what `tools/refresh_forever.lua` already reconciles for Forever quests
+or what TrueLevel does not read, and taking them here would change rows
+the cMaNGOS dump owns; `requiredRaces` / `requiredClasses` are aggregates
+of who was seen taking a quest (often `NONE`), not a restriction, so
+they could widen a faction-locked quest; `name` follows the server dump;
+`triggerEnd` is read by `tools/build_triggers.lua`.
 
 QuestieDB LICENSE.md also carries an “all rights reserved” disclaimer.
 CurseForge lists the project as GPL-3.0, and the Questie team has
