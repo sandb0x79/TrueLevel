@@ -126,7 +126,8 @@ H.describe("0.7.4 Swamplight Manor: buy spices in Theramore, then Jarl", functio
   end)
 
   H.it("The Orc Report is an item/object start whose turn-in is Lieutenant Aden in Theramore", function()
-    H.isTrue(ns.QuestDB.isItemStart(1219))
+    -- 0.17.40: object-only givers are loot starts, not item starts.
+    H.isTrue(ns.QuestDB.lootStart(1219))
     H.eq(ns.QuestDB.startObjectName(1219), "Loose Dirt")
     local ender = ns.QuestDB.enderWhere(1219, { mapID = DUST, x = 55.5, y = 26.0 })
     H.notNil(ender)
