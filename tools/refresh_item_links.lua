@@ -41,7 +41,8 @@ TrueLevel = {}
 dofile(path)
 local QD = TrueLevel._QD
 local N, O, I = QD.N, QD.O, QD.I
-local server = dofile(SERVER)
+-- server.lua is generated data: run it in the empty sandbox, not dofile.
+local server = dofile("tools/questie_forever.lua").load_table(SERVER)
 assert(type(server) == "table" and type(server.items) == "table", "no items in " .. SERVER)
 
 local function list_or_nil(t)

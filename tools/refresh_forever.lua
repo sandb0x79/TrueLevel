@@ -17,9 +17,9 @@
       QuestieDB's objectives when QuestieDB lists any. Other fields, and
       quests from server-db, recorded or manual data, are left alone.
     - Q[id] quest level q[2] for the same quests, when the last layer that
-      set questLevel is foreverQuestTraces.lua (db.levelFrom) and both the
-      old and the traced level are above 0. The same rule as the trace
-      layer in tools/build_questdb.lua: a 0 means "scales to the player".
+      set questLevel is foreverQuestTraces.lua (db.levelFrom), under the
+      rule tools/questie_forever.lua QF.trace_level holds for this tool and
+      tools/build_questdb.lua alike: a 0 means "scales to the player".
     - N/O/I rows reachable from those quests' objectives:
         * a row a quest below 80000 references (directly or through an
           I[] row) is never added or edited, only counted;
@@ -67,7 +67,8 @@ local qText, sText = slurp(OUT .. "/Quest.lua"), slurp(OUT .. "/Spawns.lua")
 local qHeader = assert(qText:match("^(.-)local Q={}\n"), "unexpected Quest.lua layout")
 local sHeader = assert(sText:match("^(.-)local N,O,I={},{},{}\n"), "unexpected Spawns.lua layout")
 
-local db = dofile("tools/questie_forever.lua").load(SRC)
+local QF = dofile("tools/questie_forever.lua")
+local db = QF.load(SRC)
 for _, l in ipairs(db.log) do
   print("  " .. l)
 end
@@ -336,7 +337,6 @@ local stats = {
   nAdded = 0, nFilled = 0, nKept = 0, oAdded = 0, oFilled = 0, oKept = 0,
   iAdded = 0, iFilled = 0, iKept = 0, classicTouched = 0, qLevelChanged = 0,
 }
-local TRACES = "foreverQuestTraces.lua"
 local levelChanges = {}
 
 -- Q rows.
@@ -355,8 +355,11 @@ for id, row in pairs(db.quests) do
         q[17], q[18], q[19] = oc, oo, oi
         stats.qObjChanged = stats.qObjChanged + 1
       end
-      local traced = tonumber(row[5]) or 0
-      if db.levelFrom[id] == TRACES and traced > 0 and (q[2] or 0) > 0 and traced ~= q[2] then
+      -- Scope: this caller edits only questie-provenance Forever quests, and
+      -- only when the traces were the last layer to set the level (an
+      -- authored fix wins). The rule itself is QF.trace_level.
+      local traced = db.levelFrom[id] == QF.TRACES and QF.trace_level(q[2], row[5])
+      if traced then
         levelChanges[#levelChanges + 1] = string.format("%d %s: %d -> %d", id, q[1], q[2], traced)
         q[2] = traced
         stats.qLevelChanged = stats.qLevelChanged + 1

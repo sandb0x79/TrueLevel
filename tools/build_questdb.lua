@@ -5,13 +5,19 @@
   (GPL-3.0). QuestieDB Forever is an optional gap-fill / cross-check.
   Recorded ingest and tools/forever_overlay.lua overlay on top.
 
-    lua5.1 tools/build_questdb.lua \
+    luajit tools/build_questdb.lua \
       --src /tmp/qdb-src \
       --server tools/cache/server.lua \
       --recorded tools/cache/recorded.lua \
       --out DB
 
-    lua5.1 tools/build_questdb.lua --no-questie --server tools/cache/server.lua --out DB
+    luajit tools/build_questdb.lua --no-questie --server tools/cache/server.lua --out DB
+
+  Run from the addon root. --src holds the QuestieDB Forever files flat
+  (tools/SOURCES.md). Every input file is data: it runs in the empty
+  sandbox of tools/questie_forever.lua, the raw blobs one row at a time
+  (LuaJIT caps one chunk at 65536 constants). tools/cache/ is not in git;
+  tools/SOURCES.md says how to regenerate server.lua and recorded.lua.
 ]]
 
 local SRC, OUT = ".", "DB"
@@ -29,6 +35,7 @@ for i = 1, #arg do
 end
 
 local PROV = dofile("tools/provenance.lua")
+local QF = dofile("tools/questie_forever.lua")
 
 local function read(path)
   local f, err = io.open(path, "r")
@@ -47,186 +54,36 @@ local function write(path, body)
   f:close()
 end
 
+-- ---------------------------------------------------------------------------
+-- QuestieDB Forever input. Every fetched file (raw blobs, delta-base,
+-- traces, fixes) and every generated cache (server.lua, recorded.lua) is
+-- run through tools/questie_forever.lua's sandbox: an empty environment
+-- holding only the QuestieLoader / QuestieDB / ZoneDB stubs a provider
+-- imports, so a data file cannot reach io, os, require or loadstring.
+-- The merge below (apply_patch, merge_entity) is this build's own.
+-- ---------------------------------------------------------------------------
+local questKeys, npcKeys, objectKeys = QF.questKeys, QF.npcKeys, QF.objectKeys
+
+local function flush(log)
+  for _, l in ipairs(log) do
+    io.stderr:write(l .. "\n")
+  end
+end
+
 local function load_blob(path)
-  local text = assert(read(path), "missing " .. path)
-  local s = text:find("[[return {", 1, true)
-  assert(s, "no data blob in " .. path)
-  local e = 0
-  local last = 0
-  while true do
-    local n = text:find("]]", last + 1, true)
-    if not n then
-      break
-    end
-    e = n
-    last = n
-  end
-  local blob = text:sub(s + 2, e - 1)
-  local fn, err = loadstring(blob)
-  assert(fn, err)
-  return fn()
+  local log = {}
+  local data = QF.load_blob(path, log)
+  flush(log)
+  return data
 end
 
--- ---------------------------------------------------------------------------
--- QuestieLoader sandbox so we can evaluate Forever delta-base / fixes.
--- ---------------------------------------------------------------------------
-local questKeys = {
-  name = 1, startedBy = 2, finishedBy = 3, requiredLevel = 4, questLevel = 5,
-  requiredRaces = 6, requiredClasses = 7, objectivesText = 8, triggerEnd = 9,
-  objectives = 10, sourceItemId = 11, preQuestGroup = 12, preQuestSingle = 13,
-  childQuests = 14, inGroupWith = 15, exclusiveTo = 16, zoneOrSort = 17,
-  requiredSkill = 18, requiredMinRep = 19, requiredMaxRep = 20,
-  requiredSourceItems = 21, nextQuestInChain = 22, questFlags = 23,
-  specialFlags = 24, parentQuest = 25, reputationReward = 26,
-  breadcrumbForQuestId = 27, breadcrumbs = 28, extraObjectives = 29,
-  requiredSpell = 30, requiredSpecialization = 31, requiredMaxLevel = 32,
-}
-local npcKeys = {
-  name = 1, minLevelHealth = 2, maxLevelHealth = 3, minLevel = 4, maxLevel = 5,
-  rank = 6, spawns = 7, waypoints = 8, zoneID = 9, questStarts = 10,
-  questEnds = 11, factionID = 12, friendlyToFaction = 13, subName = 14,
-  npcFlags = 15,
-}
-local objectKeys = {
-  name = 1, questStarts = 2, questEnds = 3, spawns = 4, zoneID = 5,
-  factionID = 6, waypoints = 7,
-}
-local classKeys = {
-  NONE = 0, WARRIOR = 1, PALADIN = 2, HUNTER = 4, ROGUE = 8, PRIEST = 16,
-  DEATH_KNIGHT = 32, SHAMAN = 64, MAGE = 128, WARLOCK = 256, MONK = 512,
-  DRUID = 1024, ALL_CLASSES = 1503,
-}
-local raceMaskById = {
-  [1] = 1, [2] = 2, [3] = 4, [4] = 8, [5] = 16, [6] = 32, [7] = 64, [8] = 128,
-  [95] = 4294967296, [96] = 8589934592,
-}
-local classicAlliance = 1 + 4 + 8 + 64
-local classicHorde = 2 + 16 + 32 + 128
-local raceKeys = {
-  NONE = 0, HUMAN = 1, ORC = 2, DWARF = 4, NIGHT_ELF = 8, UNDEAD = 16,
-  TAUREN = 32, GNOME = 64, TROLL = 128,
-  SKYBORNE_ALLIANCE = 4294967296,
-  SKYBORNE_HORDE = 8589934592,
-  ALL_ALLIANCE = classicAlliance + 4294967296,
-  ALL_HORDE = classicHorde + 8589934592,
-}
-local sortKeys = {
-  SPECIALTEMP = -1000, CAMPING = -666, NIGHT_ELF = -676, INVASION = -368,
-  LUNAR_FESTIVAL = -366, SEASONAL = -22, SPECIAL = -284, NIGHTMARE_INCURSIONS = -641,
-  BLACKSMITHING = -121, LEATHERWORKING = -182, DRUID = -263, PRIEST = -262,
-  HUNTER = -261, ROGUE = -162, MAGE = -161, PALADIN = -141, SHAMAN = -82,
-  WARRIOR = -81, WARLOCK = -61,
-}
-local function string_fallback(t)
-  return setmetatable(t, {
-    __index = function(tbl, k)
-      rawset(tbl, k, k)
-      return k
-    end,
-  })
-end
-questKeys = string_fallback(questKeys)
-npcKeys = string_fallback(npcKeys)
-objectKeys = string_fallback(objectKeys)
-
-local npcRanks = { NORMAL = 0, ELITE = 1, RAREELITE = 2, WORLDBOSS = 3, RARE = 4 }
-local questFlags = {
-  NONE = 0, STAY_ALIVE = 1, PARTY_ACCEPT = 2, EXPLORATION = 4, SHARABLE = 8,
-  EPIC = 32, RAID = 64, DAILY = 4096,
-}
-local specialFlags = { NONE = 0, REPEATABLE = 1 }
-Questie = {
-  ICON_TYPE_EVENT = 1, ICON_TYPE_SLAY = 2, ICON_TYPE_LOOT = 3,
-  ICON_TYPE_OBJECT = 4, ICON_TYPE_TALK = 5, Debug = function() end,
-}
-
-local zoneIDs = {}
-do
-  local ztxt = read(SRC .. "/zones.lua") or read(SRC .. "/src/corrections/enum/zones.lua")
-  if ztxt then
-    for name, num in ztxt:gmatch("([A-Z][A-Z0-9_]*)%s*=%s*(%d+)") do
-      zoneIDs[name] = tonumber(num)
-    end
-  end
-end
-
-local modules = {}
-local function db_module()
-  return {
-    questKeys = questKeys, npcKeys = npcKeys, objectKeys = objectKeys,
-    raceKeys = raceKeys, classKeys = classKeys, sortKeys = sortKeys,
-    npcRanks = npcRanks, questFlags = questFlags, specialFlags = specialFlags,
-    factionIDs = {},
-  }
-end
-QuestieCorrections = {
-  itemObjectiveFirst = {}, killCreditObjectiveFirst = {}, objectObjectiveFirst = {},
-}
-QuestieLoader = {}
-function QuestieLoader.CreateModule(a, b)
-  local name = b or a
-  if type(name) ~= "string" then
-    name = tostring(name)
-  end
-  modules[name] = modules[name] or {}
-  return modules[name]
-end
-function QuestieLoader.ImportModule(a, b)
-  local name = b or a
-  if name == "QuestieDB" then
-    return db_module()
-  end
-  if name == "ZoneDB" then
-    return { zoneIDs = zoneIDs }
-  end
-  if name == "QuestieProfessions" then
-    return {
-      professionKeys = string_fallback({
-        FIRST_AID = 129, BLACKSMITHING = 164, LEATHERWORKING = 165,
-        ALCHEMY = 171, HERBALISM = 182, COOKING = 185, MINING = 186,
-        TAILORING = 197, ENGINEERING = 202, ENCHANTING = 333, FISHING = 356,
-        SKINNING = 393,
-      }),
-      specializationKeys = string_fallback({}),
-      rankNames = string_fallback({}),
-    }
-  end
-  if name == "QuestieCorrections" then
-    return QuestieCorrections
-  end
-  if name == "l10n" then
-    return setmetatable({}, { __call = function() return "" end })
-  end
-  return {}
-end
-QuestieLoader.CreateModule = QuestieLoader.CreateModule
-QuestieDB = db_module()
-ZoneDB = { zoneIDs = zoneIDs }
-
+local qfContext
 local function load_correction(path, modName)
-  local text = read(path)
-  if not text then
-    return {}
-  end
-  local fn, err = loadstring(text, path)
-  if not fn then
-    io.stderr:write("skip " .. path .. ": " .. tostring(err) .. "\n")
-    return {}
-  end
-  local ok, e = pcall(fn)
-  if not ok then
-    io.stderr:write("exec fail " .. path .. ": " .. tostring(e) .. "\n")
-    return {}
-  end
-  local mod = modules[modName]
-  if mod and type(mod.Load) == "function" then
-    local ok2, data = pcall(mod.Load, mod)
-    if ok2 and type(data) == "table" then
-      return data
-    end
-    io.stderr:write("Load fail " .. path .. ": " .. tostring(data) .. "\n")
-  end
-  return {}
+  qfContext = qfContext or QF.context(SRC)
+  local log = {}
+  local data = QF.load_provider(path, modName, qfContext, log)
+  flush(log)
+  return data
 end
 
 local quests, npcs, objects, items = {}, {}, {}, {}
@@ -367,13 +224,17 @@ if haveQuestie then
   -- of 0 is kept: the planner reads 0 as "scales to the player", and a
   -- traced level there is just the level of whoever took it. The other
   -- trace fields are left out, see tools/SOURCES.md.
-  local qTraces = load_correction(SRC .. "/foreverQuestTraces.lua", "ForeverQuestTraces")
+  -- Scope: every quest the traces name. The server dump overlaid below
+  -- replaces every classic id, so in the written DB this reaches only the
+  -- questie-provenance rows, the same set tools/refresh_forever.lua edits.
+  -- The rule itself is QF.trace_level.
+  local qTraces = load_correction(SRC .. "/" .. QF.TRACES, "ForeverQuestTraces")
   local nt = 0
   for id, patch in pairs(qTraces) do
     local row = quests[id]
-    local traced = type(patch) == "table" and tonumber(patch[questKeys.questLevel])
-    local current = row and tonumber(row[questKeys.questLevel]) or 0
-    if traced and traced > 0 and current > 0 and traced ~= current then
+    local traced = row and type(patch) == "table"
+      and QF.trace_level(row[questKeys.questLevel], patch[questKeys.questLevel])
+    if traced then
       row[questKeys.questLevel] = traced
       nt = nt + 1
     end
@@ -566,16 +427,10 @@ local overlayDisable = {
   [1132] = true, -- Fiora Longears breadcrumb; disputed on Forever
 }
 do
-  local ovtxt = read("tools/forever_overlay.lua")
-  if ovtxt then
-    local fn = loadstring(ovtxt)
-    if fn then
-      local ov = fn()
-      if type(ov) == "table" and type(ov.disable) == "table" then
-        for id, _ in pairs(ov.disable) do
-          overlayDisable[id] = true
-        end
-      end
+  local ov = QF.load_table("tools/forever_overlay.lua")
+  if ov and type(ov.disable) == "table" then
+    for id, _ in pairs(ov.disable) do
+      overlayDisable[id] = true
     end
   end
 end
@@ -817,19 +672,12 @@ for id, q in pairs(Qout) do
 end
 
 local function load_lua_table(path)
-  local text = read(path)
-  if not text then
-    return nil
-  end
-  local fn, err = loadstring(text, path)
-  if not fn then
-    io.stderr:write("skip " .. path .. ": " .. tostring(err) .. "\n")
-    return nil
-  end
-  local ok, data = pcall(fn)
-  if not ok or type(data) ~= "table" then
-    io.stderr:write("exec fail " .. path .. ": " .. tostring(data) .. "\n")
-    return nil
+  local log = {}
+  local data = QF.load_table(path, log)
+  for _, l in ipairs(log) do
+    if not l:find("^missing ") then
+      io.stderr:write(l .. "\n")
+    end
   end
   return data
 end
@@ -1325,16 +1173,22 @@ print("Wrote " .. OUT .. " stats.quests=" .. stats.quests
 -- Compact chain remainder table from NextQuestId / exclusive / breadcrumb.
 TrueLevel = TrueLevel or {}
 dofile("tools/build_chains.lua")
--- Compact kill/loot/object area clusters (1–3 circles per zone).
-dofile("tools/build_areas.lua")
--- Outdoor uiMap bounds for runtime Barrens→Dustwallow-style remaps.
+-- Outdoor uiMap bounds for runtime Barrens->Dustwallow-style remaps.
 os.execute("python3 tools/build_mapbounds.py --maps tools/vendor/conversion.json --out " .. OUT .. "/MapBounds.lua")
 -- Sparse objective-creature max levels (Questie Forever npcData when present).
 do
-  local npc = "/tmp/foreverNpcDB.lua"
-  local f = io.open(npc, "r")
-  if f then
-    f:close()
+  local npc = SRC .. "/foreverNpcDB.lua"
+  if haveQuestie and read(npc) then
+    local buildArg = arg
+    arg = { "--out", OUT, "--npc", npc }
+    TrueLevel = {} -- reload Quest and Spawns: item drops name creatures too
     dofile("tools/build_moblevels.lua")
+    arg = buildArg
   end
 end
+-- Compact kill/loot/object area clusters (1-3 circles per zone). Last, and
+-- from a fresh namespace, so it reads the Quest, Spawns, Index and
+-- MobLevels files just written (build_chains loads only Quest.lua, and
+-- circles split by mob level).
+TrueLevel = {}
+dofile("tools/build_areas.lua")

@@ -99,6 +99,7 @@ dofile(root .. "/tests/delivery_item_start_spec.lua")
 dofile(root .. "/tests/giver_names_spec.lua")
 dofile(root .. "/tests/reference_positions_spec.lua")
 dofile(root .. "/tests/done_kill_spec.lua")
+dofile(root .. "/tests/sandbox_spec.lua")
 -- Last: it fires real ns.Events handlers, which an earlier spec loads.
 dofile(root .. "/tests/event_quests_r2_spec.lua")
 
