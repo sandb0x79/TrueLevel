@@ -35,9 +35,15 @@ end
 
 -- The continent "map position" carries the world yards through, so the
 -- last call can match them against ANSWERS without continent bounds.
+-- Any other point reads the continent itself (a definite "no zone"). With
+-- flaky set, the first call answers nil, as during a loading screen.
+local flaky = false
 local stub = {
   GetWorldPosFromMapPos = function(mapID, pos)
     count("GetWorldPosFromMapPos")
+    if flaky then
+      return nil, nil
+    end
     local b = ns._QD.B[mapID]
     if not b then
       return nil, nil
@@ -56,7 +62,7 @@ local stub = {
         return { mapID = a[4], name = "Zone" .. a[4], parentMapID = contMap }
       end
     end
-    return nil
+    return { mapID = contMap, name = "Continent" }
   end,
 }
 
@@ -72,6 +78,7 @@ local function install()
 end
 
 local function restore()
+  flaky = false
   for k, f in pairs(saved) do
     C_Map[k] = f or nil
   end
@@ -137,10 +144,65 @@ H.describe("0.17.48 zone labels from the client", function()
   H.it("an unanswered point falls back to the smallest rectangle", function()
     install()
     local ui = QD.remapPoint(BARRENS, 46.0, 74.5)
+    -- Another preferMap: a new record, but the definite miss is kept.
+    local ui2 = QD.remapPoint(BARRENS, 46.0, 74.5, WESTFALL)
     local n = asks()
     restore()
     H.eq(ui, DUSTWALLOW)
-    H.eq(n, 1, "asked once")
+    H.eq(ui2, DUSTWALLOW)
+    H.eq(n, 1, "asked once, not again")
+  end)
+
+  H.it("a transient failure is retried, then given up", function()
+    install()
+    flaky = true
+    local labels = {}
+    for i = 1, 5 do
+      labels[i] = QD.remapPoint(BARRENS, 46.3, 73.9)
+    end
+    local tries = calls.GetWorldPosFromMapPos or 0
+    flaky = false
+    local after = QD.remapPoint(BARRENS, 46.3, 73.9)
+    local total = calls.GetWorldPosFromMapPos or 0
+    restore()
+    for i = 1, 5 do
+      H.eq(labels[i], DUSTWALLOW, "fallback while failing, read " .. i)
+    end
+    H.eq(tries, QD.ZONE_ASK_TRIES, "retries stop at the limit")
+    H.eq(total, tries, "no ask after giving up")
+    H.eq(after, DUSTWALLOW)
+  end)
+
+  H.it("a transient failure is not kept: the next read can succeed", function()
+    install()
+    flaky = true
+    QD.remapPoint(BARRENS, 46.3, 73.9)
+    flaky = false
+    local ui = QD.remapPoint(BARRENS, 46.3, 73.9)
+    local n = calls.GetWorldPosFromMapPos or 0
+    restore()
+    H.eq(ui, BARRENS)
+    H.eq(n, 2, "asked again after the failure")
+  end)
+
+  H.it("starterSpots settles a spot the way the arrow does", function()
+    -- A giver standing at the Barrens remains: a Barrens spot, not Dustwallow.
+    install()
+    local q, N = QD.row(ALLIANCE_NOTE), ns._QD.N
+    local givers, frang = q[9], N[3153]
+    q[9] = { 3153 }
+    N[3153] = { "Frang", { { BARRENS, { { 46.3, 73.9 } } } } }
+    local function spots(mapID)
+      return QD.starterSpots(ALLIANCE_NOTE, ns.Snapshot.fromTest({
+        level = 18, mapID = mapID, x = 50, y = 50, faction = "Alliance", race = "Human", class = "WARRIOR",
+      }))
+    end
+    local inBarrens, inDustwallow = spots(BARRENS), spots(DUSTWALLOW)
+    q[9], N[3153] = givers, frang
+    restore()
+    H.eq(#inBarrens, 1, "one Barrens spot")
+    H.eq(inBarrens[1] and inBarrens[1].mapID, BARRENS)
+    H.eq(#inDustwallow, 0, "no Dustwallow spot")
   end)
 
   H.it("a cached answer issues no second client call", function()

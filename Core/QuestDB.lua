@@ -919,14 +919,20 @@ local remapPointUncached
 -- compared (settleRecord, firstPoint). Answers (false for "no answer")
 -- are kept per stored (map, x, y) for the session, and
 -- QuestDB.clientZoneAsks counts real asks. With the API missing nothing is
--- kept, and the smallest rectangle decides as before.
+-- kept, and the smallest rectangle decides as before. A transient failure
+-- (a call erroring or answering nil, say during a loading screen) is kept
+-- as a try count { n } and asked again on a later read, at most
+-- ZONE_ASK_TRIES times per point, then given up as "no answer".
 local clientZones = {}
 QuestDB.clientZoneAsks = 0
+QuestDB.ZONE_ASK_TRIES = 3
 
+-- Returns zone (or nil) and final: true when the answer is settled for the
+-- session, false when it may change (API missing, a transient failure).
 local function clientZone(ui, x, y)
   local Compat = ns.Compat
   if not (Compat and Compat.hasZoneAtMapPos and Compat.hasZoneAtMapPos()) then
-    return nil
+    return nil, false
   end
   local byUi = clientZones[ui]
   if not byUi then
@@ -939,12 +945,22 @@ local function clientZone(ui, x, y)
     byUi[x] = byX
   end
   local hit = byX[y]
-  if hit == nil then
-    QuestDB.clientZoneAsks = QuestDB.clientZoneAsks + 1
-    hit = Compat.zoneAtMapPos(ui, x, y) or false
-    byX[y] = hit
+  if hit ~= nil and type(hit) ~= "table" then
+    return hit or nil, true
   end
-  return hit or nil
+  QuestDB.clientZoneAsks = QuestDB.clientZoneAsks + 1
+  local zone, transient = Compat.zoneAtMapPos(ui, x, y)
+  if not transient then
+    byX[y] = zone or false
+    return zone, true
+  end
+  local tries = (hit and hit[1] or 0) + 1
+  if tries >= QuestDB.ZONE_ASK_TRIES then
+    byX[y] = false
+    return nil, true
+  end
+  byX[y] = { tries }
+  return nil, false
 end
 
 -- The memoised remap record of a stored point (see remapPointUncached).
@@ -1034,18 +1050,19 @@ end
 
 -- The label a record shows: the zone the client names when it is one of
 -- the rectangles holding the point, else the smallest rectangle. The
--- client is asked at most once per record (r.zone, false for "no
--- answer"); with the API missing nothing is kept.
+-- record keeps a settled answer (r.zone, false for "no answer"); with the
+-- API missing or a transient failure nothing is kept (see clientZone).
 local function settleRecord(r)
   if not r.holders then
     return r[1], r[2], r[3]
   end
   local z = r.zone
   if z == nil then
-    if not (ns.Compat and ns.Compat.hasZoneAtMapPos and ns.Compat.hasZoneAtMapPos()) then
+    local zone, final = clientZone(r.src[1], r.src[2], r.src[3])
+    if not final then
+      -- API missing or a transient failure: nothing kept, ask next time.
       return r[1], r[2], r[3]
     end
-    local zone = clientZone(r.src[1], r.src[2], r.src[3])
     z = false
     if zone and zone ~= r[1] and r.holders[zone] then
       local px, py = worldToPct(zone, r.wx, r.wy)
@@ -1255,8 +1272,9 @@ end
 
 -- 0.17.46: every known spawn point, in the player's zone, of the quest's
 -- NPC givers (objects and items are not included): a list of
--- { mapID, x, y, npcId }, remapped the same way starterWhere is, so a
--- point here equals the one starterWhere would pick. Empty when none.
+-- { mapID, x, y, npcId }, remapped and zone-settled the same way
+-- starterWhere is, so a point here equals the one starterWhere would pick.
+-- Empty when none.
 function QuestDB.starterSpots(id, world)
   local out = {}
   local q = QuestDB.row(id)
@@ -1274,8 +1292,14 @@ function QuestDB.starterSpots(id, world)
           local list = remappedEntry(packed[e], q[6])
           for j = 1, #list do
             local r = list[j]
-            if zone and r[1] == zone then
-              out[#out + 1] = { mapID = r[1], x = r[2], y = r[3], npcId = npcId }
+            local ui, x, y = r[1], r[2], r[3]
+            -- 0.17.48: settled the same way firstPoint settles a compared
+            -- point, so a spot here is in the zone the client names.
+            if zone and r.holders and r.holders[zone] then
+              ui, x, y = settleRecord(r)
+            end
+            if zone and ui == zone then
+              out[#out + 1] = { mapID = ui, x = x, y = y, npcId = npcId }
             end
           end
         end
