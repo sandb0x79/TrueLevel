@@ -2,6 +2,11 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.48
+- The zone a quest place is shown in now comes from the game. Zone maps overlap (the Barrens map covers part of Dustwallow Marsh, Elwynn Forest holds Stormwind City), and TrueLevel used to pick the smallest map that holds a point: right for a city, wrong for neighbours. The turn-in of ... and that note you found (79008) at the Burned-Out Remains in the Barrens read "Dustwallow Marsh 20.8,38.5"; it now reads The Barrens 46.3,73.9. A quest's own zone still wins when its map holds the point, and when the game gives no answer the smallest map still decides.
+- The game is asked only about a point that two or more zone maps hold, only when that point is shown or compared with your zone, and once per point per session (three map calls each). In the benchmark world (Stranglethorn Vale) the first route build asks about 112 points and later ones none; a Barrens player, 263. The quests-per-zone and quest-hub indexes still use the smallest map, so they ask nothing.
+- `/tl apicheck` lists `C_Map.GetMapPosFromWorldPos` and `C_Map.GetMapInfoAtPosition`.
+
 ## 0.17.47
 - Alliance: ... and that note you found (79008, started at the Burned-Out Remains in Westfall) now sends you to the Burned-Out Remains in the Barrens to turn it in, as the game does. The arrow pointed back at the Westfall remains the quest starts at, because the Barrens remains (object 415106) also carried a copy of the Westfall object's two spawn points, and the turn-in prefers the quest's own zone. The Horde quest of the same name (79007) still turns in at the Westfall remains.
 - Build tools: `tools/spawn_drops.lua` is a TrueLevel-owned table of spawn points the upstream data copied onto the wrong entity, one row per dropped group with the entity it belongs to and a reason. `tools/build_questdb.lua` and `tools/refresh_forever.lua` apply it before writing `DB/Spawns.lua`; `tools/apply_spawn_drops.lua` applied it to the committed DB (one row). A test fails if a dropped point comes back.

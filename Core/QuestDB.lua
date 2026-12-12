@@ -788,7 +788,8 @@ local function indexStarters()
           local pts = packed[j][2]
           local x = type(pts) == "table" and pts[1] and pts[1][1]
           local y = type(pts) == "table" and pts[1] and pts[1][2]
-          local ui = QuestDB.remapPoint(packed[j][1], x, y, prefer)
+          -- 0.17.48: smallest rectangle, no client asks (remapPointRect).
+          local ui = QuestDB.remapPointRect(packed[j][1], x, y, prefer)
           addStarterMap(id, ui)
         end
       end
@@ -909,9 +910,45 @@ QuestDB.remapComputed = 0
 
 local remapPointUncached
 
--- Barrens' texture covers Dustwallow. If a spawn was assigned to a parent
--- map, re-project onto the quest's zone (or the smallest containing map).
-function QuestDB.remapPoint(ui, x, y, preferMap)
+-- 0.17.48: which zone holds a point is the client's call. Map rectangles
+-- overlap, so the smallest one that holds a point is right for a city in
+-- its zone (Stormwind in Elwynn) and wrong for a neighbour: Q79008's
+-- turn-in at the Barrens remains read "Dustwallow Marsh", and Valley of
+-- Trials NPCs filed on the Barrens map read the Barrens. Only a point two
+-- or more rectangles hold is asked about, and only once it is shown or
+-- compared (settleRecord, firstPoint). Answers (false for "no answer")
+-- are kept per stored (map, x, y) for the session, and
+-- QuestDB.clientZoneAsks counts real asks. With the API missing nothing is
+-- kept, and the smallest rectangle decides as before.
+local clientZones = {}
+QuestDB.clientZoneAsks = 0
+
+local function clientZone(ui, x, y)
+  local Compat = ns.Compat
+  if not (Compat and Compat.hasZoneAtMapPos and Compat.hasZoneAtMapPos()) then
+    return nil
+  end
+  local byUi = clientZones[ui]
+  if not byUi then
+    byUi = {}
+    clientZones[ui] = byUi
+  end
+  local byX = byUi[x]
+  if not byX then
+    byX = {}
+    byUi[x] = byX
+  end
+  local hit = byX[y]
+  if hit == nil then
+    QuestDB.clientZoneAsks = QuestDB.clientZoneAsks + 1
+    hit = Compat.zoneAtMapPos(ui, x, y) or false
+    byX[y] = hit
+  end
+  return hit or nil
+end
+
+-- The memoised remap record of a stored point (see remapPointUncached).
+local function remapRecord(ui, x, y, preferMap)
   if not ui or type(x) ~= "number" or type(y) ~= "number" or x ~= x or y ~= y then
     return remapPointUncached(ui, x, y, preferMap)
   end
@@ -936,36 +973,47 @@ function QuestDB.remapPoint(ui, x, y, preferMap)
   end
   local hit = byX[y]
   if not hit then
-    local u, px, py = remapPointUncached(ui, x, y, preferMap)
-    hit = { u, px, py }
+    hit = remapPointUncached(ui, x, y, preferMap)
     byX[y] = hit
     remapMemoSize = remapMemoSize + 1
   end
-  return hit[1], hit[2], hit[3]
+  return hit
 end
 
+-- A remap record: r[1], r[2], r[3] is the smallest rectangle's answer. When
+-- two or more rectangles hold the point and preferMap did not decide,
+-- r.holders is the set of those maps and r.src the stored point, so
+-- settleRecord can ask the client later. A point one rectangle holds needs
+-- no ask: the answer could only be that map.
 remapPointUncached = function(ui, x, y, preferMap)
   if not ui or not x or not y then
-    return ui, x, y
+    return { ui, x, y }
   end
   QuestDB.remapComputed = QuestDB.remapComputed + 1
   local worldX, worldY, cont = pctToWorld(ui, x, y)
   if not worldX then
-    return ui, x, y
+    return { ui, x, y }
   end
   if preferMap and preferMap ~= ui then
     local px, py = worldToPct(preferMap, worldX, worldY)
     if px then
-      return preferMap, px, py
+      return { preferMap, px, py }
     end
   end
   local bestUi, bestX, bestY, bestArea
+  local firstHolder, holders
   local B = ns._QD and ns._QD.B
   if type(B) == "table" then
     for mapId, b in pairs(B) do
       if b[1] == cont then
         local px, py = worldToPct(mapId, worldX, worldY)
         if px then
+          if not firstHolder then
+            firstHolder = mapId
+          else
+            holders = holders or { [firstHolder] = true }
+            holders[mapId] = true
+          end
           local area = math.abs((b[2] - b[3]) * (b[4] - b[5]))
           if not bestArea or area < bestArea then
             bestUi, bestX, bestY, bestArea = mapId, px, py, area
@@ -974,10 +1022,58 @@ remapPointUncached = function(ui, x, y, preferMap)
       end
     end
   end
-  if bestUi then
-    return bestUi, bestX, bestY
+  if not bestUi then
+    return { ui, x, y }
   end
-  return ui, x, y
+  local r = { bestUi, bestX, bestY }
+  if holders then
+    r.holders, r.src, r.wx, r.wy = holders, { ui, x, y }, worldX, worldY
+  end
+  return r
+end
+
+-- The label a record shows: the zone the client names when it is one of
+-- the rectangles holding the point, else the smallest rectangle. The
+-- client is asked at most once per record (r.zone, false for "no
+-- answer"); with the API missing nothing is kept.
+local function settleRecord(r)
+  if not r.holders then
+    return r[1], r[2], r[3]
+  end
+  local z = r.zone
+  if z == nil then
+    if not (ns.Compat and ns.Compat.hasZoneAtMapPos and ns.Compat.hasZoneAtMapPos()) then
+      return r[1], r[2], r[3]
+    end
+    local zone = clientZone(r.src[1], r.src[2], r.src[3])
+    z = false
+    if zone and zone ~= r[1] and r.holders[zone] then
+      local px, py = worldToPct(zone, r.wx, r.wy)
+      if px then
+        z = { zone, px, py }
+      end
+    end
+    r.zone = z
+  end
+  if z then
+    return z[1], z[2], z[3]
+  end
+  return r[1], r[2], r[3]
+end
+
+-- Barrens' texture covers Dustwallow. If a spawn was assigned to a parent
+-- map, re-project onto the quest's zone, else onto the zone the client
+-- names, else onto the smallest containing map.
+function QuestDB.remapPoint(ui, x, y, preferMap)
+  return settleRecord(remapRecord(ui, x, y, preferMap))
+end
+
+-- The smallest rectangle's answer alone, never asking the client. The
+-- whole-DB indexes (quests starting per map, givers per map) use it: built
+-- with remapPoint they would ask about over a thousand points at once.
+function QuestDB.remapPointRect(ui, x, y, preferMap)
+  local r = remapRecord(ui, x, y, preferMap)
+  return r[1], r[2], r[3]
 end
 
 local function playerZoneOf(world)
@@ -1016,15 +1112,29 @@ local function remappedEntry(entry, preferMap)
   list = {}
   local ui0, pts = entry[1], entry[2]
   for j = 1, #pts do
-    local ui, x, y = QuestDB.remapPoint(ui0, pts[j][1], pts[j][2], preferMap)
-    list[j] = { ui, x, y }
+    -- 0.17.48: the shared remap record, so a client answer is kept once.
+    list[j] = remapRecord(ui0, pts[j][1], pts[j][2], preferMap)
   end
   byPrefer[key] = list
   return list
 end
 
+-- 0.17.48: drops every cached zone label (client answers, remapped points,
+-- the starter index), so the next read asks again. For tests that swap
+-- C_Map.
+function QuestDB.resetZoneLabels()
+  clientZones = {}
+  remapMemo, remapMemoSize = {}, 0
+  remappedCache = setmetatable({}, { __mode = "k" })
+  startersByMap = nil
+end
+
 -- Returns the chosen point and the index into packed it came from, so a
 -- caller that pooled several entities can tell whose spawn won.
+-- 0.17.48: the client is asked only about points shown or compared: a
+-- point whose overlapping rectangles include the player's zone (the
+-- client's answer could flip "same zone"), and the point chosen. Any
+-- other point is not in the player's zone whatever the client says.
 local function firstPoint(packed, world, preferMap)
   if type(packed) ~= "table" then
     return nil
@@ -1038,6 +1148,9 @@ local function firstPoint(packed, world, preferMap)
       for j = 1, #pts do
         local r = list[j]
         local ui, x, y = r[1], r[2], r[3]
+        if playerZone and r.holders and r.holders[playerZone] then
+          ui, x, y = settleRecord(r)
+        end
         local same = playerZone and ui == playerZone
         local d = 9999
         if same and world and world.x and x then
@@ -1047,12 +1160,12 @@ local function firstPoint(packed, world, preferMap)
           if not bestSame or d < (bestD or 9999) then
             bestSame = true
             bestD = d
-            best = { mapID = ui, x = x, y = y }
+            best = r
             bestIndex = i
           end
         elseif not bestSame then
           if not best then
-            best = { mapID = ui, x = x, y = y }
+            best = r
             bestIndex = i
           end
         end
@@ -1061,6 +1174,10 @@ local function firstPoint(packed, world, preferMap)
   end
   if not best then
     return nil
+  end
+  do
+    local ui, x, y = settleRecord(best)
+    best = { mapID = ui, x = x, y = y }
   end
   best.map = QuestDB.mapName(best.mapID)
   return best, bestIndex
