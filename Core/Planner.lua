@@ -2655,13 +2655,13 @@ local function zoneHasAny(cands)
 end
 
 -- 0.17.49: a zone whose only quest work is turn-ins.
-local function onlyTurnins(cands)
+local function onlyTurnins(cands, world)
   local any = false
   for i = 1, #(cands or {}) do
-    local kind = cands[i].step.kind
-    if kind == "turnin" then
+    local st = cands[i].step
+    if st.kind == "turnin" then
       any = true
-    elseif questWorkKind(kind) then
+    elseif questWorkKind(st.kind) and not Planner.isDeferred(st, world) and not Planner.isGrey(st, world) then
       return false
     end
   end
@@ -2671,7 +2671,7 @@ end
 -- 0.17.49: true when a zone on the player's continent (here or elsewhere,
 -- before or after here on the backbone) has work the route would do.
 function Planner.continentHasWork(world, byMap)
-  local here = world and world.mapID
+  local here = world and (Planner.zoneMapID(world.mapID) or world.mapID)
   if not here or not ns.Util.continentOf(here) then
     return false
   end
@@ -2691,7 +2691,8 @@ end
 -- left here it may lead; a far zone with pickups or objectives (a real
 -- leg of the route) is not held, and its turn-ins ride along.
 function Planner.holdFarContinent(world, mapID, cands, sameWork)
-  return sameWork and ns.Util.crossContinent(world and world.mapID, mapID) and onlyTurnins(cands) or false
+  local here = world and (Planner.zoneMapID(world.mapID) or world.mapID)
+  return sameWork and ns.Util.crossContinent(here, mapID) and onlyTurnins(cands, world) or false
 end
 
 function Planner.pickFocus(world, byMap, backbone)
@@ -2742,15 +2743,15 @@ function Planner.pickFocus(world, byMap, backbone)
   if bestMap then
     return bestMap, "log-zone"
   end
-  if skippedFar and sameMap then
-    return sameMap, "log-zone"
-  end
 
   local startAt = hereIdx or 1
   for i = startAt, #backbone do
     if not held(backbone[i]) and zoneHasQuestWork(byMap[backbone[i]], world, true) then
       return backbone[i], "backbone"
     end
+  end
+  if skippedFar and sameMap then
+    return sameMap, "log-zone"
   end
   for i = 1, #backbone do
     if not held(backbone[i]) and zoneHasAny(byMap[backbone[i]]) then

@@ -27,7 +27,7 @@ local function logOf(ids)
 end
 
 -- Gregg's world: every Redridge quest done (no work in the zone he stands in).
-local function world(ids, level)
+local function world(ids, level, mapID)
   local log = logOf(ids)
   local done = {}
   for id, row in pairs(ns._QD.Q) do
@@ -37,7 +37,7 @@ local function world(ids, level)
   end
   return ns.Snapshot.fromTest({
     level = level or 17, class = "PRIEST", race = "Dwarf", faction = "Alliance",
-    mapID = REDRIDGE, zone = "Redridge Mountains", x = LAKESHIRE[1], y = LAKESHIRE[2],
+    mapID = mapID or REDRIDGE, zone = "Redridge Mountains", x = LAKESHIRE[1], y = LAKESHIRE[2],
     onQuest = log, completed = done,
   })
 end
@@ -56,7 +56,7 @@ local function byMapOf(zones)
   for mapID, list in pairs(zones) do
     byMap[mapID] = {}
     for i, s in ipairs(list) do
-      byMap[mapID][i] = { step = { kind = s[1], quest = s[2], where = { mapID = mapID, x = 50, y = 50 } }, index = i }
+      byMap[mapID][i] = { step = { kind = s[1], quest = s[2], grey = s[3], where = { mapID = mapID, x = 50, y = 50 } }, index = i }
     end
   end
   return byMap
@@ -133,5 +133,35 @@ H.describe("0.17.49 a far-continent turn-in waits for this continent", function(
     H.eq(focus, DUSKWOOD, "focus " .. tostring(focus))
     H.eq(why, "log-zone")
     H.isFalse(P.holdFarContinent(world({ SHOES }), DUSKWOOD, byMapOf(zones)[DUSKWOOD], true))
+  end)
+
+  H.it("a far zone with the turn-in plus a grey accept is still held", function()
+    local zones = { [DARKSHORE] = { { "turnin", AUBERDINE }, { "accept", DEEP_OCEAN, true } } }
+    local w = world({ AUBERDINE, SHOES })
+    H.isTrue(P.holdFarContinent(w, DARKSHORE, byMapOf(zones)[DARKSHORE], true), "grey pickup does not make a leg")
+  end)
+
+  H.it("a held far zone and a log zone behind: pickup work ahead on this continent wins", function()
+    local DUSKWOOD = 1431
+    local zones = {
+      [BARRENS] = { { "turnin", NOTE } },
+      [LOCH_MODAN] = { { "turnin", STORMPIKE } },
+      [DUSKWOOD] = { { "accept", DEEP_OCEAN } },
+    }
+    local focus, why = focusOf(zones, { NOTE, STORMPIKE })
+    H.eq(focus, DUSKWOOD, "focus " .. tostring(focus) .. " " .. tostring(why))
+    H.eq(why, "backbone")
+  end)
+
+  H.it("in a city the player's continent still holds the far turn-in", function()
+    local STORMWIND = 1453
+    local zones = { [BARRENS] = { { "turnin", NOTE } }, [ELWYNN] = { { "turnin", SHOES } } }
+    local w = world({ NOTE, SHOES }, 17, STORMWIND)
+    local bb = ns.QuestDB.backbone("Alliance")
+    local byMap = byMapOf(zones)
+    H.isTrue(P.continentHasWork(w, byMap), "continentHasWork from Stormwind")
+    H.isTrue(P.holdFarContinent(w, BARRENS, byMap[BARRENS], true), "far turn-in held from Stormwind")
+    local focus = P.pickFocus(w, byMap, bb)
+    H.eq(focus, ELWYNN, "focus " .. tostring(focus))
   end)
 end)
