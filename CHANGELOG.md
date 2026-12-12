@@ -2,6 +2,10 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.49
+- A zone on the other continent whose only work is turn-ins no longer becomes the route's zone while your continent still has work (turn-ins, pickups or objectives). A level 17 dwarf in Lakeshire with every quest complete was sent on the Menethil boat to turn in ... and that note you found (79008) at the Barrens remains, ahead of The Price of Shoes in Elwynn, a Defias Brotherhood step in Westfall and Stormpike's Delivery in Loch Modan. The route only looks ahead on its zone order for zones with a quest in your log, and those three sit before Redridge, so the Kalimdor turn-in was the one zone left. Now the earliest zone on your continent with a quest in your log comes first. Business in Auberdine (Darkshore) waits the same way.
+- With nothing left on your continent, the far turn-in leads as before. A zone on the other continent with a pickup or an objective is a real leg of the route and keeps its place; its turn-ins ride along.
+
 ## 0.17.48
 - The zone a quest place is shown in now comes from the game. Zone maps overlap (the Barrens map covers part of Dustwallow Marsh, Elwynn Forest holds Stormwind City), and TrueLevel used to pick the smallest map that holds a point: right for a city, wrong for neighbours. The turn-in of ... and that note you found (79008) at the Burned-Out Remains in the Barrens read "Dustwallow Marsh 20.8,38.5"; it now reads The Barrens 46.3,73.9. A quest's own zone still wins when its map holds the point, and when the game gives no answer the smallest map still decides.
 - The game is asked only about a point that two or more zone maps hold, only when that point is shown or compared with your zone, and once per point per session (three map calls each). In the benchmark world (Stranglethorn Vale) the first route build asks about 112 points and later ones none; a Barrens player, 263. The quests-per-zone and quest-hub indexes still use the smallest map, so they ask nothing.
