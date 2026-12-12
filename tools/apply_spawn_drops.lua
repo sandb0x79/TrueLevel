@@ -61,7 +61,11 @@ local out = text:gsub("([NO])%[(%d+)%]=({\".-\",)([^\r\n]*)}(\r?\n)", function(k
     return nil
   end
   local rows = kind == "N" and N or O
-  local spawns = enc_spawns(rows[tonumber(id)][2])
+  local row = rows[tonumber(id)]
+  if not row then
+    error("spawn_drops names " .. kind .. "[" .. id .. "], which DB/Spawns.lua does not have")
+  end
+  local spawns = enc_spawns(row[2])
   if spawns == old then
     return nil
   end

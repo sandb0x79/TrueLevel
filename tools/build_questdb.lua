@@ -857,7 +857,7 @@ end
 
 -- 0.17.47: drop spawn points the upstream data copied from one entity onto
 -- another (tools/spawn_drops.lua), before anything reads a spawn map.
-print("spawn_drops: removed points", dofile("tools/spawn_drops.lua").apply(Nout, Oout))
+print("spawn_drops: removed " .. tostring(dofile("tools/spawn_drops.lua").apply(Nout, Oout)) .. " points")
 
 local function first_spawn_ui(list, lookup)
   if type(list) ~= "table" then

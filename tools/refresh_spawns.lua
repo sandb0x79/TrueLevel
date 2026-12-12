@@ -141,6 +141,9 @@ end
 refresh("npcs", N)
 refresh("objects", O)
 
+-- 0.17.47: keep the copied points in tools/spawn_drops.lua dropped.
+dofile("tools/spawn_drops.lua").apply(N, O)
+
 local sb = { header, "local N,O,I={},{},{}\nns._QD.N=N\nns._QD.O=O\nns._QD.I=I\n" }
 for _, id in ipairs(sorted_ids(N)) do
   sb[#sb + 1] = string.format("N[%d]={\"%s\",%s}\n", id, esc(N[id][1]), enc_spawns(N[id][2]))
