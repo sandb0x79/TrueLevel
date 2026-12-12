@@ -2654,6 +2654,46 @@ local function zoneHasAny(cands)
   return cands and #cands > 0
 end
 
+-- 0.17.49: a zone whose only quest work is turn-ins.
+local function onlyTurnins(cands)
+  local any = false
+  for i = 1, #(cands or {}) do
+    local kind = cands[i].step.kind
+    if kind == "turnin" then
+      any = true
+    elseif questWorkKind(kind) then
+      return false
+    end
+  end
+  return any
+end
+
+-- 0.17.49: true when a zone on the player's continent (here or elsewhere,
+-- before or after here on the backbone) has work the route would do.
+function Planner.continentHasWork(world, byMap)
+  local here = world and world.mapID
+  if not here or not ns.Util.continentOf(here) then
+    return false
+  end
+  for mapID, cands in pairs(byMap) do
+    if not ns.Util.crossContinent(here, mapID) and ns.Util.continentOf(mapID)
+      and zoneHasQuestWork(cands, world, true) then
+      return true
+    end
+  end
+  return false
+end
+
+-- 0.17.49: a zone on another continent whose only work is turn-ins never
+-- takes the focus while this continent still has work (Gregg's level 17
+-- dwarf in Redridge was sent on the Menethil boat to turn in "... and
+-- that note you found" ahead of Price of Shoes in Elwynn). With nothing
+-- left here it may lead; a far zone with pickups or objectives (a real
+-- leg of the route) is not held, and its turn-ins ride along.
+function Planner.holdFarContinent(world, mapID, cands, sameWork)
+  return sameWork and ns.Util.crossContinent(world and world.mapID, mapID) and onlyTurnins(cands) or false
+end
+
 function Planner.pickFocus(world, byMap, backbone)
   local here = Planner.zoneMapID(world and world.mapID) or (world and world.mapID)
   if here and zoneHasQuestWork(byMap[here], world, true) then
@@ -2661,12 +2701,20 @@ function Planner.pickFocus(world, byMap, backbone)
   end
 
   local hereIdx = Planner.backboneIndex(backbone, here)
+  local sameWork = Planner.continentHasWork(world, byMap)
+  local function held(mapID)
+    return Planner.holdFarContinent(world, mapID, byMap[mapID], sameWork)
+  end
 
   -- Zones that already have a quest in the log, at or after the current
   -- backbone index (so Arathi leftovers do not yank you backward).
-  local bestMap, bestIdx
+  -- sameMap: the earliest log zone on this continent at any index, the
+  -- pick when the only log zone ahead is a held far turn-in.
+  local bestMap, bestIdx, sameMap, sameIdx, skippedFar
   for mapID, cands in pairs(byMap) do
-    if zoneHasQuestWork(cands, world, true) then
+    if held(mapID) then
+      skippedFar = true
+    elseif zoneHasQuestWork(cands, world, true) then
       local hasLog = false
       for i = 1, #cands do
         local q = cands[i].step.quest
@@ -2683,21 +2731,29 @@ function Planner.pickFocus(world, byMap, backbone)
             bestMap = mapID
           end
         end
+        if not ns.Util.crossContinent(world and world.mapID, mapID)
+          and (not sameIdx or idx < sameIdx or (idx == sameIdx and mapID < sameMap)) then
+          sameIdx = idx
+          sameMap = mapID
+        end
       end
     end
   end
   if bestMap then
     return bestMap, "log-zone"
   end
+  if skippedFar and sameMap then
+    return sameMap, "log-zone"
+  end
 
   local startAt = hereIdx or 1
   for i = startAt, #backbone do
-    if zoneHasQuestWork(byMap[backbone[i]], world, true) then
+    if not held(backbone[i]) and zoneHasQuestWork(byMap[backbone[i]], world, true) then
       return backbone[i], "backbone"
     end
   end
   for i = 1, #backbone do
-    if zoneHasAny(byMap[backbone[i]]) then
+    if not held(backbone[i]) and zoneHasAny(byMap[backbone[i]]) then
       return backbone[i], "backbone-travel"
     end
   end
@@ -2705,7 +2761,9 @@ function Planner.pickFocus(world, byMap, backbone)
   -- Only earlier-zone leftovers remain.
   local leftover, leftoverIdx
   for mapID, cands in pairs(byMap) do
-    if zoneHasQuestWork(cands, world, true) or zoneHasQuestWork(cands, world, false) then
+    if held(mapID) then
+      -- 0.17.49: a far turn-in waits while this continent has work
+    elseif zoneHasQuestWork(cands, world, true) or zoneHasQuestWork(cands, world, false) then
       local idx = Planner.backboneIndex(backbone, mapID) or 1000
       if not leftoverIdx or idx < leftoverIdx then
         leftoverIdx = idx
