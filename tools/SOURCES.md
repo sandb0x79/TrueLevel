@@ -84,6 +84,17 @@ luajit tools/fix_forever_coef.lua --before /tmp/before --server-spawns /tmp/serv
 luajit tools/build_areas.lua --out DB
 python3 tools/build_mapbounds.py
 
+# 0.17.47 TrueLevel-owned spawn corrections: tools/spawn_drops.lua lists
+# spawn points the upstream data copied onto the wrong entity (one row per
+# dropped map group: entity, map, points, the entity they belong to, a
+# reason). build_questdb.lua and refresh_forever.lua apply it before writing
+# DB/Spawns.lua. Applied to the committed DB/ without the QuestieDB download
+# by the repair route below (rewrites only the rows that change; a second run
+# changes nothing). tests/copied_spawns_spec.lua fails if a dropped point is
+# back. Add a row to the table, never edit DB/Spawns.lua by hand.
+luajit tools/apply_spawn_drops.lua --out DB
+luajit tools/build_areas.lua --out DB
+
 # Coordinate self-check: exits non-zero when a reference NPC (Benedictus,
 # Dungar Longdrink, read on the Forever minimap) converts more than 1.0 off.
 python3 tools/coords.py
