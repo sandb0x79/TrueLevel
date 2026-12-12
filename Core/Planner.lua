@@ -2158,7 +2158,10 @@ local function questGivers()
         local x = type(pts) == "table" and pts[1] and pts[1][1]
         local y = type(pts) == "table" and pts[1] and pts[1][2]
         if x and y then
-          local ui, rx, ry = ns.QuestDB.remapPoint(packed[j][1], x, y)
+          -- 0.17.48: a whole-DB index, so the smallest rectangle decides
+          -- and the client is not asked (QuestDB.remapPointRect).
+          local remap = ns.QuestDB.remapPointRect or ns.QuestDB.remapPoint
+          local ui, rx, ry = remap(packed[j][1], x, y)
           ui, rx, ry = ui or packed[j][1], rx or x, ry or y
           if ui and not seen[ui] then
             seen[ui] = true

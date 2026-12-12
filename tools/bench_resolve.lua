@@ -89,6 +89,27 @@ local function installClientMap()
       count("GetMapInfo")
       return { mapID = mapID, name = "Map" .. tostring(mapID), parentMapID = B[mapID] and (B[mapID][1] == 0 and 1415 or 1414) or nil }
     end,
+    -- 0.17.48 zone of a point (Compat.zoneAtMapPos). The continent "map
+    -- position" carries the world yards through, and the zone named is the
+    -- smallest rectangle holding them, so the pick matches the fallback.
+    GetMapPosFromWorldPos = function(cont, world, contMap)
+      count("GetMapPosFromWorldPos")
+      return contMap, newVec(world.x, world.y)
+    end,
+    GetMapInfoAtPosition = function(contMap, wx, wy)
+      count("GetMapInfoAtPosition")
+      local cont = contMap == 1415 and 0 or 1
+      local best, bestArea
+      for id, b in pairs(B) do
+        if b[1] == cont and (wy - b[2]) * (wy - b[3]) <= 0 and (wx - b[4]) * (wx - b[5]) <= 0 then
+          local area = math.abs((b[2] - b[3]) * (b[4] - b[5]))
+          if not bestArea or area < bestArea then
+            best, bestArea = id, area
+          end
+        end
+      end
+      return best and { mapID = best, name = "Map" .. best, parentMapID = contMap } or nil
+    end,
   }
 end
 if not (arg and arg[3] == "nomap") then
@@ -135,12 +156,19 @@ for _ in pairs(world.onQuest) do
 end
 
 -- Warm up once (first call builds any lazy caches), then time.
+-- 0.17.48: the warm-up is the session's first re-plan, which fills the
+-- zone-label caches, so its client calls are printed as "cold".
 local progress = ns.Progress.newEmpty()
+local coldT0 = now()
 local r = ns.Engine.resolve(guide, world, progress)
+local coldMs = now() - coldT0
+local coldCalls = apiCalls
+local coldAsks = ns.QuestDB.clientZoneAsks or 0
 if _G.TL_BENCH_HOOK then
   _G.TL_BENCH_HOOK(ns)
 end
 apiCalls = {}
+local warmAsks0 = ns.QuestDB.clientZoneAsks or 0
 local t0 = now()
 for _ = 1, runs do
   progress = ns.Progress.newEmpty()
@@ -205,6 +233,16 @@ for i = 1, #names do
   print(string.format("api %s per resolve=%d", names[i], apiCalls[names[i]] / runs))
 end
 print(string.format("ms_per_resolve=%.2f", per))
+local coldNames = {}
+for k in pairs(coldCalls) do
+  coldNames[#coldNames + 1] = k
+end
+table.sort(coldNames)
+for i = 1, #coldNames do
+  print(string.format("cold api %s first resolve=%d", coldNames[i], coldCalls[coldNames[i]]))
+end
+print(string.format("cold ms_first_resolve=%.2f zone_asks=%d warm zone_asks_per_resolve=%g",
+  coldMs, coldAsks, ((ns.QuestDB.clientZoneAsks or 0) - warmAsks0) / runs))
 for i = 1, #sliced do
   local sl = sliced[i]
   print(string.format("sliced budget=%gms gc=%s slices=%d max_slice_ms=%.2f same_pick=%s",

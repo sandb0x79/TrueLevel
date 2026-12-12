@@ -1377,6 +1377,61 @@ worldPosFromMapUncached = function(mapID, x, y)
   return nil, nil, nil
 end
 
+-- 0.17.48: the zone that holds a map point, asked of the client. The point
+-- goes to world yards on its own map, onto its continent's map, and
+-- GetMapInfoAtPosition names the zone there. Checked on Forever: Barrens
+-- 46.3,73.9 reads The Barrens (1413), Stormwind 50.3,45.4 reads Stormwind
+-- City (1453). Continent maps are keyed by the continent id the first call
+-- returns; any other world (a battleground) gets nil. Three client calls,
+-- each pcall-guarded, so callers cache the answer (QuestDB.remapPoint).
+-- Returns zone, transient. zone is nil when the API is missing or there is
+-- no answer. transient is true when the miss may pass (a call erroring or
+-- answering nil, as during a loading screen), so the caller may ask again;
+-- a definite miss (an unknown continent, the continent itself, a secret
+-- value) returns nil alone.
+Compat.CONTINENT_MAPS = { [0] = 1415, [1] = 1414 }
+
+function Compat.hasZoneAtMapPos()
+  return (C_Map and C_Map.GetWorldPosFromMapPos and C_Map.GetMapPosFromWorldPos
+    and C_Map.GetMapInfoAtPosition) and true or false
+end
+
+function Compat.zoneAtMapPos(mapID, x, y)
+  if not mapID or not Compat.hasZoneAtMapPos() then
+    return nil
+  end
+  local fx, fy = mapFrac(x, y)
+  if not fx then
+    return nil
+  end
+  local vec = { x = fx, y = fy }
+  if CreateVector2D then
+    vec = CreateVector2D(fx, fy)
+  end
+  local ok, cont, world = pcall(C_Map.GetWorldPosFromMapPos, mapID, vec)
+  if not ok or type(world) ~= "table" or type(cont) ~= "number" then
+    return nil, true
+  end
+  local contMap = Compat.CONTINENT_MAPS[cont]
+  if not contMap then
+    return nil
+  end
+  local ok2, _, pos = pcall(C_Map.GetMapPosFromWorldPos, cont, world, contMap)
+  local px, py = vecXY(ok2 and type(pos) == "table" and pos or nil)
+  if type(px) ~= "number" or type(py) ~= "number" then
+    return nil, true
+  end
+  local ok3, info = pcall(C_Map.GetMapInfoAtPosition, contMap, px, py)
+  if not ok3 or type(info) ~= "table" then
+    return nil, true
+  end
+  local zone = info.mapID
+  if type(zone) ~= "number" or Compat.isSecret(zone) or zone == contMap then
+    return nil
+  end
+  return zone
+end
+
 function Compat.mapWorldSize(mapID)
   if mapID and C_Map and C_Map.GetMapWorldSize then
     local w, h = C_Map.GetMapWorldSize(mapID)
@@ -2418,6 +2473,9 @@ Compat.API_CHECK = {
   { "OpenWorldMap", function() return OpenWorldMap end },
   { "WorldMapFrame.SetMapID", function() return WorldMapFrame and WorldMapFrame.SetMapID end },
   { "C_Map.SetUserWaypoint", function() return C_Map and C_Map.SetUserWaypoint end },
+  -- 0.17.48 the zone that holds a DB point (Compat.zoneAtMapPos)
+  { "C_Map.GetMapPosFromWorldPos", function() return C_Map and C_Map.GetMapPosFromWorldPos end },
+  { "C_Map.GetMapInfoAtPosition", function() return C_Map and C_Map.GetMapInfoAtPosition end },
   { "UiMapPoint.CreateFromCoordinates", function() return UiMapPoint and UiMapPoint.CreateFromCoordinates end },
   { "C_SuperTrack.SetSuperTrackedUserWaypoint", function() return C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint end },
   { "C_QuestLog.GetQuestLink", function() return C_QuestLog and C_QuestLog.GetQuestLink end },
