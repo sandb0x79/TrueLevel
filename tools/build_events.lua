@@ -4,6 +4,7 @@
   Source: an installed Questie (Forever build), read as text, never run:
     Database/Corrections/Holidays/quests/*.lua   tinsert(eventQuests, {"Event", id, "d/m", "d/m", ...})
     Database/Corrections/QuestieQuestBlacklist.lua   QuestieQuestBlacklist.InvasionQuests = { [id] = true, ... }
+  QuestieQuestBlacklist.AQWarEffortQuests = { ... }   (0.17.51, ns._QD.WE)
   The invasion list becomes the "Scourge Invasion" event. Only quest IDs
   that DB/Quest.lua holds are written. Questie's per-expansion hide flags
   are ignored on purpose: an event quest outside its event is hidden either
@@ -67,6 +68,24 @@ for id in block:gmatch("%[(%d+)%]%s*=%s*true") do
   add(tonumber(id), "Scourge Invasion")
 end
 
+-- 0.17.51: the Ahn'Qiraj War Effort quests (supply collections and the
+-- Commendation Signet turn-ins) are not a dated event, so they go in their
+-- own set, ns._QD.WE, read by QuestDB.isWarEffort.
+local warBlock = assert(black:match("QuestieQuestBlacklist%.AQWarEffortQuests%s*=%s*(%b{})"), "AQWarEffortQuests")
+local war, warCount = {}, 0
+for id in warBlock:gmatch("%[(%d+)%]%s*=%s*true") do
+  id = tonumber(id)
+  if known[id] and not war[id] then
+    war[id] = true
+    warCount = warCount + 1
+  end
+end
+local warIds = {}
+for id in pairs(war) do
+  warIds[#warIds + 1] = id
+end
+table.sort(warIds)
+
 local ids = {}
 for id in pairs(rows) do
   ids[#ids + 1] = id
@@ -92,7 +111,13 @@ for _, id in ipairs(ids) do
   end
   out[#out + 1] = s .. "}"
 end
+out[#out + 1] = "-- QuestieQuestBlacklist.AQWarEffortQuests: [questID] = true (QuestDB.isWarEffort)."
+out[#out + 1] = "local W={}"
+out[#out + 1] = "ns._QD.WE=W"
+for _, id in ipairs(warIds) do
+  out[#out + 1] = string.format("W[%d]=true", id)
+end
 local f = assert(io.open(OUT .. "/Events.lua", "wb"))
 f:write(table.concat(out, "\n"), "\n")
 f:close()
-print(string.format("Events.lua: %d event quests (%d listed IDs not in Quest.lua)", count, skipped))
+print(string.format("Events.lua: %d event quests (%d listed IDs not in Quest.lua), %d war effort quests", count, skipped, warCount))

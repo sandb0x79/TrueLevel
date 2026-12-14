@@ -143,6 +143,10 @@ function Automate.shouldAccept(questID, ctx)
   if ns.QuestDB and ns.QuestDB.isBattleground and ns.QuestDB.isBattleground(questID) then
     return false, "battleground"
   end
+  -- 0.17.51: the same for an Ahn'Qiraj War Effort quest (QuestDB.isWarEffort).
+  if ns.QuestDB and ns.QuestDB.isWarEffort and ns.QuestDB.isWarEffort(questID) then
+    return false, "war effort"
+  end
   local mode = ctx.mode or Automate.acceptMode()
   if mode == "off" then
     return false, "off"

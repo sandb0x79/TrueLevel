@@ -152,13 +152,18 @@ end)
 local root = TrueLevelRoot or "."
 local CORE = { "Automate", "Availability", "Cleanup", "Planner", "QuestDB" }
 
+-- 0.17.51: the war effort predicate is checked the same way.
+local KEPT_OUT = { "isBattleground", "isWarEffort" }
+
 local function missingBattleground(sources)
   local out = {}
   for name, src in pairs(sources) do
     local dungeon = select(2, src:gsub("isDungeon%(", ""))
-    local bg = select(2, src:gsub("isBattleground%(", ""))
-    if dungeon > 0 and bg == 0 then
-      out[#out + 1] = name
+    for _, pred in ipairs(KEPT_OUT) do
+      local n = select(2, src:gsub(pred .. "%(", ""))
+      if dungeon > 0 and n == 0 then
+        out[#out + 1] = name .. ":" .. pred
+      end
     end
   end
   table.sort(out)
@@ -166,7 +171,7 @@ local function missingBattleground(sources)
 end
 
 H.describe("0.17.50 guard: dungeon exclusion sites also exclude battlegrounds", function()
-  H.it("every Core file that calls isDungeon also calls isBattleground", function()
+  H.it("every Core file that calls isDungeon also calls isBattleground and isWarEffort", function()
     local sources = {}
     for _, name in ipairs(CORE) do
       local f = assert(io.open(root .. "/Core/" .. name .. ".lua", "rb"))
@@ -177,7 +182,11 @@ H.describe("0.17.50 guard: dungeon exclusion sites also exclude battlegrounds", 
   end)
 
   H.it("negative control: a file with only isDungeon fails the check", function()
-    local bad = { Fake = "if QuestDB.isDungeon(id) then return end", Good = "isDungeon(a) isBattleground(a)" }
-    H.eq(table.concat(missingBattleground(bad), ","), "Fake")
+    local bad = {
+      Fake = "if QuestDB.isDungeon(id) then return end",
+      Half = "isDungeon(a) isBattleground(a)",
+      Good = "isDungeon(a) isBattleground(a) isWarEffort(a)",
+    }
+    H.eq(table.concat(missingBattleground(bad), ","), "Fake:isBattleground,Fake:isWarEffort,Half:isWarEffort")
   end)
 end)

@@ -285,6 +285,12 @@ local function skippedReason(step, row, questID, world)
     local lvText = (lv and lv > 0) and (" (level " .. lv .. ")") or ""
     return "Battleground quest" .. lvText .. ": the plan skips it", "skipped"
   end
+  -- 0.17.51: an Ahn'Qiraj War Effort quest likewise (QuestDB.isWarEffort).
+  if ns.QuestDB.isWarEffort(questID) and not ns.Engine.questReady(world, questID) then
+    local lv = P.questLevel(step)
+    local lvText = (lv and lv > 0) and (" (level " .. lv .. ")") or ""
+    return "War Effort quest" .. lvText .. ": the plan skips it", "skipped"
+  end
   if P.settingsMode() == "complete" or P.isGrouped(world) then
     return nil
   end
