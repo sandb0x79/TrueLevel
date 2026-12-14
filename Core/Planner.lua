@@ -885,6 +885,11 @@ local function shouldDeprioritizeUncached(step, world)
   if Planner.isDeferred(step, world) then
     return true
   end
+  -- 0.17.50: a battleground quest needs a battleground or its marks, so it
+  -- never leads, in any mode (Complete everything cannot quest it either).
+  if step.quest and ns.QuestDB and ns.QuestDB.isBattleground and ns.QuestDB.isBattleground(step.quest) then
+    return true
+  end
   local mode = Planner.settingsMode()
   if mode == "complete" then
     return false

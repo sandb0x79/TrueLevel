@@ -115,6 +115,35 @@ function QuestDB.isRepeatable(id)
   return QuestDB.hasFlag(id, FLAG_REPEATABLE)
 end
 
+-- 0.17.50: a battleground quest needs a battleground or its marks, so it
+-- is never a route pickup or an auto-accept, and in the log it is skipped
+-- like a dungeon quest. From data, not titles: the quest's zone is a
+-- battleground map (Alterac Valley, Warsong Gulch, Arathi Basin), or an
+-- objective item is a battleground mark (Concerted Efforts in Ironforge).
+-- Alterac Mountains (1416) is ordinary questing and is not caught.
+-- The one predicate the planner, Automate and Cleanup share.
+local BATTLEGROUND_MAP = { [1459] = true, [1460] = true, [1461] = true }
+local BATTLEGROUND_MARK = { [20558] = true, [20559] = true, [20560] = true }
+
+function QuestDB.isBattleground(id)
+  local q = QuestDB.row(id)
+  if not q then
+    return false
+  end
+  if BATTLEGROUND_MAP[q[6]] then
+    return true
+  end
+  local items = q[19]
+  if type(items) == "table" then
+    for i = 1, #items do
+      if BATTLEGROUND_MARK[items[i]] then
+        return true
+      end
+    end
+  end
+  return false
+end
+
 function QuestDB.raceOk(races, raceFile)
   races = tonumber(races) or 0
   if races == 0 or not raceFile then
@@ -306,6 +335,7 @@ function QuestDB.classOffers(world, skippedQuests)
       and not (skippedQuests and skippedQuests[id])
       and QuestDB.eligible(id, world)
       and not QuestDB.isDungeon(id)
+      and not QuestDB.isBattleground(id)
       and not QuestDB.isRepeatable(id)
       and not QuestDB.exclusiveBlocked(id, world)
       and not QuestDB.breadcrumbGone(id, world)
@@ -2311,7 +2341,7 @@ function QuestDB.candidates(world)
     end
     local inLog = world.onQuest and world.onQuest[id]
     if not inLog then
-      if QuestDB.isDungeon(id) or QuestDB.isRepeatable(id) then
+      if QuestDB.isDungeon(id) or QuestDB.isBattleground(id) or QuestDB.isRepeatable(id) then
         return
       end
       if QuestDB.exclusiveBlocked(id, world) then
@@ -2436,6 +2466,9 @@ function QuestDB.explainAccept(id, world, skippedQuests)
   local qL = q[2] or 0
   if QuestDB.isDungeon(id) then
     return "dungeon"
+  end
+  if QuestDB.isBattleground(id) then
+    return "battleground"
   end
   if QuestDB.isRepeatable(id) then
     return "repeatable"

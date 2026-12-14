@@ -2,6 +2,9 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.50
+- Battleground quests leave the route and auto-accept. A level 20 dwarf in Ironforge was sent to "Talk to Alliance Brigadier General" for Fight for Warsong Gulch (8372), which needs Warsong Gulch Marks of Honor. A quest is a battleground quest when its zone is a battleground map (Alterac Valley, Warsong Gulch, Arathi Basin) or an objective is a battleground mark, so Concerted Efforts in Ironforge counts and Alterac Mountains quests do not (208 quests). Auto-accept refuses them in every mode with the reason "battleground", and `/tl avail` names the same reason. A hand accept still works; in the log the quest never leads, in any mode, and Cleanup lists it as "Battleground quest (level N): the plan skips it".
+
 ## 0.17.49
 - A zone on the other continent whose only work is turn-ins no longer becomes the route's zone while your continent still has work (turn-ins, pickups or objectives). A level 17 dwarf in Lakeshire with every quest complete was sent on the Menethil boat to turn in ... and that note you found (79008) at the Barrens remains, ahead of The Price of Shoes in Elwynn, a Defias Brotherhood step in Westfall and Stormpike's Delivery in Loch Modan. The route only looks ahead on its zone order for zones with a quest in your log, and those three sit before Redridge, so the Kalimdor turn-in was the one zone left. Now the earliest zone on your continent with a quest in your log comes first. Business in Auberdine (Darkshore) waits the same way.
 - With nothing left on your continent, the far turn-in leads as before. A zone on the other continent with a pickup or an objective is a real leg of the route and keeps its place; its turn-ins ride along.

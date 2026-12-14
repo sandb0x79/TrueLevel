@@ -137,6 +137,12 @@ function Automate.shouldAccept(questID, ctx)
     and not ns.QuestDB.classRaceOk(questID, { class = ctx.class, race = ctx.race }) then
     return false, "class"
   end
+  -- 0.17.50: never a battleground quest, in any mode, on the route or not
+  -- (QuestDB.isBattleground, the planner's own predicate). A hand accept
+  -- does not come through here.
+  if ns.QuestDB and ns.QuestDB.isBattleground and ns.QuestDB.isBattleground(questID) then
+    return false, "battleground"
+  end
   local mode = ctx.mode or Automate.acceptMode()
   if mode == "off" then
     return false, "off"

@@ -277,6 +277,13 @@ end
 
 local function skippedReason(step, row, questID, world)
   local P = ns.Planner
+  -- 0.17.50: a battleground quest is skipped in every mode and in a group
+  -- (Planner.shouldDeprioritize, same QuestDB.isBattleground predicate).
+  if ns.QuestDB.isBattleground(questID) then
+    local lv = P.questLevel(step)
+    local lvText = (lv and lv > 0) and (" (level " .. lv .. ")") or ""
+    return "Battleground quest" .. lvText .. ": the plan skips it", "skipped"
+  end
   if P.settingsMode() == "complete" or P.isGrouped(world) then
     return nil
   end
