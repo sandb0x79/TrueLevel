@@ -223,4 +223,65 @@ H.describe("0.17.31 timed quests come first", function()
       H.isNil(ns.Compat.questIsEscort(MORNBREW))
     end)
   end)
+
+  -- 0.17.53: questIsElite reads the same tag; questTagFlags answers both
+  -- from one API call per quest (Snapshot uses it).
+  H.it("Compat.questIsElite: Elite and Group are elite, other or no tag is not, secret and no API are nil", function()
+    local SECRET = {}
+    local tags = { [1] = "Elite", [2] = "Group", [3] = "Escort", [4] = nil, [5] = SECRET }
+    local cq = {}
+    for k, v in pairs(C_QuestLog) do
+      cq[k] = v
+    end
+    local calls = 0
+    cq.GetQuestTagInfo = function(id)
+      calls = calls + 1
+      if tags[id] == nil then
+        return nil
+      end
+      return { tagID = 0, tagName = tags[id] }
+    end
+    local function isSecret(v)
+      return v == SECRET
+    end
+    with({ C_QuestLog = cq, GetQuestTagInfo = NIL, issecretvalue = isSecret }, function()
+      H.eq(ns.Compat.questIsElite(1), true, "Elite")
+      H.eq(ns.Compat.questIsElite(2), true, "Group")
+      H.eq(ns.Compat.questIsElite(3), false, "Escort is not elite")
+      H.eq(ns.Compat.questIsElite(4), false, "no tag")
+      H.isNil(ns.Compat.questIsElite(5), "secret")
+      calls = 0
+      local escort, elite = ns.Compat.questTagFlags(3)
+      H.eq(escort, true)
+      H.eq(elite, false)
+      H.eq(calls, 1, "one API call for both flags")
+      escort, elite = ns.Compat.questTagFlags(5)
+      H.isNil(escort, "secret escort")
+      H.isNil(elite, "secret elite")
+    end)
+    local bare = {}
+    for k, v in pairs(cq) do
+      bare[k] = v
+    end
+    bare.GetQuestTagInfo = nil
+    with({
+      C_QuestLog = bare,
+      GetQuestTagInfo = function(id)
+        if tags[id] == nil then
+          return nil
+        end
+        return 0, tags[id]
+      end,
+      issecretvalue = isSecret,
+    }, function()
+      H.eq(ns.Compat.questIsElite(1), true, "classic Elite")
+      H.eq(ns.Compat.questIsElite(2), true, "classic Group")
+      H.eq(ns.Compat.questIsElite(3), false, "classic other")
+      H.eq(ns.Compat.questIsElite(4), false, "classic no tag")
+      H.isNil(ns.Compat.questIsElite(5), "classic secret")
+    end)
+    with({ C_QuestLog = bare, GetQuestTagInfo = NIL }, function()
+      H.isNil(ns.Compat.questIsElite(1), "no API")
+    end)
+  end)
 end)

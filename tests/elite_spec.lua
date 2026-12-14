@@ -292,3 +292,101 @@ H.describe("0.17.53 elite quests: auto-accept", function()
     end)
   end)
 end)
+
+-- 0.17.53 review: nearbyWeight's kill branches (+3 or orange: 42) ran
+-- before the sink-to-60 rule, so an elite objective in the log still led
+-- solo ahead of far on-level work.
+local function eliteObjectiveVsFar(w, kind)
+  local g = eliteVsFar(w)
+  local elite = stepFor(kind or "complete", SHADOW_MAGIC, w)
+  -- +3 kill mobs at level 20: the 42 branch, short of red (deferred).
+  elite.id, elite.kill, elite.mobLevel = "elite", true, 23
+  elite.where = { mapID = REDRIDGE, x = w.x, y = w.y }
+  g.steps[1] = elite
+  return g, elite
+end
+
+local OPEN = { complete = false, objectives = { { finished = false, numFulfilled = 0, numRequired = 3 } } }
+
+H.describe("0.17.53 elite quests: every step kind sinks solo", function()
+  H.it("solo, an elite kill objective at +3 in the log weighs 60 and the far pickup leads", function()
+    withSettings(function()
+      -- Shadow Magic's own mobs sit above +2; the slider lets them in, so
+      -- the step reaches the kill branches instead of red (Later).
+      ns.Settings.set("overMobLevel", 10)
+      local w = world("solo", { [SHADOW_MAGIC] = OPEN })
+      for _, kind in ipairs({ "accept", "complete", "use" }) do
+        local _, elite = eliteObjectiveVsFar(w, kind)
+        H.eq(ns.Planner.nearbyWeight(elite, 0, w), 60, "solo " .. kind)
+      end
+      local r = ns.Engine.resolve((eliteObjectiveVsFar(w)), w, ns.Progress.newEmpty())
+      H.eq(r.current and r.current.quest, SHOES, "the far ordinary pickup leads")
+    end)
+  end)
+
+  H.it("in a party the elite objective may lead", function()
+    withSettings(function()
+      ns.Settings.set("overMobLevel", 10)
+      local w = world("party", { [SHADOW_MAGIC] = OPEN })
+      local g, elite = eliteObjectiveVsFar(w)
+      H.isTrue(ns.Planner.nearbyWeight(elite, 0, w) < 50, "party: ranked as nearby work")
+      local r = ns.Engine.resolve(g, w, ns.Progress.newEmpty())
+      H.eq(r.current and r.current.quest, SHADOW_MAGIC, "party: the elite leads")
+    end)
+  end)
+
+  H.it("a ready elite still turns in ahead of the far pickup", function()
+    withSettings(function()
+      local w = world("solo", { [SHADOW_MAGIC] = { complete = true, objectives = {} } })
+      local g = eliteVsFar(w)
+      local turnin = stepFor("turnin", SHADOW_MAGIC, w)
+      turnin.id = "turnin"
+      g.steps[1] = turnin
+      H.isTrue(ns.Planner.nearbyWeight(turnin, 0, w) < 50)
+      local r = ns.Engine.resolve(g, w, ns.Progress.newEmpty())
+      H.eq(r.current and r.current.kind, "turnin")
+      H.eq(r.current and r.current.quest, SHADOW_MAGIC)
+    end)
+  end)
+end)
+
+H.describe("0.17.53 elite quests in Complete everything", function()
+  H.it("solo they are still done, but last; in a party they lead as usual", function()
+    withSettings(function()
+      ns.Settings.set("efficiencyMode", "complete")
+      local solo = world("solo")
+      H.isTrue(ns.Planner.shouldDeprioritize(stepFor("accept", SHADOW_MAGIC, solo), solo), "solo")
+      local r = ns.Engine.resolve(eliteVsFar(solo), solo, ns.Progress.newEmpty())
+      H.eq(r.current and r.current.quest, SHOES, "solo: the far ordinary pickup leads")
+      local g = eliteVsFar(solo)
+      g.steps = { g.steps[1] }
+      r = ns.Engine.resolve(g, solo, ns.Progress.newEmpty())
+      H.eq(r.current and r.current.quest, SHADOW_MAGIC, "solo, nothing else left: still offered")
+      local party = world("party")
+      H.isFalse(ns.Planner.shouldDeprioritize(stepFor("accept", SHADOW_MAGIC, party), party), "party")
+      r = ns.Engine.resolve(eliteVsFar(party), party, ns.Progress.newEmpty())
+      H.eq(r.current and r.current.quest, SHADOW_MAGIC, "party: the elite leads")
+    end)
+  end)
+end)
+
+H.describe("0.17.53 group kind", function()
+  H.it("a world without groupKind counts as solo and never asks the client", function()
+    local prev = ns.Compat.groupKind
+    local asked = 0
+    ns.Compat.groupKind = function()
+      asked = asked + 1
+      return "party"
+    end
+    local ok, err = pcall(function()
+      H.isFalse(ns.Planner.inParty({ level = 20 }), "nil groupKind")
+      H.isFalse(ns.Planner.inParty(nil), "nil world")
+      H.isTrue(ns.Planner.inParty({ groupKind = "party" }))
+      H.eq(asked, 0, "client calls")
+    end)
+    ns.Compat.groupKind = prev
+    if not ok then
+      error(err, 0)
+    end
+  end)
+end)

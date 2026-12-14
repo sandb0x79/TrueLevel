@@ -170,27 +170,37 @@ local function questTagName(questID)
   return nil
 end
 
-function Compat.questIsEscort(questID)
+-- 0.17.53: "Elite" or "Group" marks an elite quest.
+local function isEliteName(name)
+  if type(name) ~= "string" then
+    return false
+  end
+  local low = name:lower()
+  return low == "elite" or low == "group"
+end
+
+-- 0.17.53: escort and elite from ONE tag read (Snapshot asks once per log
+-- quest). Each is true or false when a tag API answered, both nil when
+-- no tag API exists or the answer is secret.
+function Compat.questTagFlags(questID)
   local name = questTagName(questID)
   if name == nil then
-    return nil
+    return nil, nil
   end
-  return isEscortName(name or nil)
+  return isEscortName(name or nil), isEliteName(name)
+end
+
+function Compat.questIsEscort(questID)
+  local escort = Compat.questTagFlags(questID)
+  return escort
 end
 
 -- 0.17.53: true when the client tags the quest "Elite" or "Group", false
 -- when a tag API answered otherwise, nil when unknown. Same two APIs as
 -- questIsEscort. Only ever adds to DB/Elite.lua (Planner.isEliteStep).
 function Compat.questIsElite(questID)
-  local name = questTagName(questID)
-  if name == nil then
-    return nil
-  end
-  if not name then
-    return false
-  end
-  local low = name:lower()
-  return low == "elite" or low == "group"
+  local _, elite = Compat.questTagFlags(questID)
+  return elite
 end
 
 function Compat.isQuestCompleteInLog(questID)

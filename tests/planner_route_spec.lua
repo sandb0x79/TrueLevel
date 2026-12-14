@@ -188,8 +188,9 @@ H.describe("hold far turn-ins", function()
 end)
 
 H.describe("skip grey and elite quests", function()
-  H.it("deprioritizes grey and elite accepts in Balanced, keeps them in Complete everything", function()
+  H.it("deprioritizes grey and elite accepts in Balanced; Complete everything keeps grey, and elites in a party", function()
     local w = theramoreInn({})
+    local party = theramoreInn({}, { groupKind = "party" })
     local grey = { kind = "accept", quest = 1, qlevel = 10, grey = true, where = loc(66.4, 45.2, "Inn") }
     local elite = { kind = "accept", quest = 2, qlevel = 35, elite = true, where = loc(66.1, 46.1, "Byron") }
     local over = { kind = "accept", quest = 3, qlevel = 40, where = loc(66.0, 46.0, "Keep") }
@@ -200,7 +201,9 @@ H.describe("skip grey and elite quests", function()
       H.isTrue(ns.Planner.shouldDeprioritize(over, w))
       ns.Settings.set("efficiencyMode", "complete")
       H.isFalse(ns.Planner.shouldDeprioritize(grey, w))
-      H.isFalse(ns.Planner.shouldDeprioritize(elite, w))
+      -- 0.17.53: solo, an elite is a last resort in every mode.
+      H.isTrue(ns.Planner.shouldDeprioritize(elite, w), "solo elite in Complete everything")
+      H.isFalse(ns.Planner.shouldDeprioritize(elite, party), "party elite in Complete everything")
       -- Complete everything still respects Max quest level above you.
       H.isTrue(ns.Planner.shouldDeprioritize(over, w))
     end)
@@ -231,7 +234,9 @@ H.describe("skip grey and elite quests", function()
     H.neq(r.current.id, "elite-a")
   end)
 
-  H.it("Complete everything still offers the nearby elite", function()
+  -- 0.17.53: Complete everything still does elite quests, but solo they
+  -- come last; in a party the nearby elite leads.
+  H.it("Complete everything offers the nearby elite in a party, last when solo", function()
     local g = guide({
       { id = "elite-a", kind = "accept", quest = 90023, title = "Elite ogre", qlevel = 35, elite = true,
         where = loc(66.1, 46.1, "Guard Byron") },
@@ -240,8 +245,13 @@ H.describe("skip grey and elite quests", function()
     })
     withSettings(function()
       ns.Settings.set("efficiencyMode", "complete")
-      local r = resolve(g, theramoreInn({}))
-      H.eq(r.current.id, "elite-a")
+      local r = resolve(g, theramoreInn({}, { groupKind = "party" }))
+      H.eq(r.current.id, "elite-a", "party")
+      r = resolve(g, theramoreInn({}))
+      H.eq(r.current.id, "solo-a", "solo")
+      g.steps = { g.steps[1] }
+      r = resolve(g, theramoreInn({}))
+      H.eq(r.current and r.current.id, "elite-a", "solo, nothing else left")
     end)
   end)
 end)

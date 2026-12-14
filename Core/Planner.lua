@@ -554,13 +554,10 @@ function Planner.isGrouped(world)
 end
 
 -- 0.17.53: in a home party (not a raid, not solo). world.groupKind comes
--- from Snapshot (Compat.groupKind); a world without it asks the client.
+-- from Snapshot (Compat.groupKind), read once per snapshot; a world
+-- without it counts as solo (no client call per step).
 function Planner.inParty(world)
-  local kind = world and world.groupKind
-  if kind == nil and ns.Compat and ns.Compat.groupKind then
-    kind = ns.Compat.groupKind()
-  end
-  return kind == "party"
+  return (world and world.groupKind) == "party"
 end
 
 -- 0.17.53: an elite quest step: a guide step marked elite, a quest the
@@ -946,18 +943,20 @@ local function shouldDeprioritizeUncached(step, world)
   then
     return true
   end
+  -- 0.17.53: solo (or in a raid), an elite quest is a last resort: weight
+  -- 60 in nearbyWeight, below every on-level step, town stop and far
+  -- step. In a party it is ordinary work. A ready elite still turns in.
+  -- It runs before the mode check: Complete everything still does elite
+  -- quests, last when solo.
+  if Planner.isEliteStep(step, world) and not Planner.inParty(world)
+    and not Planner.isDelivery(step, world) then
+    return true
+  end
   local mode = Planner.settingsMode()
   if mode == "complete" then
     return false
   end
   if step.group then
-    return true
-  end
-  -- 0.17.53: solo (or in a raid), an elite quest is a last resort: weight
-  -- 60 in nearbyWeight, below every on-level step, town stop and far
-  -- step. In a party it is ordinary work. A ready elite still turns in.
-  if Planner.isEliteStep(step, world) and not Planner.inParty(world)
-    and not Planner.isDelivery(step, world) then
     return true
   end
   if step.quest and ns.QuestDB and ns.QuestDB.isDungeon and ns.QuestDB.isDungeon(step.quest) then
@@ -1650,6 +1649,12 @@ function Planner.nearbyWeight(step, yards, world)
   if Planner.isDeferred(step, world) then
     return 95
   end
+  -- 0.17.53: a deprioritized step (an elite solo, a dungeon or group
+  -- quest, grey) sinks to 60 for every step kind. It runs before the kill
+  -- branches below, whose 42 would otherwise let an elite objective lead.
+  if Planner.shouldDeprioritize(step, world) or Planner.isGrey(step, world) then
+    return 60
+  end
   local band = Planner.levelBand(step, world)
   local combatDiff = Planner.levelDiff(step, world)
   if Planner.isKillObjective(step) and not Planner.isGrouped(world) and combatDiff >= 3 then
@@ -1657,9 +1662,6 @@ function Planner.nearbyWeight(step, yards, world)
   end
   if band == "orange" and Planner.isKillObjective(step) and not Planner.isGrouped(world) then
     return 42 + yards / 1000
-  end
-  if Planner.shouldDeprioritize(step, world) or Planner.isGrey(step, world) then
-    return 60
   end
   if Planner.isCraftedHold(step, world) then
     return 70
