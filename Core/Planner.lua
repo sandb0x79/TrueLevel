@@ -888,11 +888,12 @@ local function shouldDeprioritizeUncached(step, world)
   -- 0.17.50: a battleground quest needs a battleground or its marks, so it
   -- never leads, in any mode (Complete everything cannot quest it either).
   -- A ready quest (marks in hand) still turns in, so its turn-in may lead.
+  -- 0.17.51: an Ahn'Qiraj War Effort quest (QuestDB.isWarEffort) the same.
   if
     step.quest
     and ns.QuestDB
     and ns.QuestDB.isBattleground
-    and ns.QuestDB.isBattleground(step.quest)
+    and (ns.QuestDB.isBattleground(step.quest) or ns.QuestDB.isWarEffort(step.quest))
     and step.kind ~= "turnin"
     and not (ns.Engine and ns.Engine.questReady and ns.Engine.questReady(world, step.quest))
   then

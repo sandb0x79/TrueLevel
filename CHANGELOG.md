@@ -2,6 +2,9 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.51
+- Ahn'Qiraj War Effort quests leave the route and auto-accept. A level 20 dwarf in the Ironforge Military Ward was told "Accept Five Signets for War Supplies" (8846, Field Marshal Snowfall), a Commendation Signet turn-in; the war effort NPCs are not up on Forever. A quest is a war effort quest when Questie's AQWarEffortQuests list names it (now built into `DB/Events.lua` by `tools/build_events.lua`) or an objective is a Commendation Signet (21436, 21438): 109 quests, the 42 signet turn-ins and 67 supply collections. Auto-accept refuses them in every mode with the reason "war effort", and `/tl avail` names it. In the log one never leads and Cleanup lists it as "War Effort quest (level N): the plan skips it"; a complete one still turns in. The grep guard now requires every Core file that calls `isDungeon(` to call both `isBattleground(` and `isWarEffort(`.
+
 ## 0.17.50
 - Battleground quests leave the route and auto-accept. A level 20 dwarf in Ironforge was sent to "Talk to Alliance Brigadier General" for Fight for Warsong Gulch (8372), which needs Warsong Gulch Marks of Honor. A quest is a battleground quest when its zone is a battleground map (Alterac Valley, Warsong Gulch, Arathi Basin) or an objective is a battleground mark, so Concerted Efforts in Ironforge counts and Alterac Mountains quests do not (208 quests). Auto-accept refuses them in every mode with the reason "battleground", and `/tl avail` names the same reason. A hand accept still works; in the log the quest never leads, in any mode, and Cleanup lists it as "Battleground quest (level N): the plan skips it".
 

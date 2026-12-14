@@ -144,6 +144,35 @@ function QuestDB.isBattleground(id)
   return false
 end
 
+-- 0.17.51: an Ahn'Qiraj War Effort quest (the supply collections and the
+-- Commendation Signet turn-ins) needs the war effort NPCs, which Forever
+-- does not run, so it is kept out exactly like a battleground quest: never
+-- a route pickup or an auto-accept, skipped in the log, and a ready one
+-- still turns in. From data: Questie's AQWarEffortQuests list
+-- (ns._QD.WE, built by tools/build_events.lua into DB/Events.lua), or an
+-- objective item is a Commendation Signet, so a signet row Questie does
+-- not list is caught too. Every site that calls isBattleground calls this.
+local COMMENDATION_SIGNET = { [21436] = true, [21438] = true } -- Alliance, Horde
+
+function QuestDB.isWarEffort(id)
+  local q = QuestDB.row(id)
+  if not q then
+    return false
+  end
+  if ns._QD and ns._QD.WE and ns._QD.WE[id] then
+    return true
+  end
+  local items = q[19]
+  if type(items) == "table" then
+    for i = 1, #items do
+      if COMMENDATION_SIGNET[items[i]] then
+        return true
+      end
+    end
+  end
+  return false
+end
+
 function QuestDB.raceOk(races, raceFile)
   races = tonumber(races) or 0
   if races == 0 or not raceFile then
@@ -336,6 +365,7 @@ function QuestDB.classOffers(world, skippedQuests)
       and QuestDB.eligible(id, world)
       and not QuestDB.isDungeon(id)
       and not QuestDB.isBattleground(id)
+      and not QuestDB.isWarEffort(id)
       and not QuestDB.isRepeatable(id)
       and not QuestDB.exclusiveBlocked(id, world)
       and not QuestDB.breadcrumbGone(id, world)
@@ -2341,7 +2371,7 @@ function QuestDB.candidates(world)
     end
     local inLog = world.onQuest and world.onQuest[id]
     if not inLog then
-      if QuestDB.isDungeon(id) or QuestDB.isBattleground(id) or QuestDB.isRepeatable(id) then
+      if QuestDB.isDungeon(id) or QuestDB.isBattleground(id) or QuestDB.isWarEffort(id) or QuestDB.isRepeatable(id) then
         return
       end
       if QuestDB.exclusiveBlocked(id, world) then
@@ -2469,6 +2499,9 @@ function QuestDB.explainAccept(id, world, skippedQuests)
   end
   if QuestDB.isBattleground(id) then
     return "battleground"
+  end
+  if QuestDB.isWarEffort(id) then
+    return "war effort"
   end
   if QuestDB.isRepeatable(id) then
     return "repeatable"
