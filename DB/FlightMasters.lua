@@ -12,10 +12,11 @@
   Checked 2026-12-14 (0.17.54) against the Forever NPC spawns in
   TrueLevel-data/questiedb/foreverNpcDB.lua (npcFlags bit 8, flight
   master; zone ids through tools/area_map.lua). Every row matched within
-  0.1 except four, corrected and tagged with the NPC id: Lakeshire (was
-  30.6, 59.4, the classic spot), Stormwind and both Light's Hope Chapel
-  rows (the Forever spawns sit 10 to 14 map percent from the classic
-  spots; not yet confirmed in game). A spot
+  0.1 except four. Only Lakeshire was corrected (was 30.6, 59.4, the
+  classic spot; Gregg saw it in game). Stormwind and both Light's Hope
+  Chapel rows differ by 10 to 14 map percent, a suspected map-conversion
+  offset, unconfirmed in game, so they keep their old spots; the
+  remembered flight-map spot corrects them in game. A spot
   this character saw on opening the taxi map (Travel.masterWhere) wins
   over the table.
 
@@ -31,7 +32,7 @@ ns.TravelDB = ns.TravelDB or {}
 
 ns.TravelDB.flightMasters = {
   -- Alliance, Eastern Kingdoms
-  { "Stormwind", "A", 1453, 71.0, 72.5 }, -- 0.17.54 Forever: Dungar Longdrink (352)
+  { "Stormwind", "A", 1453, 66.3, 62.1 },
   { "Ironforge", "A", 1455, 55.5, 47.7 },
   { "Sentinel Hill", "A", 1436, 56.6, 52.6 },
   { "Lakeshire", "A", 1433, 25.5, 59.4 }, -- 0.17.54 Forever: Ariena Stormfeather (931)
@@ -46,7 +47,7 @@ ns.TravelDB.flightMasters = {
   { "Morgan's Vigil", "A", 1428, 84.3, 68.3 },
   { "Nethergarde Keep", "A", 1419, 65.5, 24.3 },
   { "Chillwind Camp", "A", 1422, 42.9, 85.1 },
-  { "Light's Hope Chapel", "A", 1423, 71.8, 49.6 }, -- 0.17.54 Forever: Khaelyn Steelwing (12617)
+  { "Light's Hope Chapel", "A", 1423, 81.6, 59.3 },
 
   -- Alliance, Kalimdor
   { "Rut'theran Village", "A", 1438, 58.4, 94.0 },
@@ -96,5 +97,5 @@ ns.TravelDB.flightMasters = {
   { "Revantusk Village", "H", 1425, 81.7, 81.8 },
   { "Thorium Point", "H", 1427, 34.8, 30.8 },
   { "Flame Crest", "H", 1428, 65.7, 24.2 },
-  { "Light's Hope Chapel", "H", 1423, 70.5, 47.6 }, -- 0.17.54 Forever: Georgia (12636)
+  { "Light's Hope Chapel", "H", 1423, 80.2, 57.0 },
 }

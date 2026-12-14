@@ -171,13 +171,18 @@ function Travel.captureTaxi()
   return stored
 end
 
+-- A map percent is a number in 0..100.
+function Travel.validPct(v)
+  return type(v) == "number" and v >= 0 and v <= 100
+end
+
 -- 0.17.54: the taxi map opens only beside a flight master, so where the
 -- player stands is where that master is on this server. Stored per
 -- character (a faction sees its own masters) as seenTaxi[key] =
 -- { mapID, x, y }; Travel.masterWhere prefers it over DB/FlightMasters.lua.
 function Travel.noteSeenMaster(db, key)
   local zone, x, y = playerZoneXY()
-  if not zone or not x or not y then
+  if not zone or not x or not y or not Travel.validPct(x) or not Travel.validPct(y) then
     return nil
   end
   db.seenTaxi = type(db.seenTaxi) == "table" and db.seenTaxi or {}
@@ -190,7 +195,7 @@ end
 -- move a node across the map), else the table. Returns mapID, x, y.
 function Travel.masterWhere(row, world)
   local seen = world and type(world.seenTaxi) == "table" and world.seenTaxi[Travel.key(row[1])]
-  if type(seen) == "table" and seen.mapID == row[3] and tonumber(seen.x) and tonumber(seen.y) then
+  if type(seen) == "table" and seen.mapID == row[3] and Travel.validPct(seen.x) and Travel.validPct(seen.y) then
     return row[3], seen.x, seen.y
   end
   return row[3], row[4], row[5]
