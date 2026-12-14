@@ -5,9 +5,20 @@
             "Theramore, Dustwallow Marsh"). Matched case-insensitively.
   faction = "A" Alliance, "H" Horde. Shared goblin / neutral towns have
             one master per faction and are listed once per faction.
-  x, y    = percent on the zone map, from memory of the 1.12 world. They
-            only feed a travel-time estimate (straight line times a route
-            factor), so a few percent of error costs seconds, not routes.
+  x, y    = percent on the zone map. They feed the travel-time estimate
+            and the "Walk to flight master" arrow, so a wrong spot points
+            the player away from the master.
+
+  Checked 2026-12-14 (0.17.54) against the Forever NPC spawns in
+  TrueLevel-data/questiedb/foreverNpcDB.lua (npcFlags bit 8, flight
+  master; zone ids through tools/area_map.lua). Every row matched within
+  0.1 except four. Only Lakeshire was corrected (was 30.6, 59.4, the
+  classic spot; Gregg saw it in game). Stormwind and both Light's Hope
+  Chapel rows differ by 10 to 14 map percent, a suspected map-conversion
+  offset, unconfirmed in game, so they keep their old spots; the
+  remembered flight-map spot corrects them in game. A spot
+  this character saw on opening the taxi map (Travel.masterWhere) wins
+  over the table.
 
   Hand-curated. Only nodes that exist in the 1.12 world are listed; nodes
   added in later expansions (Rebel Camp), a node whose position I could
@@ -24,7 +35,7 @@ ns.TravelDB.flightMasters = {
   { "Stormwind", "A", 1453, 66.3, 62.1 },
   { "Ironforge", "A", 1455, 55.5, 47.7 },
   { "Sentinel Hill", "A", 1436, 56.6, 52.6 },
-  { "Lakeshire", "A", 1433, 30.6, 59.4 },
+  { "Lakeshire", "A", 1433, 25.5, 59.4 }, -- 0.17.54 Forever: Ariena Stormfeather (931)
   { "Darkshire", "A", 1431, 77.5, 44.3 },
   { "Thelsamar", "A", 1432, 33.9, 50.9 },
   { "Menethil Harbor", "A", 1437, 9.5, 59.7 },

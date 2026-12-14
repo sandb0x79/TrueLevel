@@ -581,6 +581,14 @@ function Planner.isEliteStep(step, world)
   return q ~= nil and q.eliteTag == true
 end
 
+-- 0.17.53: solo (or in a raid), an elite step that is not a ready
+-- delivery is a last resort. 0.17.54: it is also not work that holds a
+-- zone (zoneHasStayWork, zoneHasQuestWork) while any zone has other work.
+function Planner.isSoloElite(step, world)
+  return Planner.isEliteStep(step, world) and not Planner.inParty(world)
+    and not Planner.isDelivery(step, world)
+end
+
 Planner.ELITE_SOLO_NOTE = "Elite: group suggested"
 Planner.ELITE_PARTY_NOTE = "Elite"
 
@@ -948,8 +956,7 @@ local function shouldDeprioritizeUncached(step, world)
   -- step. In a party it is ordinary work. A ready elite still turns in.
   -- It runs before the mode check: Complete everything still does elite
   -- quests, last when solo.
-  if Planner.isEliteStep(step, world) and not Planner.inParty(world)
-    and not Planner.isDelivery(step, world) then
+  if Planner.isSoloElite(step, world) then
     return true
   end
   local mode = Planner.settingsMode()
@@ -2658,7 +2665,10 @@ end
 
 -- Ready turn-ins, vendor buys, and on-level completes in this zone. These
 -- must beat cross-zone travel; optional unverified pickups do not qualify.
-local function zoneHasStayWork(cands, world)
+-- 0.17.54: a solo elite (Planner.isSoloElite) is not stay-work unless
+-- eliteOk (Planner.eliteLastResort: no zone has any other work), so it
+-- cannot hold the zone focus while on-level work waits elsewhere.
+local function zoneHasStayWork(cands, world, eliteOk)
   if not cands then
     return false
   end
@@ -2675,32 +2685,46 @@ local function zoneHasStayWork(cands, world)
       and not Planner.isDeferred(st, world)
       and not Planner.isGrey(st, world)
       and not Planner.isCraftedHold(st, world)
-      and not st.locationUnverified then
+      and not st.locationUnverified
+      and (eliteOk or not Planner.isSoloElite(st, world)) then
       return true
     end
   end
   return false
 end
 
-local function zoneHasQuestWork(cands, world, requireFit)
+local function zoneHasQuestWork(cands, world, requireFit, eliteOk)
   if not cands then
     return false
   end
+  if requireFit and zoneHasStayWork(cands, world, eliteOk) then
+    return true
+  end
   for i = 1, #cands do
     local step = cands[i].step
-    if requireFit and zoneHasStayWork(cands, world) then
-      return true
-    end
     if questWorkKind(step.kind) then
       if not requireFit then
         return true
       end
-      if not Planner.isDeferred(step, world) and not Planner.isGrey(step, world) then
+      if not Planner.isDeferred(step, world) and not Planner.isGrey(step, world)
+        and (eliteOk or not Planner.isSoloElite(step, world)) then
         return true
       end
     end
   end
   return false
+end
+
+-- 0.17.54: true when no zone has fit work other than solo elites, so the
+-- elite is the last resort and may hold a zone again. Computed once per
+-- plan and passed to the zone checks as eliteOk.
+function Planner.eliteLastResort(world, byMap)
+  for _, cands in pairs(byMap or {}) do
+    if zoneHasQuestWork(cands, world, true, false) then
+      return false
+    end
+  end
+  return true
 end
 
 -- A low-priority reminder (Train, Set-hearth) may replace `current` only
@@ -2730,13 +2754,14 @@ local function zoneHasAny(cands)
 end
 
 -- 0.17.49: a zone whose only quest work is turn-ins.
-local function onlyTurnins(cands, world)
+local function onlyTurnins(cands, world, eliteOk)
   local any = false
   for i = 1, #(cands or {}) do
     local st = cands[i].step
     if st.kind == "turnin" then
       any = true
-    elseif questWorkKind(st.kind) and not Planner.isDeferred(st, world) and not Planner.isGrey(st, world) then
+    elseif questWorkKind(st.kind) and not Planner.isDeferred(st, world) and not Planner.isGrey(st, world)
+      and (eliteOk or not Planner.isSoloElite(st, world)) then
       return false
     end
   end
@@ -2745,14 +2770,17 @@ end
 
 -- 0.17.49: true when a zone on the player's continent (here or elsewhere,
 -- before or after here on the backbone) has work the route would do.
-function Planner.continentHasWork(world, byMap)
+function Planner.continentHasWork(world, byMap, eliteOk)
+  if eliteOk == nil then
+    eliteOk = Planner.eliteLastResort(world, byMap)
+  end
   local here = world and (Planner.zoneMapID(world.mapID) or world.mapID)
   if not here or not ns.Util.continentOf(here) then
     return false
   end
   for mapID, cands in pairs(byMap) do
     if not ns.Util.crossContinent(here, mapID) and ns.Util.continentOf(mapID)
-      and zoneHasQuestWork(cands, world, true) then
+      and zoneHasQuestWork(cands, world, true, eliteOk) then
       return true
     end
   end
@@ -2765,21 +2793,27 @@ end
 -- that note you found" ahead of Price of Shoes in Elwynn). With nothing
 -- left here it may lead; a far zone with pickups or objectives (a real
 -- leg of the route) is not held, and its turn-ins ride along.
-function Planner.holdFarContinent(world, mapID, cands, sameWork)
+function Planner.holdFarContinent(world, mapID, cands, sameWork, eliteOk)
   local here = world and (Planner.zoneMapID(world.mapID) or world.mapID)
-  return sameWork and ns.Util.crossContinent(here, mapID) and onlyTurnins(cands, world) or false
+  return sameWork and ns.Util.crossContinent(here, mapID) and onlyTurnins(cands, world, eliteOk) or false
 end
 
-function Planner.pickFocus(world, byMap, backbone)
+-- eliteOk: Planner.eliteLastResort, computed here when the caller does
+-- not pass it. Solo, a zone whose only work is elite does not hold the
+-- focus while any zone has other work.
+function Planner.pickFocus(world, byMap, backbone, eliteOk)
+  if eliteOk == nil then
+    eliteOk = Planner.eliteLastResort(world, byMap)
+  end
   local here = Planner.zoneMapID(world and world.mapID) or (world and world.mapID)
-  if here and zoneHasQuestWork(byMap[here], world, true) then
+  if here and zoneHasQuestWork(byMap[here], world, true, eliteOk) then
     return here, "here"
   end
 
   local hereIdx = Planner.backboneIndex(backbone, here)
-  local sameWork = Planner.continentHasWork(world, byMap)
+  local sameWork = Planner.continentHasWork(world, byMap, eliteOk)
   local function held(mapID)
-    return Planner.holdFarContinent(world, mapID, byMap[mapID], sameWork)
+    return Planner.holdFarContinent(world, mapID, byMap[mapID], sameWork, eliteOk)
   end
 
   -- Zones that already have a quest in the log, at or after the current
@@ -2790,7 +2824,7 @@ function Planner.pickFocus(world, byMap, backbone)
   for mapID, cands in pairs(byMap) do
     if held(mapID) then
       skippedFar = true
-    elseif zoneHasQuestWork(cands, world, true) then
+    elseif zoneHasQuestWork(cands, world, true, eliteOk) then
       local hasLog = false
       for i = 1, #cands do
         local q = cands[i].step.quest
@@ -2821,7 +2855,7 @@ function Planner.pickFocus(world, byMap, backbone)
 
   local startAt = hereIdx or 1
   for i = startAt, #backbone do
-    if not held(backbone[i]) and zoneHasQuestWork(byMap[backbone[i]], world, true) then
+    if not held(backbone[i]) and zoneHasQuestWork(byMap[backbone[i]], world, true, eliteOk) then
       return backbone[i], "backbone"
     end
   end
@@ -2839,7 +2873,7 @@ function Planner.pickFocus(world, byMap, backbone)
   for mapID, cands in pairs(byMap) do
     if held(mapID) then
       -- 0.17.49: a far turn-in waits while this continent has work
-    elseif zoneHasQuestWork(cands, world, true) or zoneHasQuestWork(cands, world, false) then
+    elseif zoneHasQuestWork(cands, world, true, eliteOk) or zoneHasQuestWork(cands, world, false) then
       local idx = Planner.backboneIndex(backbone, mapID) or 1000
       if not leftoverIdx or idx < leftoverIdx then
         leftoverIdx = idx
@@ -3278,7 +3312,8 @@ function Planner.travelAdvice(world, step, byMap)
     return hearthWaitHint(world, step)
   end
   local hereCands = byMap and byMap[here]
-  if zoneHasStayWork(hereCands, world) or zoneHasQuestWork(hereCands, world, true) then
+  local eliteOk = Planner.eliteLastResort(world, byMap)
+  if zoneHasStayWork(hereCands, world, eliteOk) or zoneHasQuestWork(hereCands, world, true, eliteOk) then
     return hearthWaitHint(world, step)
   end
   local plan = ns.Travel and ns.Travel.flightPlan and ns.Travel.flightPlan(world, step)
@@ -3424,9 +3459,12 @@ function Planner.laterZoneWhy(world, byMap, zone)
     .. " (you are " .. tostring(world.level or "?") .. ")"
 end
 
-function Planner.zoneDoneStep(world, guide, byMap, current, droppedZone)
+function Planner.zoneDoneStep(world, guide, byMap, current, droppedZone, eliteOk)
+  if eliteOk == nil then
+    eliteOk = Planner.eliteLastResort(world, byMap)
+  end
   local here = world and (Planner.zoneMapID(world.mapID) or world.mapID)
-  if not here or zoneHasQuestWork(byMap and byMap[here], world, true) then
+  if not here or zoneHasQuestWork(byMap and byMap[here], world, true, eliteOk) then
     return nil
   end
   local target = current
@@ -3443,7 +3481,7 @@ function Planner.zoneDoneStep(world, guide, byMap, current, droppedZone)
     -- A required pick into a zone whose quest work is all Later (the
     -- Badlands goto at 34) is replaced; a required pick into a zone with
     -- on-level work, or a plain curated travel step, keeps its own step.
-    local allLater = byMap and zoneHasQuestWork(byMap[zone], world, false) and not zoneHasQuestWork(byMap[zone], world, true)
+    local allLater = byMap and zoneHasQuestWork(byMap[zone], world, false) and not zoneHasQuestWork(byMap[zone], world, true, true)
     if not (current.optional or current.zoneAdvice or allLater) then
       return nil
     end
@@ -3816,8 +3854,10 @@ function Planner.plan(guide, world, progress, reasons)
     end
   end
   local byMap = groupByMap(cands)
+  -- 0.17.54: solo elites hold no zone while any zone has other work.
+  local eliteOk = Planner.eliteLastResort(world, byMap)
   phase()
-  local focus, whyFocus = Planner.pickFocus(world, byMap, backbone)
+  local focus, whyFocus = Planner.pickFocus(world, byMap, backbone, eliteOk)
   phase()
   if focus and focus ~= hereZone and #classOffers > 0 then
     classOffers = Planner.joinClassOffers(classOffers, cands, focus, byMap)
@@ -4145,7 +4185,7 @@ function Planner.plan(guide, world, progress, reasons)
     local m = stepMap(st)
     local z = m and (Planner.zoneMapID(m) or m)
     local bucket = z and byMap[z]
-    if bucket and zoneHasQuestWork(bucket, world, false) and not zoneHasQuestWork(bucket, world, true) then
+    if bucket and zoneHasQuestWork(bucket, world, false) and not zoneHasQuestWork(bucket, world, true, true) then
       droppedZone = droppedZone or z
       return false
     end
@@ -4188,7 +4228,7 @@ function Planner.plan(guide, world, progress, reasons)
     for i = hereIdx + 1, #backbone do
       local bucket = byMap[backbone[i]]
       if bucket and #bucket > 0 then
-        if zoneHasQuestWork(bucket, world, false) and not zoneHasQuestWork(bucket, world, true) then
+        if zoneHasQuestWork(bucket, world, false) and not zoneHasQuestWork(bucket, world, true, true) then
           droppedZone = droppedZone or backbone[i]
         else
           table.sort(bucket, function(a, b)
@@ -4304,7 +4344,7 @@ function Planner.plan(guide, world, progress, reasons)
   if not current then
     -- Cross-zone travel only when this zone has no ready turn-in, buy,
     -- or on-level complete left. /tl why uses the advice text as the reason.
-    if not zoneHasStayWork(ranked, from) then
+    if not zoneHasStayWork(ranked, from, eliteOk) then
       local advice = Planner.zoneAdviceStep(world, guide, focus)
       if advice then
         current = advice
@@ -4319,7 +4359,7 @@ function Planner.plan(guide, world, progress, reasons)
   -- 0.11.0: this zone is done for your level; say so, never an optional
   -- curated step elsewhere.
   if not pinned then
-    local done = Planner.zoneDoneStep(world, guide, byMap, current, droppedZone)
+    local done = Planner.zoneDoneStep(world, guide, byMap, current, droppedZone, eliteOk)
     if done then
       -- The replaced pick (optional, or a zone that is all Later) and its
       -- Next are not worth a line; a kept target rides as Next.
@@ -4394,7 +4434,7 @@ function Planner.plan(guide, world, progress, reasons)
   local train = ns.Trainer and ns.Trainer.planStep and ns.Trainer.planStep(world, progress, current) or nil
   if train and train.step and train.inZone then
     local here = Planner.zoneMapID(world.mapID) or world.mapID
-    if not zoneHasQuestWork(byMap[here], world, true) and reminderMayReplace(world, current) then
+    if not zoneHasQuestWork(byMap[here], world, true, eliteOk) and reminderMayReplace(world, current) then
       current = train.step
       currentIndex = 950000
       whyPick = "Train: " .. (train.reminder.text or "")
@@ -4408,7 +4448,7 @@ function Planner.plan(guide, world, progress, reasons)
     and ns.Travel.bindSuggestion(world, progress, byMap[focus], focus) or nil
   if bindHint and not (train and train.isCurrent) then
     local here = Planner.zoneMapID(world.mapID) or world.mapID
-    if not zoneHasQuestWork(byMap[here], world, true) and reminderMayReplace(world, current) then
+    if not zoneHasQuestWork(byMap[here], world, true, eliteOk) and reminderMayReplace(world, current) then
       current = bindHint.step
       currentIndex = 960000
       whyPick = bindHint.step.text

@@ -1679,6 +1679,7 @@ end
 -- or nil when this client exposes no node API. Mainline: C_TaxiMap with
 -- Enum.FlightPathState (Current 0, Reachable 1, Unreachable 2). Classic:
 -- NumTaxiNodes / TaxiNodeName / TaxiNodeGetType ("CURRENT", "REACHABLE").
+-- `here` marks the node the player stands at (Current / "CURRENT").
 -- Without a known/unknown split nothing is returned rather than guessing.
 function Compat.taxiNodes()
   if C_TaxiMap and C_TaxiMap.GetAllTaxiNodes then
@@ -1696,6 +1697,7 @@ function Compat.taxiNodes()
           out[#out + 1] = {
             name = Compat.safeString(node.name),
             known = state == current or state == reachable,
+            here = state == current, -- 0.17.54: the node you stand at
             nodeID = node.nodeID,
             -- 0.17.28: the TakeTaxiNode index; list order is not slot order.
             slot = type(node.slotIndex) == "number" and node.slotIndex or nil,
@@ -1712,6 +1714,7 @@ function Compat.taxiNodes()
       out[#out + 1] = {
         name = Compat.safeString(TaxiNodeName(i)),
         known = kind == "REACHABLE" or kind == "CURRENT",
+        here = kind == "CURRENT",
         slot = i,
       }
     end
