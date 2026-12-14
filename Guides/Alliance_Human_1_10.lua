@@ -12,7 +12,7 @@
 
   Forever-only "Paxton's stolen library" quests (91741+) are omitted from
   this route on purpose; they need in-game routing before they can sit in
-  a linear 1-10 path. See README.
+  a linear 1-10 path. See docs/DEVELOPMENT.md.
 ]]
 
 local ns = TrueLevel
