@@ -75,6 +75,8 @@ function Trainer.capture(level)
   if kind ~= "class" then
     return nil
   end
+  -- 0.17.52: a purchase changes the spellbook too; read it again.
+  Trainer.forgetSpellbook()
   local services, listed = C.trainerServices()
   if services and #services == 0 and (listed or 0) > 0 then
     services = nil
@@ -134,16 +136,46 @@ function Trainer.fillWorld(world)
   return world
 end
 
+-- 0.17.52: the stored list is a snapshot of the trainer window, and the
+-- spells bought after it (no TRAINER_UPDATE, or a list read before the
+-- purchase) stayed "due" (a level 20 priest who trained everything kept
+-- "13 new spells"). The spellbook (Compat.knownSpellRanks) now has the last
+-- word: a service whose name is known at its rank or higher is not due.
+-- The read is kept until SPELLS_CHANGED / LEARNED_SPELL_IN_TAB or a trainer
+-- capture forgets it; an unreadable book is not kept and filters nothing.
+local knownCache = nil
+
+function Trainer.forgetSpellbook()
+  knownCache = nil
+end
+
+function Trainer.knownSpells()
+  if knownCache == nil then
+    local C = ns.Compat
+    knownCache = C and C.knownSpellRanks and C.knownSpellRanks() or nil
+  end
+  return knownCache
+end
+
+local function isKnown(known, s)
+  local have = known and s.name and known[s.name]
+  return have ~= nil and have >= ns.Compat.rankNumber(s.rank)
+end
+
 -- Recorded services not yet learned whose level is at most `level`.
--- Returns list, total cost, highest required level.
-function Trainer.dueSpells(rec, level)
+-- Returns list, total cost, highest required level. `known` (a
+-- knownSpellRanks set) defaults to the spellbook.
+function Trainer.dueSpells(rec, level, known)
   local out, cost, top = {}, 0, 0
   if type(rec) ~= "table" or type(rec.services) ~= "table" or not level then
     return out, cost, top
   end
+  if known == nil then
+    known = Trainer.knownSpells()
+  end
   for i = 1, #rec.services do
     local s = rec.services[i]
-    if s.state ~= "used" and s.level and s.level <= level then
+    if s.state ~= "used" and s.level and s.level <= level and not isKnown(known, s) then
       out[#out + 1] = s
       cost = cost + (s.cost or 0)
       if s.level > top then

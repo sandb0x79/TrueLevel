@@ -2,6 +2,10 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.52
+- A pickup or turn-in whose giver, object or ender stands in several places now follows you to the nearest one. A level 20 dwarf underwater in Loch Modan beside a Discarded Fishing Toolbox (48.1, 39.6) was sent 263 yd to the one at 49.7, 53.8: the spot was picked when the route was last built, and the route is rebuilt on events, not when you move. The arrow and the window now pick the nearest spot again from your live position (`QuestDB.aimNearestSpot`), within the same zone only; a spot a guide set, a checked-spot repoint or an area aim is left alone.
+- Trainer reminders no longer name spells already in your spellbook. The same priest trained everything and still read "Train: 13 new spells: Desperate Prayer (Rank 2), Dispel Magic (Rank 1), ...": the stored list is a snapshot of the trainer window. A service whose name is in the spellbook at its rank or higher is no longer due; the book is read again on `SPELLS_CHANGED` and `LEARNED_SPELL_IN_TAB`, and an unreadable book changes nothing. `/tl apicheck` lists the spellbook readers.
+
 ## 0.17.51
 - Ahn'Qiraj War Effort quests leave the route and auto-accept. A level 20 dwarf in the Ironforge Military Ward was told "Accept Five Signets for War Supplies" (8846, Field Marshal Snowfall), a Commendation Signet turn-in; the war effort NPCs are not up on Forever. A quest is a war effort quest when Questie's AQWarEffortQuests list names it (now built into `DB/Events.lua` by `tools/build_events.lua`) or an objective is a Commendation Signet (21436, 21438): 109 quests, the 42 signet turn-ins and 67 supply collections. Auto-accept refuses them in every mode with the reason "war effort", and `/tl avail` names it. In the log one never leads and Cleanup lists it as "War Effort quest (level N): the plan skips it"; a complete one still turns in. The grep guard now requires every Core file that calls `isDungeon(` to call both `isBattleground(` and `isWarEffort(`.
 

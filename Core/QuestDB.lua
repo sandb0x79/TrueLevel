@@ -1378,6 +1378,49 @@ function QuestDB.enderWhere(id, world)
   return npcWhere(q[12], world, prefer) or (entityWhere(q[13], ns._QD.O, world, prefer))
 end
 
+-- 0.17.52: re-plans run on events, not on movement, so a step built from a
+-- giver, object or ender with several spots kept the spot nearest where
+-- the player stood at the last re-plan (the Discarded Fishing Toolbox
+-- pointed 263 yd south with another toolbox beside the player). makeStep
+-- and objectiveWhere mark such a where with reaim ("starter" or "ender");
+-- the arrow and the window call this with the live position, and it picks
+-- the nearest spot again through starterWhere / enderWhere. A where that
+-- was replaced (a guide spot, a checked-spot repoint, an Areas copy) has
+-- no mark and is left alone, and the zone never changes here: that is the
+-- planner's call. Changes step.where in place, the way Areas.aimStep does.
+-- Returns true when the spot moved.
+function QuestDB.aimNearestSpot(step, live)
+  local w = step and step.where
+  local how = w and w.reaim
+  if not how or step.area or not step.quest or not live or not live.x or not live.y then
+    return false
+  end
+  -- Standing still asks nothing (the arrow ticks every 0.08 s).
+  local key = tostring(live.mapID) .. ":" .. live.x .. ":" .. live.y
+  if w.reaimKey == key then
+    return false
+  end
+  w.reaimKey = key
+  local fresh
+  if how == "starter" then
+    fresh = QuestDB.starterWhere(step.quest, live)
+  elseif how == "ender" then
+    fresh = QuestDB.enderWhere(step.quest, live)
+  end
+  -- Out of the spot's zone firstPoint has no nearest, only a first spot.
+  if not fresh or not fresh.x or fresh.mapID ~= w.mapID or fresh.mapID ~= playerZoneOf(live)
+      or (fresh.x == w.x and fresh.y == w.y) then
+    return false
+  end
+  w.x, w.y = fresh.x, fresh.y
+  local N = ns._QD and ns._QD.N
+  if fresh.npcId and N and N[fresh.npcId] then
+    w.npcId = fresh.npcId
+    w.npc = N[fresh.npcId][1]
+  end
+  return true
+end
+
 local function nonemptyIds(t)
   return type(t) == "table" and t[1] ~= nil
 end
@@ -2210,7 +2253,12 @@ function QuestDB.objectiveWhere(id, world)
   -- giver and ender differ. Falling back to the starter pointed Deserters
   -- part 1 at Vimes instead of Balos Jacken.
   if QuestDB.talkToOtherNpc(id) then
-    return QuestDB.enderWhere(id, world)
+    -- 0.17.52: follows the player to the nearest ender spot (aimNearestSpot).
+    local w = QuestDB.enderWhere(id, world)
+    if w then
+      w.reaim = "ender"
+    end
+    return w
   end
   return QuestDB.starterWhere(id, world)
 end
@@ -2280,10 +2328,18 @@ function QuestDB.makeStep(kind, id, world)
     return nil
   end
   local where
+  -- 0.17.52: an accept or turn-in spot follows the player between re-plans
+  -- (aimNearestSpot); reaim names the picker that chose it.
   if kind == "accept" then
     where = whereWithNpc(id, QuestDB.starterWhere(id, world), 9)
+    if where then
+      where.reaim = "starter"
+    end
   elseif kind == "turnin" then
     where = whereWithNpc(id, QuestDB.enderWhere(id, world), 12)
+    if where then
+      where.reaim = "ender"
+    end
   else
     where = QuestDB.objectiveWhere(id, world) or QuestDB.starterWhere(id, world)
   end
