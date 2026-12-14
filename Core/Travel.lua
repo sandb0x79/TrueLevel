@@ -162,10 +162,38 @@ function Travel.captureTaxi()
       if key then
         db.knownTaxi[key] = true
         stored = stored + 1
+        if nodes[i].here then
+          Travel.noteSeenMaster(db, key)
+        end
       end
     end
   end
   return stored
+end
+
+-- 0.17.54: the taxi map opens only beside a flight master, so where the
+-- player stands is where that master is on this server. Stored per
+-- character (a faction sees its own masters) as seenTaxi[key] =
+-- { mapID, x, y }; Travel.masterWhere prefers it over DB/FlightMasters.lua.
+function Travel.noteSeenMaster(db, key)
+  local zone, x, y = playerZoneXY()
+  if not zone or not x or not y then
+    return nil
+  end
+  db.seenTaxi = type(db.seenTaxi) == "table" and db.seenTaxi or {}
+  db.seenTaxi[key] = { mapID = zone, x = x, y = y }
+  return db.seenTaxi[key]
+end
+
+-- Where a DB/FlightMasters.lua row's master stands: the spot this
+-- character saw (only when it is in the row's zone, so a bad read cannot
+-- move a node across the map), else the table. Returns mapID, x, y.
+function Travel.masterWhere(row, world)
+  local seen = world and type(world.seenTaxi) == "table" and world.seenTaxi[Travel.key(row[1])]
+  if type(seen) == "table" and seen.mapID == row[3] and tonumber(seen.x) and tonumber(seen.y) then
+    return row[3], seen.x, seen.y
+  end
+  return row[3], row[4], row[5]
 end
 
 -- Snapshot hook: bind zone/coords and the known-node set.
@@ -182,6 +210,9 @@ function Travel.fillWorld(world)
   local db = charDB()
   if db and type(db.knownTaxi) == "table" then
     world.knownTaxi = db.knownTaxi
+  end
+  if db and type(db.seenTaxi) == "table" then
+    world.seenTaxi = db.seenTaxi
   end
   -- 0.11.0: on a taxi the window shows "In flight to X" and no new legs.
   world.onTaxi = ns.Compat and ns.Compat.onTaxi and ns.Compat.onTaxi() or false
@@ -245,7 +276,8 @@ function Travel.inFlightStep(world, after)
     for i = 1, #rows do
       local r = rows[i]
       if Travel.key(r[1]) == Travel.key(node) then
-        where = { mapID = r[3], x = r[4], y = r[5], npc = r[1] }
+        local mapID, x, y = Travel.masterWhere(r, world)
+        where = { mapID = mapID, x = x, y = y, npc = r[1] }
         break
       end
     end
@@ -361,7 +393,8 @@ function Travel.knownNodes(world)
   for i = 1, #rows do
     local r = rows[i]
     if r[2] == code and known[Travel.key(r[1])] then
-      out[#out + 1] = { name = r[1], mapID = r[3], x = r[4], y = r[5] }
+      local mapID, x, y = Travel.masterWhere(r, world)
+      out[#out + 1] = { name = r[1], mapID = mapID, x = x, y = y }
     end
   end
   return out
