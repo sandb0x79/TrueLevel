@@ -2420,6 +2420,86 @@ function Compat.skillNames()
   return (Compat.readSkills())
 end
 
+-- 0.17.52: the rank number in a spellbook or trainer subtext, read from its
+-- digits so any locale works ("Rank 3" -> 3); 0 when it has none.
+function Compat.rankNumber(sub)
+  sub = Compat.safeString(sub)
+  return (sub and tonumber(sub:match("(%d+)"))) or 0
+end
+
+-- The spellbook as tabs ({ offset, count }) plus a reader for one slot
+-- (name, subtext): C_SpellBook first, the classic globals after.
+local function spellBookSource()
+  local function num(v)
+    return not Compat.isSecret(v) and tonumber(v) or nil
+  end
+  local tabs = {}
+  local SB = C_SpellBook
+  if type(SB) == "table" and SB.GetNumSpellBookSkillLines and SB.GetSpellBookSkillLineInfo
+      and SB.GetSpellBookItemName then
+    local bank = (type(Enum) == "table" and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player) or 0
+    for t = 1, num(SB.GetNumSpellBookSkillLines()) or 0 do
+      local info = SB.GetSpellBookSkillLineInfo(t)
+      if type(info) == "table" then
+        tabs[#tabs + 1] = { num(info.itemIndexOffset), num(info.numSpellBookItems) }
+      end
+    end
+    return tabs, function(i)
+      return SB.GetSpellBookItemName(i, bank)
+    end
+  end
+  local nameOf = GetSpellBookItemName or GetSpellName
+  if type(GetNumSpellTabs) == "function" and type(GetSpellTabInfo) == "function" and type(nameOf) == "function" then
+    local book = BOOKTYPE_SPELL or "spell"
+    for t = 1, num(GetNumSpellTabs()) or 0 do
+      local _, _, offset, count = GetSpellTabInfo(t)
+      tabs[#tabs + 1] = { num(offset), num(count) }
+    end
+    return tabs, function(i)
+      return nameOf(i, book)
+    end
+  end
+  return nil
+end
+
+local function readSpellBook()
+  local tabs, nameOf = spellBookSource()
+  if not tabs then
+    return nil
+  end
+  local set, any = {}, false
+  for t = 1, #tabs do
+    local offset, count = tabs[t][1], tabs[t][2]
+    if offset and count then
+      for i = offset + 1, offset + count do
+        local name, sub = nameOf(i)
+        name = Compat.safeString(name)
+        if name then
+          any = true
+          local rank = Compat.rankNumber(sub)
+          if (set[name] or -1) < rank then
+            set[name] = rank
+          end
+        end
+      end
+    end
+  end
+  return any and set or nil
+end
+
+-- 0.17.52: the player's spellbook as { [spell name] = highest known rank
+-- number (0 for a spell with no rank) }, so a trainer service already
+-- learned is never "due" (Trainer.dueSpells). nil when the book cannot be
+-- read or reads empty (every character knows spells): no signal. Secret
+-- names are skipped. pcall-guarded, listed in /tl apicheck.
+function Compat.knownSpellRanks()
+  local ok, set = pcall(readSpellBook)
+  if ok and type(set) == "table" then
+    return set
+  end
+  return nil
+end
+
 -- /tl apicheck: which Mainline C_ functions and classic globals answer on
 -- this client. One line each, "yes" or "no".
 Compat.API_CHECK = {
@@ -2567,6 +2647,11 @@ Compat.API_CHECK = {
   { "GetMerchantItemInfo", function() return GetMerchantItemInfo end },
   { "IsPlayerSpell", function() return IsPlayerSpell end },
   { "IsSpellKnown", function() return IsSpellKnown end },
+  -- 0.17.52 trainer reminders skip spells already in the spellbook.
+  { "C_SpellBook.GetSpellBookItemName", function() return C_SpellBook and C_SpellBook.GetSpellBookItemName end },
+  { "GetSpellBookItemName", function() return GetSpellBookItemName end },
+  { "GetNumSpellTabs", function() return GetNumSpellTabs end },
+  { "spellbook readable (knownSpellRanks)", function() return Compat.knownSpellRanks() end },
   { "GetNumSkillLines", function() return GetNumSkillLines end },
   { "GetSkillLineInfo", function() return GetSkillLineInfo end },
   { "GetProfessions", function() return GetProfessions end },

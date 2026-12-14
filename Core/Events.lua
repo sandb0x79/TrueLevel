@@ -585,9 +585,15 @@ handlers.TRAINER_SHOW = function()
 end
 handlers.TRAINER_UPDATE = onTrainer
 -- A learned or unlearned profession changes which skill pickups are open.
+-- 0.17.52: a learned spell also leaves the trainer reminder (the spellbook
+-- is read again on the next resolve).
 handlers.SPELLS_CHANGED = function()
+  if ns.Trainer and ns.Trainer.forgetSpellbook then
+    ns.Trainer.forgetSpellbook()
+  end
   return queueResolve("spells")
 end
+handlers.LEARNED_SPELL_IN_TAB = handlers.SPELLS_CHANGED
 local trainerClosed = questEvent("trainer")
 handlers.TRAINER_CLOSED = function(...)
   if ns.Trainer then

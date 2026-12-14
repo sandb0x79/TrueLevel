@@ -1269,6 +1269,11 @@ function UI:syncWhere()
   for i = 1, #rows do
     if rows[i].key == "where" then
       local live = UI.livePosition(step)
+      -- 0.17.52: the same nearest-spot re-aim the arrow runs, so the row's
+      -- coords and yards follow you even with the arrow hidden.
+      if live and ns.QuestDB and ns.QuestDB.aimNearestSpot then
+        ns.QuestDB.aimNearestSpot(step, live)
+      end
       local key = live and (tostring(live.mapID) .. ":" .. tostring(live.x) .. ":" .. tostring(live.y)) or "none"
       if key == self._whereKey then
         return rows[i].text

@@ -929,6 +929,11 @@ function Arrow:tick()
   local targetMap = step.where.mapID
   local usedMap, x, y = ns.Compat.playerXYForStep(targetMap)
   x, y = ns.Util.toPercent(x, y)
+  -- 0.17.52: a giver, object or ender with several spots follows you to
+  -- the nearest one between re-plans (re-plans run on events, not moves).
+  if x and y and ns.QuestDB and ns.QuestDB.aimNearestSpot then
+    ns.QuestDB.aimNearestSpot(step, { mapID = usedMap or targetMap, x = x, y = y })
+  end
   if step.area and ns.Areas and ns.Areas.aimStep then
     local live = { mapID = usedMap or targetMap, x = x, y = y }
     if (not live.x or not live.y) and self.world then
