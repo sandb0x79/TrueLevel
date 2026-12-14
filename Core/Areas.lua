@@ -1146,7 +1146,7 @@ local function cloneWhere(src)
   end
   -- 0.17.52: a copy here sets its own aim (trigger, no data, area edge,
   -- cave mouth), so the nearest-spot re-aim (QuestDB.aimNearestSpot) skips it.
-  where.reaim, where.reaimKey = nil, nil
+  where.reaim, where.reaimCache = nil, nil
   return where
 end
 

@@ -178,6 +178,28 @@ H.describe("0.17.52 trainer: known spells are never due", function()
     end)
   end)
 
+  H.it("an empty book is read once until the spellbook changes", function()
+    with(merge(trainer(PRIEST_20), classicBook({})), function()
+      ns.Trainer.capture(20)
+      local C = ns.Compat
+      local orig, reads = C.knownSpellRanks, 0
+      C.knownSpellRanks = function(...) reads = reads + 1 return orig(...) end
+      local ok, err = pcall(function()
+        for _ = 1, 5 do
+          H.eq(#ns.Trainer.reminder(world(20)).spells, 5)
+        end
+        H.eq(reads, 1)
+        ns.Trainer.forgetSpellbook()
+        ns.Trainer.reminder(world(20))
+        H.eq(reads, 2, "forget reads again")
+      end)
+      C.knownSpellRanks = orig
+      if not ok then
+        error(err, 0)
+      end
+    end)
+  end)
+
   H.it("a secret spellbook name is skipped, not matched", function()
     local book = classicBook(TRAINED)
     book.GetSpellBookItemName = function(i)

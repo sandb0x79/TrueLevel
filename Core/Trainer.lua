@@ -142,7 +142,8 @@ end
 -- "13 new spells"). The spellbook (Compat.knownSpellRanks) now has the last
 -- word: a service whose name is known at its rank or higher is not due.
 -- The read is kept until SPELLS_CHANGED / LEARNED_SPELL_IN_TAB or a trainer
--- capture forgets it; an unreadable book is not kept and filters nothing.
+-- capture forgets it. An unreadable or empty book filters nothing, and is
+-- kept as `false` until then too, so a resolve does not rescan it.
 local knownCache = nil
 
 function Trainer.forgetSpellbook()
@@ -152,9 +153,9 @@ end
 function Trainer.knownSpells()
   if knownCache == nil then
     local C = ns.Compat
-    knownCache = C and C.knownSpellRanks and C.knownSpellRanks() or nil
+    knownCache = C and C.knownSpellRanks and C.knownSpellRanks() or false
   end
-  return knownCache
+  return knownCache or nil
 end
 
 local function isKnown(known, s)

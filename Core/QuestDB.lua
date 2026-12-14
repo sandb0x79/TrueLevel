@@ -1384,39 +1384,167 @@ end
 -- pointed 263 yd south with another toolbox beside the player). makeStep
 -- and objectiveWhere mark such a where with reaim ("starter" or "ender");
 -- the arrow and the window call this with the live position, and it picks
--- the nearest spot again through starterWhere / enderWhere. A where that
--- was replaced (a guide spot, a checked-spot repoint, an Areas copy) has
--- no mark and is left alone, and the zone never changes here: that is the
--- planner's call. Changes step.where in place, the way Areas.aimStep does.
--- Returns true when the spot moved.
+-- the nearest spot again, the one starterWhere / enderWhere would pick
+-- there. A where that was replaced (a guide spot, a checked-spot repoint,
+-- an Areas copy) has no mark and is left alone, and the zone never changes
+-- here: that is the planner's call. Changes step.where in place, the way
+-- Areas.aimStep does. Returns true when the spot moved.
+--
+-- The arrow ticks every 0.08 s, so the work is split (review, 0.17.52):
+--   once per step and zone: reaimSpots lists the candidate spots
+--   once per map change:    playerZoneOf (it walks C_Map parents)
+--   per tick:               a distance check, and when you moved about
+--                           half a map-percent (or a second passed) a
+--                           nearest pick over the list; no table is made.
+
+-- The first pool starterWhere / enderWhere would use: npcWhere, then
+-- objects, then (starters) the item droppers' mobs, then their objects.
+-- Each is { ids, lookup, kind }; kind "npc" sets w.npcId, "drop" names the
+-- drop mob on an itemStart step. The pick never depends on where you stand,
+-- only on which pool has any spawn at all.
+local function reaimPools(id, how)
+  local q = QuestDB.row(id)
+  local D = ns._QD
+  if not q or not D then
+    return nil
+  end
+  if how == "ender" then
+    return { { q[12], D.N, "npc" }, { q[13], D.O, "obj" } }
+  end
+  local npcIds, objIds = {}, {}
+  if type(q[11]) == "table" and D.I then
+    for i = 1, #q[11] do
+      local drop = D.I[q[11][i]]
+      if drop and type(drop[1]) == "table" then
+        for j = 1, #drop[1] do
+          npcIds[#npcIds + 1] = drop[1][j]
+        end
+      end
+      if drop and type(drop[2]) == "table" then
+        for j = 1, #drop[2] do
+          objIds[#objIds + 1] = drop[2][j]
+        end
+      end
+    end
+  end
+  return { { q[9], D.N, "npc" }, { q[10], D.O, "obj" }, { npcIds, D.N, "drop" }, { objIds, D.O, "obj" } }
+end
+
+-- Candidate spots in `zone`, in the order firstPoint walks them, compared
+-- at the coordinates firstPoint compares (settled only when the record's
+-- rectangles include the zone). Each is { x, y, rec, owner, kind }.
+-- Returns nil when no pool has a spawn, else the list (maybe empty).
+local function reaimSpots(id, how, zone, prefer)
+  local pools = reaimPools(id, how)
+  if not pools then
+    return nil
+  end
+  for p = 1, #pools do
+    local ids, lookup, kind = pools[p][1], pools[p][2], pools[p][3]
+    local out, any = {}, false
+    if type(ids) == "table" and lookup then
+      for i = 1, #ids do
+        local row = lookup[ids[i]]
+        local packed = row and row[2]
+        if packed then
+          for e = 1, #packed do
+            local pts = packed[e][2]
+            if type(pts) == "table" then
+              local list = remappedEntry(packed[e], prefer)
+              for j = 1, #pts do
+                any = true
+                local r = list[j]
+                local ui, x, y = r[1], r[2], r[3]
+                if zone and r.holders and r.holders[zone] then
+                  ui, x, y = settleRecord(r)
+                end
+                if zone and ui == zone then
+                  out[#out + 1] = { x = x, y = y, rec = r, owner = ids[i], kind = kind }
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+    if any then
+      return out
+    end
+  end
+  return nil
+end
+
+-- The "Loot the starting item from <mob>" step text, shared by makeStep and
+-- the re-aim (which renames the mob when another dropper is nearer).
+local function dropStartText(mob, title)
+  return "Loot the starting item from " .. mob .. " (starts " .. title .. ")."
+end
+
+-- Re-pick when you moved this far (map percent, squared) or after this long.
+local REAIM_MOVE2 = 0.5 * 0.5
+local REAIM_EVERY = 1
+
 function QuestDB.aimNearestSpot(step, live)
   local w = step and step.where
   local how = w and w.reaim
   if not how or step.area or not step.quest or not live or not live.x or not live.y then
     return false
   end
-  -- Standing still asks nothing (the arrow ticks every 0.08 s).
-  local key = tostring(live.mapID) .. ":" .. live.x .. ":" .. live.y
-  if w.reaimKey == key then
+  local c = w.reaimCache
+  if not c then
+    c = {}
+    w.reaimCache = c
+  end
+  local now = GetTime and GetTime() or 0
+  if c.lx and live.mapID == c.map then
+    local dx, dy = live.x - c.lx, live.y - c.ly
+    if dx * dx + dy * dy < REAIM_MOVE2 and now - c.t < REAIM_EVERY then
+      return false
+    end
+  end
+  c.lx, c.ly, c.t = live.x, live.y, now
+  local B = ns._QD and ns._QD.B
+  if live.mapID ~= c.map or c.zone == nil or c.B ~= B then
+    c.map = live.mapID
+    local zone = playerZoneOf(live) or false
+    if zone ~= c.zone or c.B ~= B then
+      c.zone, c.B = zone, B
+      local q = QuestDB.row(step.quest)
+      -- Out of the spot's zone firstPoint has no nearest, only a first spot.
+      c.spots = zone and zone == w.mapID and q and reaimSpots(step.quest, how, zone, q[6]) or false
+    end
+  end
+  local spots = c.spots
+  if not spots then
     return false
   end
-  w.reaimKey = key
-  local fresh
-  if how == "starter" then
-    fresh = QuestDB.starterWhere(step.quest, live)
-  elseif how == "ender" then
-    fresh = QuestDB.enderWhere(step.quest, live)
+  -- firstPoint's rule: the first strictly nearest same-zone spot.
+  local best, bestD
+  for i = 1, #spots do
+    local s = spots[i]
+    local d = ns.Util.distance(live.x, live.y, s.x, s.y) or 9999
+    if not best or d < bestD then
+      best, bestD = s, d
+    end
   end
-  -- Out of the spot's zone firstPoint has no nearest, only a first spot.
-  if not fresh or not fresh.x or fresh.mapID ~= w.mapID or fresh.mapID ~= playerZoneOf(live)
-      or (fresh.x == w.x and fresh.y == w.y) then
+  if not best then
     return false
   end
-  w.x, w.y = fresh.x, fresh.y
-  local N = ns._QD and ns._QD.N
-  if fresh.npcId and N and N[fresh.npcId] then
-    w.npcId = fresh.npcId
-    w.npc = N[fresh.npcId][1]
+  local ui, x, y = settleRecord(best.rec)
+  if ui ~= w.mapID or not x or (x == w.x and y == w.y) then
+    return false
+  end
+  w.x, w.y = x, y
+  local D = ns._QD
+  local row = D and D.N and D.N[best.owner]
+  if best.kind == "npc" and row then
+    w.npcId = best.owner
+    w.npc = row[1]
+  elseif best.kind == "drop" and step.dropMob and row and row[1] and row[1] ~= w.npc then
+    -- An item start pools every dropper's spawns; the text names the one
+    -- the arrow points at.
+    w.npc = row[1]
+    step.text = dropStartText(row[1], step.title or "")
   end
   return true
 end
@@ -2381,9 +2509,11 @@ function QuestDB.makeStep(kind, id, world)
         where.npc = obj
       end
     elseif mob then
-      step.text = "Loot the starting item from " .. mob .. " (starts " .. q[1] .. ")."
+      step.text = dropStartText(mob, q[1])
       if where and (not where.npc or where.npc == "") then
         where.npc = mob
+        -- 0.17.52: the re-aim renames the mob when another dropper is nearer.
+        step.dropMob = true
       end
     else
       step.text = "Loot the item that starts " .. q[1] .. "."
