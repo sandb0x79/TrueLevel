@@ -553,6 +553,53 @@ function Planner.isGrouped(world)
   return false
 end
 
+-- 0.17.53: in a home party (not a raid, not solo). world.groupKind comes
+-- from Snapshot (Compat.groupKind); a world without it asks the client.
+function Planner.inParty(world)
+  local kind = world and world.groupKind
+  if kind == nil and ns.Compat and ns.Compat.groupKind then
+    kind = ns.Compat.groupKind()
+  end
+  return kind == "party"
+end
+
+-- 0.17.53: an elite quest step: a guide step marked elite, a quest the
+-- server tags Elite (QuestDB.isElite, DB/Elite.lua), or a quest in the
+-- log the client tags Elite or Group (Snapshot's onQuest[id].eliteTag).
+function Planner.isEliteStep(step, world)
+  if not step then
+    return false
+  end
+  if step.elite then
+    return true
+  end
+  local id = step.quest
+  if not id then
+    return false
+  end
+  if ns.QuestDB and ns.QuestDB.isElite and ns.QuestDB.isElite(id) then
+    return true
+  end
+  local q = world and world.onQuest and world.onQuest[id]
+  return q ~= nil and q.eliteTag == true
+end
+
+Planner.ELITE_SOLO_NOTE = "Elite: group suggested"
+Planner.ELITE_PARTY_NOTE = "Elite"
+
+-- The note an elite step carries wherever it is shown (window rows, /tl
+-- why, /tl avail): "Elite: group suggested" solo, a plain "Elite" in a
+-- party, nil for any other step.
+function Planner.eliteNote(step, world)
+  if not Planner.isEliteStep(step, world) then
+    return nil
+  end
+  if Planner.inParty(world) then
+    return Planner.ELITE_PARTY_NOTE
+  end
+  return Planner.ELITE_SOLO_NOTE
+end
+
 -- Player level at which a deferred quest is allowed again (quest − cap).
 function Planner.readyAtLevel(step, world)
   local ql = Planner.questLevel(step)
@@ -903,7 +950,14 @@ local function shouldDeprioritizeUncached(step, world)
   if mode == "complete" then
     return false
   end
-  if step.elite or step.group then
+  if step.group then
+    return true
+  end
+  -- 0.17.53: solo (or in a raid), an elite quest is a last resort: weight
+  -- 60 in nearbyWeight, below every on-level step, town stop and far
+  -- step. In a party it is ordinary work. A ready elite still turns in.
+  if Planner.isEliteStep(step, world) and not Planner.inParty(world)
+    and not Planner.isDelivery(step, world) then
     return true
   end
   if step.quest and ns.QuestDB and ns.QuestDB.isDungeon and ns.QuestDB.isDungeon(step.quest) then
@@ -1681,6 +1735,7 @@ local function whyEntry(e, world)
     band = Planner.levelBand(st, world),
     mobLevel = mobWhy and mobLevel or nil,
     mobName = mobWhy and mobName or nil,
+    elite = Planner.eliteNote(st, world),
   }
 end
 
@@ -1737,10 +1792,11 @@ function Planner.formatAvail(report)
       local r = offered[i]
       local ql = r.qlevel and ("[" .. tostring(r.qlevel) .. "] ") or ""
       lines[#lines + 1] = string.format(
-        "  offered: %s%s  %.0f yd",
+        "  offered: %s%s  %.0f yd%s",
         ql,
         r.title or ("#" .. tostring(r.quest)),
-        r.yards or 0
+        r.yards or 0,
+        r.elite and ("  (" .. r.elite .. ")") or ""
       )
     end
   end
@@ -1756,7 +1812,7 @@ function Planner.formatAvail(report)
         ql,
         r.title or ("#" .. tostring(r.quest)),
         r.yards or 0,
-        r.reason or "?"
+        (r.reason or "?") .. (r.elite and (", " .. r.elite) or "")
       )
     end
     if #excluded > 16 then
@@ -1820,6 +1876,9 @@ function Planner.formatWhy(whyList)
     end
     if e.lowConfidence then
       flags[#flags + 1] = "low-confidence"
+    end
+    if e.elite then
+      flags[#flags + 1] = e.elite
     end
     if e.later then
       flags[#flags + 1] = "over-level, later@" .. tostring(e.readyAt or "?")

@@ -115,6 +115,14 @@ function QuestDB.isRepeatable(id)
   return QuestDB.hasFlag(id, FLAG_REPEATABLE)
 end
 
+-- 0.17.53: the server tags the quest Elite (quest_template.Type 1, the
+-- "+" after Questie's level). From DB/Elite.lua (tools/build_elite.py).
+-- Planner.isEliteStep adds guide steps marked elite and the client's live
+-- quest tag; that is the predicate the planner, Automate and Display share.
+function QuestDB.isElite(id)
+  return id ~= nil and ns._QD ~= nil and ns._QD.EL ~= nil and ns._QD.EL[id] == true
+end
+
 -- 0.17.50: a battleground quest needs a battleground or its marks, so it
 -- is never a route pickup or an auto-accept, and in the log it is skipped
 -- like a dungeon quest. From data, not titles: the quest's zone is a
@@ -2813,6 +2821,8 @@ function QuestDB.zoneAcceptReport(world, opts)
       qlevel = q[2],
       minLevel = q[3],
       where = where,
+      -- 0.17.53: "Elite: group suggested" (or "Elite" in a party), nil otherwise.
+      elite = ns.Planner and ns.Planner.eliteNote and ns.Planner.eliteNote({ kind = "accept", quest = id }, world) or nil,
     }
     if reason then
       excluded[#excluded + 1] = row

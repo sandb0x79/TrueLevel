@@ -137,7 +137,9 @@ local function isEscortName(name)
   return type(name) == "string" and name:lower() == "escort"
 end
 
-function Compat.questIsEscort(questID)
+-- The quest's tag name through either API: a string, false when the API
+-- answered with no tag, nil when no tag API exists or the answer is secret.
+local function questTagName(questID)
   if type(questID) ~= "number" then
     return nil
   end
@@ -147,7 +149,10 @@ function Compat.questIsEscort(questID)
       return nil
     end
     if ok and type(info) == "table" then
-      return isEscortName(info.tagName)
+      if Compat.isSecret(info.tagName) then
+        return nil
+      end
+      return type(info.tagName) == "string" and info.tagName or false
     end
     if ok then
       return false
@@ -156,13 +161,36 @@ function Compat.questIsEscort(questID)
   if type(GetQuestTagInfo) == "function" then
     local ok, _, tagName = pcall(GetQuestTagInfo, questID)
     if ok then
-      if tagName == nil then
-        return false
+      if Compat.isSecret(tagName) then
+        return nil
       end
-      return isEscortName(tagName)
+      return type(tagName) == "string" and tagName or false
     end
   end
   return nil
+end
+
+function Compat.questIsEscort(questID)
+  local name = questTagName(questID)
+  if name == nil then
+    return nil
+  end
+  return isEscortName(name or nil)
+end
+
+-- 0.17.53: true when the client tags the quest "Elite" or "Group", false
+-- when a tag API answered otherwise, nil when unknown. Same two APIs as
+-- questIsEscort. Only ever adds to DB/Elite.lua (Planner.isEliteStep).
+function Compat.questIsElite(questID)
+  local name = questTagName(questID)
+  if name == nil then
+    return nil
+  end
+  if not name then
+    return false
+  end
+  local low = name:lower()
+  return low == "elite" or low == "group"
 end
 
 function Compat.isQuestCompleteInLog(questID)

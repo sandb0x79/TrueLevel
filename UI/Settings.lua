@@ -295,7 +295,7 @@ SettingsUI.OPTIONS = {
 
 -- Notes printed at the foot of a page.
 SettingsUI.NOTES = {
-  automation = "Hold Shift while talking to pause auto-accept / auto-turn-in. Never auto-accepts escorts, party shares, gold-cost, or elite quests (unless Auto-accept is All).",
+  automation = "Hold Shift while talking to pause auto-accept / auto-turn-in. Never auto-accepts escorts, party shares, gold-cost, or dungeon quests, nor elite quests while solo (unless Auto-accept is All).",
   advanced = "Tracking stays log-driven. The recorder stays on your PC; nothing is uploaded.",
 }
 

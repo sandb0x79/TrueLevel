@@ -314,6 +314,15 @@ function Snapshot.capture(guide)
       entry.escortTag = C.questIsEscort(q) == true or nil
     end
   end
+  -- 0.17.53: the client's "Elite" tag adds elites beyond DB/Elite.lua
+  -- (Planner.isEliteStep), and the group kind decides whether an elite is
+  -- a last resort (solo) or normal work (a party).
+  if C.questIsElite then
+    for q, entry in pairs(world.onQuest) do
+      entry.eliteTag = C.questIsElite(q) == true or nil
+    end
+  end
+  world.groupKind = C.groupKind and C.groupKind() or nil
   -- 0.17.4 log-full hint (Core/Cleanup.lua): quests in the log and the cap.
   -- Collapsed headers hide entries from the scan, so the client's quest
   -- count wins when it is larger.

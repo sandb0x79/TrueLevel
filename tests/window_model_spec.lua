@@ -384,7 +384,9 @@ H.describe("0.17.12 overflow counts and hover detail (S3)", function()
   local function pickups(n)
     local out = {}
     for i = 1, n do
-      out[i] = { id = "p" .. i, kind = "accept", quest = 500 + i, title = "Pickup " .. i }
+      -- Synthetic ids (no DB row): 504 is a real elite quest, and an
+      -- elite pick-up carries "(Elite: group suggested)" since 0.17.53.
+      out[i] = { id = "p" .. i, kind = "accept", quest = 990500 + i, title = "Pickup " .. i }
     end
     return out
   end
@@ -467,7 +469,7 @@ H.describe("0.17.12 overflow counts and hover detail (S3)", function()
     result.later = {
       { id = "l1", kind = "accept", quest = 205, title = "The Green Hills", readyAt = 37 },
       { id = "l2", kind = "accept", quest = 207, title = "Raptor Mastery", readyAt = 38 },
-      { id = "l3", kind = "accept", quest = 208, title = "Big Game Hunter", readyAt = 40 },
+      { id = "l3", kind = "accept", quest = 990208, title = "Big Game Hunter", readyAt = 40 }, -- 208 is elite
     }
     result.away = {
       { id = "a1", kind = "turnin", quest = 206, title = "Deliver the Thread", where = { map = "Duskwood" } },

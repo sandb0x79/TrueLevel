@@ -151,7 +151,9 @@ function Automate.shouldAccept(questID, ctx)
   if mode == "off" then
     return false, "off"
   end
-  if ctx.elite and mode ~= "all" then
+  -- 0.17.53: ctx.dungeon (a dungeon quest) is always refused here; an
+  -- elite quest only solo (ctx.party false). A hand accept still works.
+  if (ctx.dungeon or (ctx.elite and not ctx.party)) and mode ~= "all" then
     return false, "elite"
   end
   -- Red (+4 or more, or above Max quest level above you + 1) is never
@@ -259,9 +261,16 @@ local function routeCtx(questID, extra)
   local C = ns.Compat
   extra.class = extra.class or world.class or (C and C.playerClass and C.playerClass())
   extra.race = extra.race or world.race or (C and C.playerRace and C.playerRace())
-  extra.elite = extra.elite
-  if extra.elite == nil and ns.QuestDB and ns.QuestDB.isDungeon then
-    extra.elite = ns.QuestDB.isDungeon(questID)
+  -- 0.17.53: a dungeon quest is never auto-accepted outside "all"; an
+  -- elite one (guide step, DB/Elite.lua) only while in a party.
+  if extra.dungeon == nil and ns.QuestDB and ns.QuestDB.isDungeon then
+    extra.dungeon = ns.QuestDB.isDungeon(questID)
+  end
+  if extra.elite == nil and ns.Planner and ns.Planner.isEliteStep then
+    extra.elite = ns.Planner.isEliteStep(Automate.routeStep(questID, result) or { quest = questID }, world)
+  end
+  if extra.party == nil and ns.Planner and ns.Planner.inParty then
+    extra.party = ns.Planner.inParty(world)
   end
   local guide = ns.App and ns.App.activeGuide and ns.App:activeGuide(world)
   local p
