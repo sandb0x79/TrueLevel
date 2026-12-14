@@ -1,5 +1,5 @@
 --[[
-  What's new notes (0.17.49).
+  What's new notes (0.17.50).
 
   After an update, one short chat line per version the player has not seen
   yet. NOTES is the only data: add a row at the top for each release.
@@ -13,6 +13,7 @@ ns.News = News
 
 -- Newest first. One plain-words line each, player language.
 News.NOTES = {
+  { v = "0.17.50", text = "Battleground quests (Warsong Gulch, Arathi Basin, Alterac Valley, and quests that ask for their marks) are off the route and are never auto-accepted. You can still take one by hand; in your log it waits, and Cleanup lists it as a battleground quest." },
   { v = "0.17.49", text = "A turn-in on the other continent no longer jumps ahead of turn-ins and quests on yours: in Redridge, The Price of Shoes in Elwynn comes before the boat to Kalimdor for ... and that note you found." },
   { v = "0.17.48", text = "Places now carry the zone the game puts them in: the Burned-Out Remains in the Barrens read The Barrens, not Dustwallow Marsh, where zone maps overlap." },
   { v = "0.17.47", text = "Alliance: ... and that note you found (Westfall) now turns in at the Burned-Out Remains in the Barrens, where the game takes it, instead of pointing back at the Westfall remains where it starts." },

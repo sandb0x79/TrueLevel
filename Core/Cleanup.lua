@@ -19,7 +19,7 @@
 
   Reasons, first match wins:
     "Gray: 15 XP"                                  Planner.isGreyInLog
-    "Dungeon quest (level 42): the plan skips it"  also Elite / Group
+    "Dungeon quest (level 42): the plan skips it"  also Elite / Group / Battleground
     "Kalimdor: not on route until level 42"        later zone on the route
     "Kalimdor: not on route"                       zone behind you or off it
     "No TrueLevel data, check it yourself"         no DB row, no guide step,
@@ -277,6 +277,14 @@ end
 
 local function skippedReason(step, row, questID, world)
   local P = ns.Planner
+  -- 0.17.50: a battleground quest is skipped in every mode and in a group
+  -- (Planner.shouldDeprioritize, same QuestDB.isBattleground predicate).
+  -- A ready quest is left alone: its reward is waiting.
+  if ns.QuestDB.isBattleground(questID) and not ns.Engine.questReady(world, questID) then
+    local lv = P.questLevel(step)
+    local lvText = (lv and lv > 0) and (" (level " .. lv .. ")") or ""
+    return "Battleground quest" .. lvText .. ": the plan skips it", "skipped"
+  end
   if P.settingsMode() == "complete" or P.isGrouped(world) then
     return nil
   end
