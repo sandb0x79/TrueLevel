@@ -4,7 +4,7 @@
   Forever (1.60.1, interface 16001) is vanilla-era content on the modern
   client. Quest APIs live on C_QuestLog, not Classic Era globals such as
   GetQuestLogTitle. Every call here is documented for Forever 1.60.1;
-  see README for what is verified vs assumed.
+  see docs/DEVELOPMENT.md for what is verified vs assumed.
 ]]
 
 local ns = TrueLevel
