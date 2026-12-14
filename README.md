@@ -25,7 +25,7 @@ CurseForge flavor: **Forever**. Game version **1.60.1**, interface **16001**.
 **Smart routing**
 - Works in every zone, 1 to 60, both factions. Hand-written routes cover Human 1 to 10 and Alliance 30 to 60; the quest database covers everything else.
 - Finishes the zone you are in before sending you elsewhere, and batches town stops (turn-ins and pickups) before you head out.
-- Skips quests that are too high or too low for you (both limits are settings), grey quests, dungeon, battleground and War Effort quests, and quests for other classes or professions.
+- Skips quests that are too high or too low for you (both limits are settings), grey quests, dungeon, battleground and War Effort quests, and quests for other classes or professions. Elite quests come last when you are solo ("Elite: group suggested").
 - Holds far turn-ins until your route passes by, then delivers them together.
 - Suggests your hearthstone or a flight path when it is clearly faster, and shows each leg of the trip (`Walk to flight master > Fly to Lakeshire > Turn in X`).
 - Puts timed quests and escorts first.

@@ -10,11 +10,35 @@ ns.Display = Display
 -- 0.11.0: the small grey caveat after the step text. `note` is for
 -- players; `dev` (guide-author notes such as "quest ID assumed from
 -- Classic") shows only while /tl debug is on.
-function Display.stepNote(step)
+-- 0.17.53: an elite quest's note (Planner.eliteNote), or nil. world falls
+-- back to the last snapshot.
+function Display.eliteNote(step, world)
+  if not ns.Planner or not ns.Planner.eliteNote then
+    return nil
+  end
+  return ns.Planner.eliteNote(step, world or ns.lastWorld)
+end
+
+-- "Title (Elite: group suggested)" for an elite step, else the title.
+local function titleWithElite(step, world)
+  local title = ns.Util.stepTitle(step)
+  local elite = Display.eliteNote(step, world)
+  if elite then
+    return title .. " (" .. elite .. ")"
+  end
+  return title
+end
+
+function Display.stepNote(step, world)
   if not step then
     return nil
   end
   local bits = {}
+  -- 0.17.53: an elite quest says so first, whatever else the step notes.
+  local elite = Display.eliteNote(step, world)
+  if elite then
+    bits[#bits + 1] = elite
+  end
   if step.note then
     bits[#bits + 1] = step.note
   elseif step.singleSpawn then
@@ -585,13 +609,13 @@ function Display.progressFraction(doneCount, totalCount)
   return doneCount / totalCount
 end
 
-function Display.nextHint(step)
+function Display.nextHint(step, world)
   if not step then
     return ""
   end
   local L = ns.L or {}
   local prefix = L["NEXT"] or "Next"
-  return prefix .. ": " .. Display.kindLabel(step) .. "  " .. ns.Util.stepTitle(step)
+  return prefix .. ": " .. Display.kindLabel(step) .. "  " .. titleWithElite(step, world)
 end
 
 --[[
@@ -623,14 +647,14 @@ end
 
 -- "Pick up: A · B · C  +5". Returns text, detail, shown (Display.overflowJoin);
 -- the number of pick-ups is #detail.
-function Display.pickupHint(pickups, maxN)
+function Display.pickupHint(pickups, maxN, world)
   if not pickups or #pickups == 0 then
     return ""
   end
   local L = ns.L or {}
   local names = {}
   for i = 1, #pickups do
-    names[i] = ns.Util.stepTitle(pickups[i])
+    names[i] = titleWithElite(pickups[i], world)
   end
   local text, detail, shown = Display.overflowJoin(names, maxN, " · ")
   return (L["PICK_UP"] or "Pick up") .. ": " .. text, detail, shown
@@ -658,7 +682,7 @@ end
 
 -- "Later (36): Title  +2". Returns text, detail ("Title (36)" per Later
 -- step), shown (1).
-function Display.laterHint(later)
+function Display.laterHint(later, world)
   if not later or #later == 0 then
     return ""
   end
@@ -667,11 +691,11 @@ function Display.laterHint(later)
   local detail = {}
   for i = 1, #later do
     local at = laterLevel(later[i])
-    local title = ns.Util.stepTitle(later[i])
+    local title = titleWithElite(later[i], world)
     detail[i] = at and (title .. " (" .. tostring(at) .. ")") or title
   end
   local at = laterLevel(later[1])
-  local title = ns.Util.stepTitle(later[1])
+  local title = titleWithElite(later[1], world)
   local text
   if at then
     text = prefix .. " (" .. tostring(at) .. "): " .. title
@@ -943,7 +967,7 @@ function Display.tooltipLines(result, world)
   if chain and chain ~= "" and (not why or not why:find(chain, 1, true)) then
     lines[#lines + 1] = chain
   end
-  local later = Display.laterHint(result and result.later)
+  local later = Display.laterHint(result and result.later, world)
   if later and later ~= "" then
     lines[#lines + 1] = later
   end
@@ -1168,9 +1192,9 @@ function Display.metaLine(step)
 end
 
 -- Step text plus the grey caveat from Display.stepNote.
-function Display.bodyText(step)
+function Display.bodyText(step, world)
   local body = step.text or ""
-  local note = Display.stepNote(step)
+  local note = Display.stepNote(step, world)
   if note then
     body = body .. "  " .. colorize("9a9488", note)
   end
@@ -1264,7 +1288,7 @@ function Display.windowModel(result, world, opts)
   add("meta", Display.metaLine(step))
   add("where", Display.whereHint(step, world, opts.live, opts.liveOnly))
   add("travel", Display.travelLine(result))
-  add("body", Display.bodyText(step))
+  add("body", Display.bodyText(step, world))
   -- 0.17.13 (S4, ruling 6): objectives for the current step only, and
   -- none at all when the player turned them off (opts.showObjectives).
   if opts.showObjectives ~= false then
@@ -1272,10 +1296,10 @@ function Display.windowModel(result, world, opts)
   end
   addList("targets", nil, Display.targetsHint(result.targets))
   if opts.showNext and result.next then
-    add("next", Display.nextHint(result.next), result.next)
+    add("next", Display.nextHint(result.next, world), result.next)
   end
-  addList("pickups", nil, Display.pickupHint(result.pickups))
-  addList("later", result.later and result.later[1] or nil, Display.laterHint(result.later))
+  addList("pickups", nil, Display.pickupHint(result.pickups, nil, world))
+  addList("later", result.later and result.later[1] or nil, Display.laterHint(result.later, world))
   addList(Display.awayKey(result.away), nil, Display.awayHint(result.away))
   -- Same order as Display.reminderLines.
   add("logFull", Display.logFullLine(result))

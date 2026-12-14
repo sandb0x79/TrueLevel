@@ -39,6 +39,7 @@ local files = {
   "DB/InnkeepersGen.lua",
   "DB/FlightMasters.lua",
   "DB/Events.lua",
+  "DB/Elite.lua",
   "DB/QuestSkills.lua",
   "Core/Util.lua",
   "Core/Display.lua",

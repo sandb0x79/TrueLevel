@@ -308,12 +308,18 @@ function Snapshot.capture(guide)
     world.questTimers = C.questTimers(logIds)
   end
   -- 0.17.31: the client's "Escort" tag adds escorts beyond DB/Escorts.lua
-  -- (Planner.isEscortInLog). One pass covers both onQuest fills above.
-  if C.questIsEscort then
+  -- (Planner.isEscortInLog). 0.17.53: the same tag read gives "Elite"
+  -- (Planner.isEliteStep), beyond DB/Elite.lua: one API call per log
+  -- quest for both. One pass covers both onQuest fills above. The group
+  -- kind decides whether an elite is a last resort (solo) or normal work.
+  if C.questTagFlags then
     for q, entry in pairs(world.onQuest) do
-      entry.escortTag = C.questIsEscort(q) == true or nil
+      local escort, elite = C.questTagFlags(q)
+      entry.escortTag = escort == true or nil
+      entry.eliteTag = elite == true or nil
     end
   end
+  world.groupKind = C.groupKind and C.groupKind() or nil
   -- 0.17.4 log-full hint (Core/Cleanup.lua): quests in the log and the cap.
   -- Collapsed headers hide entries from the scan, so the client's quest
   -- count wins when it is larger.

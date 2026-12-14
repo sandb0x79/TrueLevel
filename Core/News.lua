@@ -1,5 +1,5 @@
 --[[
-  What's new notes (0.17.52).
+  What's new notes (0.17.53).
 
   After an update, one short chat line per version the player has not seen
   yet. NOTES is the only data: add a row at the top for each release.
@@ -13,6 +13,7 @@ ns.News = News
 
 -- Newest first. One plain-words line each, player language.
 News.NOTES = {
+  { v = "0.17.53", text = "Elite quests (Shadow Magic, WANTED: Chok'sul, Mercenaries) are a last resort when you play solo: other work comes first, they read \"Elite: group suggested\", and auto-accept leaves them for you. In a party they are ordinary quests again." },
   { v = "0.17.52", text = "A quest object or NPC found in several places now points at the nearest one as you move (Discarded Fishing Toolbox in Loch Modan), and trainer reminders no longer list spells already in your spellbook." },
   { v = "0.17.51", text = "Ahn'Qiraj War Effort quests (the Commendation Signet turn-ins such as Five Signets for War Supplies, and the supply collections) are off the route and are never auto-accepted: the war effort is not running here. One already in your log waits, and still turns in once it is complete." },
   { v = "0.17.50", text = "Battleground quests (Warsong Gulch, Arathi Basin, Alterac Valley, and quests that ask for their marks) are off the route and are never auto-accepted. You can still take one by hand; in your log it waits, and Cleanup lists it as a battleground quest." },
