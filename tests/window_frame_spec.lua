@@ -673,3 +673,36 @@ H.describe("0.17.27 Info bullets", function()
     end)
   end)
 end)
+
+-- 0.17.56: the arrow's re-aim renamed an item start's dropper (Skeletal
+-- Mage) while the window's header and text still named the old one (Flesh
+-- Eater). The window's beat notices the rename and rebuilds its rows.
+H.describe("0.17.56 a renamed dropper redraws the window", function()
+  H.it("header and text follow the re-aim's new mob", function()
+    withWindow(1, function(UI)
+      local step = {
+        id = "db-337-a", kind = "accept", quest = 337, title = "An Old History Book",
+        itemStart = true, dropMob = true, optional = true,
+        text = "Loot the starting item from Flesh Eater (starts An Old History Book).",
+        where = { mapID = 1431, map = "Duskwood", x = 79.8, y = 66.0, npc = "Flesh Eater" },
+      }
+      local w = { mapID = 1431, x = 80.95, y = 64.54, onQuest = {} }
+      ns.Compat.playerXYForStep = function() return 1431, 0.8095, 0.6454 end
+      UI:render(F.guide, { current = step, doneCount = 1, totalCount = 2 }, w)
+      local function rowText(key)
+        for i = 1, #UI.rows do
+          if UI.rows[i].key == key then
+            return UI.rows[i].text
+          end
+        end
+      end
+      H.isTrue(rowText("meta"):find("Flesh Eater", 1, true) ~= nil, rowText("meta"))
+      -- What QuestDB.aimNearestSpot does when another dropper is nearer.
+      step.where.npc = "Skeletal Mage"
+      step.text = "Loot the starting item from Skeletal Mage (starts An Old History Book)."
+      UI:syncWhere()
+      H.isTrue(rowText("meta"):find("Skeletal Mage", 1, true) ~= nil, "header: " .. tostring(rowText("meta")))
+      H.isTrue(rowText("body"):find("Skeletal Mage", 1, true) ~= nil, "text: " .. tostring(rowText("body")))
+    end)
+  end)
+end)

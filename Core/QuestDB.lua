@@ -1402,8 +1402,20 @@ local function itemDropWhere(itemIds, world, preferMap)
       end
     end
   end
-  return (entityWhere(npcIds, ns._QD.N, world, preferMap))
-    or (entityWhere(objIds, ns._QD.O, world, preferMap))
+  -- 0.17.56: the point carries the dropper whose spawn it is (dropNpcId or
+  -- dropObjId), so makeStep names the mob the arrow points at. Naming the
+  -- first level-fit dropper instead said Flesh Eater (far west Duskwood)
+  -- while the arrow aimed at a skeleton beside the player.
+  local w, owner = entityWhere(npcIds, ns._QD.N, world, preferMap)
+  if w then
+    w.dropNpcId = owner
+    return w
+  end
+  w, owner = entityWhere(objIds, ns._QD.O, world, preferMap)
+  if w then
+    w.dropObjId = owner
+  end
+  return w
 end
 
 function QuestDB.starterWhere(id, world)
@@ -1514,7 +1526,7 @@ local function reaimPools(id, how)
       end
     end
   end
-  return { { q[9], D.N, "npc" }, { q[10], D.O, "obj" }, { npcIds, D.N, "drop" }, { objIds, D.O, "obj" } }
+  return { { q[9], D.N, "npc" }, { q[10], D.O, "obj" }, { npcIds, D.N, "drop" }, { objIds, D.O, "dropobj" } }
 end
 
 -- Candidate spots in `zone`, in the order firstPoint walks them, compared
@@ -1631,7 +1643,16 @@ function QuestDB.aimNearestSpot(step, live)
     -- An item start pools every dropper's spawns; the text names the one
     -- the arrow points at.
     w.npc = row[1]
+    w.dropNpcId = best.owner
     step.text = dropStartText(row[1], step.title or "")
+  elseif best.kind == "dropobj" and step.dropObject then
+    -- 0.17.56: the same for an item only objects hold (a chest, a crate).
+    local orow = D and D.O and D.O[best.owner]
+    if orow and orow[1] and orow[1] ~= w.npc then
+      w.npc = orow[1]
+      w.dropObjId = best.owner
+      step.text = "Loot " .. orow[1] .. " (starts " .. (step.title or "") .. ")."
+    end
   end
   return true
 end
@@ -2592,11 +2613,22 @@ function QuestDB.makeStep(kind, id, world)
     step.itemStart = true
     step.optional = true
     local obj = QuestDB.startObjectName(id)
-    local mob = QuestDB.startDropMobName(id, world)
+    -- 0.17.56: name the dropper whose spawn the point is; fall back to the
+    -- level-fit pick only when the point came from no dropper.
+    local N, O = ns._QD and ns._QD.N, ns._QD and ns._QD.O
+    local dropNpc = where and where.dropNpcId and N and N[where.dropNpcId] and N[where.dropNpcId][1]
+    local dropObj = where and where.dropObjId and O and O[where.dropObjId] and O[where.dropObjId][1]
+    local mob = dropNpc or (not dropObj and QuestDB.startDropMobName(id, world)) or nil
     if obj then
       step.text = "Loot " .. obj .. " (starts " .. q[1] .. ")."
       if where and (not where.npc or where.npc == "") then
         where.npc = obj
+      end
+    elseif dropObj then
+      step.text = "Loot " .. dropObj .. " (starts " .. q[1] .. ")."
+      if where and (not where.npc or where.npc == "") then
+        where.npc = dropObj
+        step.dropObject = true
       end
     elseif mob then
       step.text = dropStartText(mob, q[1])

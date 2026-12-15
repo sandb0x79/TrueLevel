@@ -1274,6 +1274,13 @@ function UI:syncWhere()
       if live and ns.QuestDB and ns.QuestDB.aimNearestSpot then
         ns.QuestDB.aimNearestSpot(step, live)
       end
+      -- 0.17.56: the re-aim (here or on the arrow's tick) renamed the
+      -- target, e.g. an item start's dropper; the header and text name it
+      -- too, so rebuild the rows rather than leave them naming the old one.
+      if step.where and step.where.npc ~= self._renderedNpc and last.result and last.guide then
+        self:rerender()
+        return nil
+      end
       local key = live and (tostring(live.mapID) .. ":" .. tostring(live.x) .. ":" .. tostring(live.y)) or "none"
       if key == self._whereKey then
         return rows[i].text
@@ -1334,6 +1341,8 @@ function UI:renderBody(guide, result, world)
     infoWidth = (ns.Display.contentWidth(self.frame:GetWidth()) - INFO_TOGGLE_W) / fontScale,
   })
   self._whereKey = nil -- the Where row was rebuilt, so the next beat redraws
+  -- 0.17.56: the name these rows were built with (syncWhere's rename check).
+  self._renderedNpc = result.current and result.current.where and result.current.where.npc
   self:fillRows(rows)
   self.lastRender = { guide = guide, result = result, world = world, reminders = ns.Display.reminderLines(result) or "" }
 
