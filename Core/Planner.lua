@@ -2146,6 +2146,12 @@ Planner.HUB_MIN_NPCS = 3
 -- was one of its stops (progress.lastTownAnchor) it lasts out to radius
 -- + TOWN_EXIT_PAD, so stepping across the line does not flip the weights.
 Planner.TOWN_EXIT_PAD = 50
+-- 0.17.57: the town core is radius - TOWN_CORE_MARGIN (200 yd for an
+-- inn, 70 for a hub). Objective work puts a town behind you only once
+-- you are past the core: the outer ring is where the kill areas begin
+-- (Gregg's Duskwood spiders at 249 yd), while an area that reaches the
+-- inn itself (Kharanos) is still "in town before starting work".
+Planner.TOWN_CORE_MARGIN = 50
 -- A town stop is also never more than this far from the player (no
 -- 480 yd walk back across a big town).
 Planner.TOWN_STOP_MAX_YARDS = 300
@@ -2588,6 +2594,16 @@ function Planner.isOutOfTownObjective(step, town)
   return townYards(town, w.mapID or town.where.mapID, w.x, w.y) > radius
 end
 
+-- 0.17.57: you stand in the town core, within radius - TOWN_CORE_MARGIN
+-- of its centre (no position counts as in the core: nothing changes).
+function Planner.inTownCore(town, world)
+  if not town or not world or not world.x then
+    return true
+  end
+  local core = townRadius(town) - Planner.TOWN_CORE_MARGIN
+  return Planner.stepYards({ where = town.where }, world) <= core
+end
+
 -- 0.17.57: you stand inside the area of a required objective in ranked
 -- (the "In area" state). Optional, deferred, grey, unverified and
 -- deprioritized objectives do not count.
@@ -2598,11 +2614,12 @@ function Planner.inObjectiveArea(ranked, world)
   local here = Planner.zoneMapID(world.mapID) or world.mapID
   for i = 1, #ranked do
     local st = ranked[i].step
+    -- The cheap area test runs before the heavier step filters.
     if st and (st.kind == "complete" or st.kind == "use") and not st.optional
       and type(st.area) == "table" and #st.area > 0
+      and ns.Areas.inArea(st.area, world.x, world.y, here)
       and not Planner.isDeferred(st, world) and not Planner.isGrey(st, world)
-      and not Planner.isLowConfidence(st, world) and not Planner.shouldDeprioritize(st, world)
-      and ns.Areas.inArea(st.area, world.x, world.y, here) then
+      and not Planner.isLowConfidence(st, world) and not Planner.shouldDeprioritize(st, world) then
       return true
     end
   end
@@ -2635,37 +2652,51 @@ end
 -- until you leave it (radius + TOWN_EXIT_PAD) and come back. Only the
 -- stops lose their lead: objectives outside the town still rank after
 -- objectives inside it, as before.
+-- Both signals count only once you have left the town core (see
+-- TOWN_CORE_MARGIN): an objective circle that reaches the inn, or a
+-- count that rises in town (a bought quest item, a party member's kill
+-- credit, a rat killed by the inn), leaves the town stops leading.
+-- zone is the planning zone: with no position, or a position in another
+-- zone (loading screen, instance), the mark is kept, not cleared.
 -- Returns the town for the town rule, marked behind = true when behind.
-function Planner.townAfterWork(town, ranked, world, progress)
+function Planner.townAfterWork(town, ranked, world, progress, zone)
   if not progress then
     return town
   end
   if not town then
-    progress.townBehind, progress.townCounts = nil, nil
+    local here = world and world.x and (Planner.zoneMapID(world.mapID) or world.mapID)
+    if here and here == zone then
+      -- A known position in the zone, past radius + pad of the town.
+      progress.townBehind, progress.townCounts = nil, nil
+    end
     return nil
   end
-  local counts = objectiveCounts(world)
-  local behind = progress.townBehind == town.key or Planner.inObjectiveArea(ranked, world)
-  if not behind and progress.townCounts and progress.townCounts.key == town.key then
-    for questID, n in pairs(counts) do
-      local before = progress.townCounts.counts[questID]
-      if before and n > before then
-        behind = true
-        break
+  local inCore = Planner.inTownCore(town, world)
+  local behind = progress.townBehind == town.key
+  local counts
+  if not behind and not inCore then
+    behind = Planner.inObjectiveArea(ranked, world)
+    counts = objectiveCounts(world)
+    local base = progress.townCounts
+    if not behind and base and base.key == town.key then
+      for questID, n in pairs(counts) do
+        local before = base.counts[questID]
+        if before and n > before then
+          behind = true
+          break
+        end
       end
     end
   end
   if behind then
     progress.townBehind, progress.townCounts = town.key, nil
-    local copy = {}
-    for k, v in pairs(town) do
-      copy[k] = v
-    end
-    copy.behind = true
-    return copy
+    -- currentTown builds a fresh table each call, so it is marked in place.
+    town.behind = true
+    return town
   end
   progress.townBehind = nil
-  progress.townCounts = { key = town.key, counts = counts }
+  -- The baseline is taken only outside the core: a rise in town is not work.
+  progress.townCounts = counts and { key = town.key, counts = counts } or nil
   return town
 end
 
@@ -4014,7 +4045,7 @@ function Planner.plan(guide, world, progress, reasons)
   -- exit pad, so its stops wait for the next pass through it.
   local town = Planner.currentTown(from, focus,
     progress and (progress.lastTownAnchor or progress.townBehind))
-  town = Planner.townAfterWork(town, ranked, from, progress)
+  town = Planner.townAfterWork(town, ranked, from, progress, focus)
   local function decorate(fromPos)
     for i = 1, #ranked do
       -- 0.16.7 sliced re-plan safe point. A heavy body (score, holds,

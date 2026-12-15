@@ -20,6 +20,13 @@ local GRUAL = { 73.8, 43.5 }
 local SPIDERS = { 81.55, 52.15 } -- Gregg's spot, 249 yd from the innkeeper
 local PAD_SPOT = { 81.0, 55.5 } -- 278 yd: only the exit pad keeps the town
 local EDGE_OF_TOWN = { 80.5, 49.5 } -- 200 yd from the inn, 211 from Grual, outside the area
+-- Outside the town core (200 yd) and the spider area: 244 yd from the
+-- inn, 251 from Grual.
+local OUTER_TOWN = { 82.6, 48.0 }
+local BY_THE_INN = { 74.5, 44.5 } -- 16 yd from Innkeeper Trelayne (73.9, 44.4)
+-- Kharanos-style: a kill area centred out of town whose circle reaches
+-- the inn (centre 274 yd from it, radius 10 map percent).
+local INN_AREA = { ns.Areas.packCluster(DUSKWOOD, 84.0, 46.0, 10.0, 22, 24) }
 
 -- The live client measures Duskwood at 2700 x 1800 yd; the offline
 -- fallback (40 yd a percent) would put Gregg's spot outside the town.
@@ -48,7 +55,7 @@ end
 -- The spider area of the Totem, with Gregg's spot inside it.
 local SPIDER_AREA = { ns.Areas.packCluster(DUSKWOOD, 82.0, 54.0, 3.0, 22, 24) }
 
-local function guide()
+local function guide(area)
   return {
     id = "test-town-pull",
     title = "Town pull",
@@ -57,7 +64,7 @@ local function guide()
       { id = "kabobs-a", kind = "accept", quest = KABOBS, title = "Seasoned Wolf Kabobs", text = "Pick up Seasoned Wolf Kabobs.",
         where = { mapID = DUSKWOOD, x = GRUAL[1], y = GRUAL[2], npc = "Chef Grual" } },
       { id = "totem-c", kind = "complete", quest = TOTEM, title = "The Totem of Infliction", text = "Complete The Totem of Infliction.",
-        where = { mapID = DUSKWOOD, x = 82.0, y = 54.0 }, area = SPIDER_AREA },
+        where = { mapID = DUSKWOOD, x = 82.0, y = 54.0 }, area = area or SPIDER_AREA },
     },
   }
 end
@@ -138,24 +145,57 @@ H.describe("0.17.57 in the objective area, a town pickup behind you waits", func
 
   H.it("objective progress since the town stops led keeps the town behind you", inDuskwood(function()
     local progress = ns.Progress.newEmpty()
-    -- Outside the area, still in town: the pickup leads (control).
-    local p1 = ns.Planner.plan(guide(), at(EDGE_OF_TOWN, 3), progress)
+    -- Outside the area and the core, still in town: the pickup leads (control).
+    local p1 = ns.Planner.plan(guide(), at(OUTER_TOWN, 3), progress)
     H.eq(p1.current and p1.current.quest, KABOBS, "first pick " .. describe(p1.current))
     -- Same spot, but a venom vial looted since: the Totem leads now.
-    local p2 = ns.Planner.plan(guide(), at(EDGE_OF_TOWN, 4), progress)
+    local p2 = ns.Planner.plan(guide(), at(OUTER_TOWN, 4), progress)
     H.eq(p2.current and p2.current.quest, TOTEM, "after progress " .. describe(p2.current))
     -- And it stays behind you while you remain in town with no new loot.
-    local p3 = ns.Planner.plan(guide(), at(EDGE_OF_TOWN, 4), progress)
+    local p3 = ns.Planner.plan(guide(), at(OUTER_TOWN, 4), progress)
     H.eq(p3.current and p3.current.quest, TOTEM, "still " .. describe(p3.current))
   end))
 
   H.it("the next town pass brings the town stops back", inDuskwood(function()
     local progress = ns.Progress.newEmpty()
-    ns.Planner.plan(guide(), at(EDGE_OF_TOWN, 3), progress)
-    ns.Planner.plan(guide(), at(EDGE_OF_TOWN, 4), progress)
+    ns.Planner.plan(guide(), at(OUTER_TOWN, 3), progress)
+    ns.Planner.plan(guide(), at(OUTER_TOWN, 4), progress)
+    H.eq(progress.townBehind, "inn:Darkshire")
     -- Out of town (well past 300 yd), then back by the inn.
     ns.Planner.plan(guide(), at({ 82.0, 70.0 }, 4), progress)
     local p = ns.Planner.plan(guide(), at(EDGE_OF_TOWN, 4), progress)
     H.eq(p.current and p.current.quest, KABOBS, "back in town " .. describe(p.current))
   end))
+
+  H.it("Kharanos-style: a kill area reaching the inn does not put the town behind you", inDuskwood(function()
+    local w = at(BY_THE_INN)
+    H.isTrue(ns.Areas.inArea(INN_AREA, w.x, w.y, DUSKWOOD), "by the inn, inside the kill area")
+    local progress = ns.Progress.newEmpty()
+    local p = ns.Planner.plan(guide(INN_AREA), w, progress)
+    H.eq(p.current and p.current.quest, KABOBS, "current " .. describe(p.current))
+    H.isNil(progress.townBehind)
+  end))
+
+  H.it("a count rising in the town core (bought or party-credited) keeps the town stops leading", inDuskwood(function()
+    local progress = ns.Progress.newEmpty()
+    ns.Planner.plan(guide(), at(BY_THE_INN, 3), progress)
+    local p = ns.Planner.plan(guide(), at(BY_THE_INN, 4), progress)
+    H.eq(p.current and p.current.quest, KABOBS, "after an in-town rise " .. describe(p.current))
+    H.isNil(progress.townBehind)
+    -- Walking out past the core takes the baseline there: no rise yet.
+    local p2 = ns.Planner.plan(guide(), at(OUTER_TOWN, 4), progress)
+    H.eq(p2.current and p2.current.quest, KABOBS, "past the core, no new loot " .. describe(p2.current))
+  end))
+
+  H.it("a missing or other-zone position keeps the town behind you; a known one past the pad clears it", function()
+    local progress = { townBehind = "inn:Darkshire" }
+    ns.Planner.townAfterWork(nil, {}, nil, progress, DUSKWOOD)
+    H.eq(progress.townBehind, "inn:Darkshire", "no world")
+    ns.Planner.townAfterWork(nil, {}, { mapID = DUSKWOOD }, progress, DUSKWOOD)
+    H.eq(progress.townBehind, "inn:Darkshire", "no position (loading screen)")
+    ns.Planner.townAfterWork(nil, {}, { mapID = 1429, x = 50, y = 50 }, progress, DUSKWOOD)
+    H.eq(progress.townBehind, "inn:Darkshire", "another zone")
+    ns.Planner.townAfterWork(nil, {}, { mapID = DUSKWOOD, x = 82.0, y = 70.0 }, progress, DUSKWOOD)
+    H.isNil(progress.townBehind, "known position out of town")
+  end)
 end)
