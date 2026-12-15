@@ -2542,7 +2542,7 @@ end
 -- within TOWN_STOP_MAX_YARDS of you. Grey, over-level, elite (solo) and
 -- unverified steps keep their own weight.
 function Planner.isTownStop(step, world, town)
-  if not town or not step or step.optional or step.vendorStop then
+  if not town or town.behind or not step or step.optional or step.vendorStop then
     return false
   end
   if step.kind ~= "turnin" and step.kind ~= "accept" then
@@ -2586,6 +2586,87 @@ function Planner.isOutOfTownObjective(step, town)
     return false
   end
   return townYards(town, w.mapID or town.where.mapID, w.x, w.y) > radius
+end
+
+-- 0.17.57: you stand inside the area of a required objective in ranked
+-- (the "In area" state). Optional, deferred, grey, unverified and
+-- deprioritized objectives do not count.
+function Planner.inObjectiveArea(ranked, world)
+  if not ranked or not world or not world.x or not ns.Areas or not ns.Areas.inArea then
+    return false
+  end
+  local here = Planner.zoneMapID(world.mapID) or world.mapID
+  for i = 1, #ranked do
+    local st = ranked[i].step
+    if st and (st.kind == "complete" or st.kind == "use") and not st.optional
+      and type(st.area) == "table" and #st.area > 0
+      and not Planner.isDeferred(st, world) and not Planner.isGrey(st, world)
+      and not Planner.isLowConfidence(st, world) and not Planner.shouldDeprioritize(st, world)
+      and ns.Areas.inArea(st.area, world.x, world.y, here) then
+      return true
+    end
+  end
+  return false
+end
+
+-- Kill, loot and object counts per quest in the log, for "objective
+-- progress since the town stops led". Talk and event objectives are left
+-- out: those are done in town.
+local function objectiveCounts(world)
+  local counts = {}
+  for questID, q in pairs(world and world.onQuest or {}) do
+    local sum = 0
+    for _, o in ipairs(q.objectives or {}) do
+      if (o.type == "item" or o.type == "monster" or o.type == "object") and o.numFulfilled then
+        sum = sum + o.numFulfilled
+      end
+    end
+    counts[questID] = sum
+  end
+  return counts
+end
+
+-- 0.17.57: town stops lead only until you are out working. Gregg stood
+-- among the Duskwood spiders 249 yd from the Darkshire innkeeper, inside
+-- the town radius, and was sent back for a pickup. Once you stand in an
+-- objective's area, or a kill or loot count has risen since the last
+-- plan in which the town stops led, the town is "behind you"
+-- (progress.townBehind = its key) and its stops keep their own weight
+-- until you leave it (radius + TOWN_EXIT_PAD) and come back. Only the
+-- stops lose their lead: objectives outside the town still rank after
+-- objectives inside it, as before.
+-- Returns the town for the town rule, marked behind = true when behind.
+function Planner.townAfterWork(town, ranked, world, progress)
+  if not progress then
+    return town
+  end
+  if not town then
+    progress.townBehind, progress.townCounts = nil, nil
+    return nil
+  end
+  local counts = objectiveCounts(world)
+  local behind = progress.townBehind == town.key or Planner.inObjectiveArea(ranked, world)
+  if not behind and progress.townCounts and progress.townCounts.key == town.key then
+    for questID, n in pairs(counts) do
+      local before = progress.townCounts.counts[questID]
+      if before and n > before then
+        behind = true
+        break
+      end
+    end
+  end
+  if behind then
+    progress.townBehind, progress.townCounts = town.key, nil
+    local copy = {}
+    for k, v in pairs(town) do
+      copy[k] = v
+    end
+    copy.behind = true
+    return copy
+  end
+  progress.townBehind = nil
+  progress.townCounts = { key = town.key, counts = counts }
+  return town
 end
 
 -- The rank weight after the town rule; unchanged outside a town.
@@ -3929,7 +4010,11 @@ function Planner.plan(guide, world, progress, reasons)
   -- 0.17.35: the town you stand in, read once from the player position
   -- (not the Next anchor), so the town rule ranks Next the same way.
   -- The town of the last pick lasts a little past its radius (exit pad).
-  local town = Planner.currentTown(from, focus, progress and progress.lastTownAnchor)
+  -- 0.17.57: a town left behind for objective work also lasts to the
+  -- exit pad, so its stops wait for the next pass through it.
+  local town = Planner.currentTown(from, focus,
+    progress and (progress.lastTownAnchor or progress.townBehind))
+  town = Planner.townAfterWork(town, ranked, from, progress)
   local function decorate(fromPos)
     for i = 1, #ranked do
       -- 0.16.7 sliced re-plan safe point. A heavy body (score, holds,

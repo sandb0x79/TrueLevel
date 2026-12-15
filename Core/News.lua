@@ -1,5 +1,5 @@
 --[[
-  What's new notes (0.17.56).
+  What's new notes (0.17.57).
 
   After an update, one short chat line per version the player has not seen
   yet. NOTES is the only data: add a row at the top for each release.
@@ -13,6 +13,7 @@ ns.News = News
 
 -- Newest first. One plain-words line each, player language.
 News.NOTES = {
+  { v = "0.17.57", text = "Walking out of town to do a quest no longer sends you back for a pickup or turn-in there: once you are in a quest's area, or have killed or looted for a quest since leaving, the town's stops wait until you next come through town and show as Pick up lines meanwhile." },
   { v = "0.17.56", text = "A quest started by an item a mob drops no longer says \"Talk to\" that mob: the arrow says \"Kill <mob> for the starting item\" (or \"Loot <chest>\"), it no longer turns into the arrived-beside-an-NPC arrow, and the arrow and the window now name the same mob, the one whose spot you are sent to." },
   { v = "0.17.55", text = "A quest that only leads you to another one (The Hermit, which sends you to Supplies from Darkshire) is no longer suggested once you have that other quest or have done it, and a quest giver whose quest list no longer has a quest now sets it aside, even one she offered you before; it comes back after your next turn-in. Darkshire quests are also listed in Duskwood again, not Deadwind Pass." },
   { v = "0.17.54", text = "Solo, an elite quest no longer keeps you in its zone while other on-level work waits elsewhere (Shadow Magic at Stonewatch over Eight-Legged Menaces in Duskwood), and the Lakeshire flight master is where she stands on this server. Flight masters you open the map at are remembered where you saw them." },
