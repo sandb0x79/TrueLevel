@@ -350,6 +350,12 @@ function Display.isTalkStep(step)
   if step.crossContinent or step.travelCaption then
     return false
   end
+  -- 0.17.56: a mob to kill or a thing to loot (an item start) is not
+  -- someone to talk to; fixed object givers and enders keep the arrival
+  -- down-arrow.
+  if step.itemStart then
+    return false
+  end
   return true
 end
 
@@ -530,6 +536,13 @@ function Display.arrowObjective(step, world)
   local npc = step.where and step.where.npc
   if npc and npc ~= "" then
     if kind == "accept" or kind == "turnin" or kind == "complete" then
+      -- 0.17.56: an item start's where is a mob or a thing to loot, never
+      -- an NPC to talk to; the caption names the same dropper the window
+      -- text does ("Loot the starting item from <mob>").
+      if kind == "accept" and step.itemStart and not Display.isObjectGiver(step) then
+        local cap = step.dropMob and ("Kill " .. npc .. " for the starting item") or ("Loot " .. npc)
+        return Display.truncateEllipsis(cap, 40)
+      end
       local verb = Display.isObjectGiver(step) and "Click " or "Talk to "
       return Display.truncateEllipsis(verb .. npc, 40)
     end
