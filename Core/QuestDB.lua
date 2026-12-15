@@ -1639,18 +1639,22 @@ function QuestDB.aimNearestSpot(step, live)
   if best.kind == "npc" and row then
     w.npcId = best.owner
     w.npc = row[1]
-  elseif best.kind == "drop" and step.dropMob and row and row[1] and row[1] ~= w.npc then
+  elseif best.kind == "drop" and step.dropMob and row and row[1] then
     -- An item start pools every dropper's spawns; the text names the one
     -- the arrow points at.
-    w.npc = row[1]
     w.dropNpcId = best.owner
-    step.text = dropStartText(row[1], step.title or "")
+    if row[1] ~= w.npc then
+      w.npc = row[1]
+      step.text = dropStartText(row[1], step.title or "")
+    end
   elseif best.kind == "dropobj" and step.dropObject then
     -- 0.17.56: the same for an item only objects hold (a chest, a crate).
     local orow = D and D.O and D.O[best.owner]
+    if orow and orow[1] then
+      w.dropObjId = best.owner
+    end
     if orow and orow[1] and orow[1] ~= w.npc then
       w.npc = orow[1]
-      w.dropObjId = best.owner
       step.text = "Loot " .. orow[1] .. " (starts " .. (step.title or "") .. ")."
     end
   end
@@ -2618,7 +2622,8 @@ function QuestDB.makeStep(kind, id, world)
     local N, O = ns._QD and ns._QD.N, ns._QD and ns._QD.O
     local dropNpc = where and where.dropNpcId and N and N[where.dropNpcId] and N[where.dropNpcId][1]
     local dropObj = where and where.dropObjId and O and O[where.dropObjId] and O[where.dropObjId][1]
-    local mob = dropNpc or (not dropObj and QuestDB.startDropMobName(id, world)) or nil
+    local tagged = where and (where.dropNpcId or where.dropObjId)
+    local mob = dropNpc or (not tagged and QuestDB.startDropMobName(id, world)) or nil
     if obj then
       step.text = "Loot " .. obj .. " (starts " .. q[1] .. ")."
       if where and (not where.npc or where.npc == "") then

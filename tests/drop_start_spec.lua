@@ -90,7 +90,8 @@ H.describe("0.17.56 an item start never says Talk to", function()
       where = { mapID = 1434, x = 43.7, y = 9.4, npc = "Bookie Herod's Records" },
     }
     H.eq(D.arrowObjective(obj, {}), "Click Bookie Herod's Records")
-    H.isTrue(not D.isTalkStep(obj), "an object ender is not a talk step")
+    H.isTrue(D.isTalkStep(obj), "an object giver or ender is still a talk step")
+    H.isTrue(not D.isTalkStep({ kind = "accept", itemStart = true, where = { mapID = 1434, x = 43.7, y = 9.4, npc = "Flesh Eater" } }), "an item start is not a talk step")
     local npc = { kind = "accept", where = { mapID = 1434, x = 43.7, y = 9.4, npc = "Lieutenant Doren", object = false } }
     H.eq(D.arrowObjective(npc, {}), "Talk to Lieutenant Doren")
     H.isTrue(D.isTalkStep(npc), "negative control: an NPC giver is a talk step")

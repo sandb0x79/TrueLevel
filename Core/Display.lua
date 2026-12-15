@@ -350,9 +350,10 @@ function Display.isTalkStep(step)
   if step.crossContinent or step.travelCaption then
     return false
   end
-  -- 0.17.56: a mob to kill, a thing to loot (an item start) or an object
-  -- to click (an object giver or ender) is not someone to talk to.
-  if step.itemStart or Display.isObjectGiver(step) then
+  -- 0.17.56: a mob to kill or a thing to loot (an item start) is not
+  -- someone to talk to; fixed object givers and enders keep the arrival
+  -- down-arrow.
+  if step.itemStart then
     return false
   end
   return true
