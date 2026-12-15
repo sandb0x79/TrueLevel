@@ -67,12 +67,13 @@ local function anyPickup(r, quest)
   return false
 end
 
-local function talk(w, available, fullList, emptyChecked)
+local function talk(w, available, fullList, emptyChecked, dialogQuestID, frameOnly)
   local saved = { App = ns.App, lastWorld = ns.lastWorld }
   ns.App = { activeGuide = function() return guide() end }
   ns.lastWorld = w
   local ok, err = pcall(function()
-    ns.Availability.onDialogue(w, available, ELAINE, "Elaine Carevin", nil, fullList, emptyChecked)
+    ns.Availability.onDialogue(w, available, ELAINE, "Elaine Carevin", dialogQuestID, fullList, emptyChecked,
+      frameOnly)
   end)
   ns.App, ns.lastWorld = saved.App, saved.lastWorld
   if not ok then
@@ -175,5 +176,190 @@ H.describe("0.17.55 (b) a giver's whole list without a confirmed quest marks it"
     talk(w, { { questID = HERMIT, title = "The Hermit" } }, true)
     H.isNil(ns.Availability.getMark(HERMIT))
     H.isTrue(ns.Availability.isConfirmed(HERMIT))
+  end)
+end)
+
+-- Review fix 1: only a list that could have matched by id voids an offer.
+H.describe("0.17.55 review: weak whole-offer signals keep an old offer", function()
+  H.it("a titles-only list without it keeps the confirmation (a title can miss)", function()
+    resetChar()
+    local w = darkshire(false)
+    ns.Availability.confirm(HERMIT)
+    talk(w, { { title = "Something Else" } }, true)
+    H.isTrue(ns.Availability.isConfirmed(HERMIT), "titles-only list voided the offer")
+    H.isNil(ns.Availability.getMark(HERMIT))
+  end)
+
+  H.it("a quest frame opened straight from the NPC keeps the confirmation", function()
+    resetChar()
+    local w = darkshire(false)
+    ns.Availability.confirm(HERMIT)
+    talk(w, { { questID = 99999 } }, true, nil, 99999, true)
+    H.isTrue(ns.Availability.isConfirmed(HERMIT), "frame-only open voided the offer")
+    H.isNil(ns.Availability.getMark(HERMIT))
+  end)
+
+  H.it("an id-bearing whole list without it still voids the offer (control)", function()
+    resetChar()
+    local w = darkshire(false)
+    ns.Availability.confirm(HERMIT)
+    talk(w, { { questID = 99999, title = "Something Else" } }, true)
+    H.isFalse(ns.Availability.isConfirmed(HERMIT))
+    H.notNil(ns.Availability.getMark(HERMIT))
+  end)
+end)
+
+-- Review fix 3: a turn-in after the mark may satisfy what the giver waited on.
+H.describe("0.17.55 review: a not-offered mark lapses when a quest is turned in", function()
+  local function withDone(ids)
+    local w = darkshire(false)
+    for i = 1, #ids do
+      w.completed[ids[i]] = true
+    end
+    return w
+  end
+
+  H.it("the mark keeps while the completed count is unchanged", function()
+    resetChar()
+    local w = withDone({ 33 })
+    talk(w, { { questID = 99999, title = "Something Else" } }, true)
+    H.eq(ns.Availability.getMark(HERMIT).done, 1, "mark stamped with the completed count")
+    H.eq(ns.Availability.pickupBlocked(HERMIT, withDone({ 33 })), "not-offered")
+  end)
+
+  H.it("one more turn-in lapses the mark and the pickup comes back", function()
+    resetChar()
+    talk(withDone({ 33 }), { { questID = 99999, title = "Something Else" } }, true)
+    H.isNil(ns.Availability.pickupBlocked(HERMIT, withDone({ 33, 34 })), "mark held after a turn-in")
+    H.isNil(ns.Availability.getMark(HERMIT))
+  end)
+
+  H.it("a breadcrumb whose target is done stays gone (breadcrumbGone answers first)", function()
+    resetChar()
+    talk(darkshire(false), { { questID = 99999, title = "Something Else" } }, true)
+    H.eq(ns.Availability.pickupBlocked(HERMIT, darkshire(true)), "breadcrumb")
+  end)
+
+  H.it("an old mark with no stamp keeps", function()
+    resetChar()
+    ns.Availability.mark(HERMIT, "not-offered", { level = 23, npc = ELAINE })
+    H.eq(ns.Availability.pickupBlocked(HERMIT, withDone({ 33, 34 })), "not-offered")
+  end)
+end)
+
+-- Review fix 2: the map indexes file a starter by the quest's stored zone.
+local QD = ns.QuestDB
+
+-- Does map m legitimately list quest id? m is the stored quest zone q[6],
+-- or (for a giver spawn that is not on q[6]) a map whose rectangle holds it.
+local function spawnOn(ui, x, y, m)
+  return ui == m or QD.remapPointRect(ui, x, y, m) == m
+end
+
+local function listingOk(id, m)
+  local q = QD.row(id)
+  if q[6] == m then
+    return true
+  end
+  local N = ns._QD.N
+  for i = 1, #q[9] do
+    local packed = N[q[9][i]] and N[q[9][i]][2]
+    for j = 1, type(packed) == "table" and #packed or 0 do
+      local pts = packed[j][2]
+      local x = type(pts) == "table" and pts[1] and pts[1][1]
+      local y = type(pts) == "table" and pts[1] and pts[1][2]
+      if x and not (q[6] and spawnOn(packed[j][1], x, y, q[6])) and spawnOn(packed[j][1], x, y, m) then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+-- Every listing an index gives: lister(m) -> quest ids on map m.
+local function badListings(lister)
+  local bad, ids = 0, {}
+  for m in pairs(ns._QD.B) do
+    local list = lister(m) or {}
+    for i = 1, #list do
+      local q = QD.row(list[i])
+      if q and type(q[9]) == "table" and #q[9] > 0 and (type(q[10]) ~= "table" or #q[10] == 0)
+        and not listingOk(list[i], m) then
+        bad = bad + 1
+        ids[list[i] .. "@" .. m] = true
+      end
+    end
+  end
+  return bad, ids
+end
+
+-- The pre-fix index: every giver spawn under its smallest rectangle.
+local function oldLister()
+  local byMap = {}
+  for id, q in pairs(ns._QD.Q) do
+    if type(q[9]) == "table" then
+      for i = 1, #q[9] do
+        local packed = ns._QD.N[q[9][i]] and ns._QD.N[q[9][i]][2]
+        for j = 1, type(packed) == "table" and #packed or 0 do
+          local pts = packed[j][2]
+          local x = type(pts) == "table" and pts[1] and pts[1][1]
+          local y = type(pts) == "table" and pts[1] and pts[1][2]
+          local m = QD.remapPointRect(packed[j][1], x, y, q[6])
+          if m then
+            byMap[m] = byMap[m] or {}
+            byMap[m][id] = true
+          end
+        end
+      end
+    end
+  end
+  return function(m)
+    local out = {}
+    for id in pairs(byMap[m] or {}) do
+      out[#out + 1] = id
+    end
+    return out
+  end
+end
+
+H.describe("0.17.55 review: a starter is listed where its giver stands", function()
+  H.it("The Hermit starts in Duskwood, not Deadwind Pass", function()
+    QD.resetZoneLabels()
+    local function has(list, id)
+      for i = 1, list and #list or 0 do
+        if list[i] == id then
+          return true
+        end
+      end
+      return false
+    end
+    H.isTrue(has(QD.questsStartingOn(DUSKWOOD), HERMIT), "Hermit not on Duskwood")
+    H.isFalse(has(QD.questsStartingOn(1430), HERMIT), "Hermit listed on Deadwind Pass")
+  end)
+
+  H.it("Elaine Carevin is a Duskwood giver, not a Deadwind Pass one", function()
+    ns.Planner.resetTownCaches()
+    local function has(list)
+      for i = 1, #list do
+        if list[i].npc == ELAINE then
+          return true
+        end
+      end
+      return false
+    end
+    H.isTrue(has(ns.Planner.giversOn(DUSKWOOD)), "Elaine not on Duskwood")
+    H.isFalse(has(ns.Planner.giversOn(1430)), "Elaine on Deadwind Pass")
+  end)
+
+  H.it("guard: every NPC-started quest is listed on its stored zone or a map holding its giver", function()
+    QD.resetZoneLabels()
+    local bad = badListings(QD.questsStartingOn)
+    H.eq(bad, 0, "quests listed under a map that merely overlaps")
+  end)
+
+  H.it("negative control: the smallest-rectangle index fails the guard", function()
+    local bad, ids = badListings(oldLister())
+    H.isTrue(bad > 0, "guard cannot fail")
+    H.isTrue(ids[HERMIT .. "@1430"], "Hermit@Deadwind not caught")
   end)
 end)

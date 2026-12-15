@@ -819,6 +819,9 @@ function QuestDB.zoneQuests(mapID)
 end
 
 local startersByMap
+-- map -> { { id, rec } }: starter spawns two or more rectangles hold, filed
+-- under each holder and settled when that map is read (questsStartingOn).
+local startersHeld
 
 local function addStarterMap(id, ui)
   if not id or not ui then
@@ -842,9 +845,9 @@ local function indexStarters()
   if startersByMap or not QuestDB.ready() then
     return
   end
-  startersByMap = {}
+  startersByMap, startersHeld = {}, {}
   local Q, N, O = ns._QD.Q, ns._QD.N, ns._QD.O
-  local function walk(ids, lookup, id, prefer)
+  local function walk(ids, lookup, id, zones)
     if type(ids) ~= "table" or not lookup then
       return
     end
@@ -856,26 +859,57 @@ local function indexStarters()
           local pts = packed[j][2]
           local x = type(pts) == "table" and pts[1] and pts[1][1]
           local y = type(pts) == "table" and pts[1] and pts[1][2]
-          -- 0.17.48: smallest rectangle, no client asks (remapPointRect).
-          local ui = QuestDB.remapPointRect(packed[j][1], x, y, prefer)
-          addStarterMap(id, ui)
+          -- 0.17.55 (review): the quest's stored zone when the spawn is on
+          -- it, else the spawn's own map; a point several rectangles hold
+          -- is settled when its map is read (QuestDB.indexPoint).
+          local ui, rec = QuestDB.indexPoint(packed[j][1], x, y, zones)
+          if ui then
+            addStarterMap(id, ui)
+          elseif rec then
+            for m in pairs(rec.holders) do
+              local list = startersHeld[m] or {}
+              startersHeld[m] = list
+              list[#list + 1] = { id = id, rec = rec }
+            end
+          end
         end
       end
     end
   end
   for id, q in pairs(Q) do
-    local prefer = q[6]
-    walk(q[9], N, id, prefer)
-    walk(q[10], O, id, prefer)
+    local zones = q[6] and { q[6] } or nil
+    walk(q[9], N, id, zones)
+    walk(q[10], O, id, zones)
   end
 end
 
+-- Quest ids that start on this map. Building the index asks the client
+-- nothing; reading a map settles only the points whose rectangles include
+-- it (once each per session, settleRecord), so a Darkshire giver whose
+-- spawn Deadwind Pass's rectangle also holds is not listed in Deadwind.
 function QuestDB.questsStartingOn(mapID)
   indexStarters()
   if not startersByMap or not mapID then
     return nil
   end
-  return startersByMap[mapID]
+  local firm = startersByMap[mapID]
+  local held = startersHeld[mapID]
+  if not held then
+    return firm
+  end
+  local out, seen = {}, {}
+  for i = 1, firm and #firm or 0 do
+    out[#out + 1] = firm[i]
+    seen[firm[i]] = true
+  end
+  for i = 1, #held do
+    local h = held[i]
+    if not seen[h.id] and QuestDB.settleIndexed(h.rec) == mapID then
+      seen[h.id] = true
+      out[#out + 1] = h.id
+    end
+  end
+  return #out > 0 and out or nil
 end
 
 -- Quest ids this NPC starts (field 9). Availability.onDialogue uses it to
@@ -1171,6 +1205,41 @@ function QuestDB.remapPointRect(ui, x, y, preferMap)
   return r[1], r[2], r[3]
 end
 
+-- 0.17.55 (review): where a whole-DB index files one stored spawn point,
+-- the rule starterWhere follows. `zones` lists the stored quest zones
+-- (q[6]) that apply: a spawn stored on one of them, or inside its
+-- rectangle, files there (Elaine Carevin, stored on Duskwood at 75.3,
+-- 48.7, is Duskwood, though Deadwind Pass's smaller rectangle holds her
+-- too). Otherwise the spawn's own map: returns ui, x, y when one rectangle
+-- holds the point, else nil plus the remap record, for the caller to
+-- settle (QuestDB.settleIndexed) when a map that holds it is read.
+function QuestDB.indexPoint(ui, x, y, zones)
+  if type(zones) == "table" then
+    for i = 1, #zones do
+      if zones[i] == ui then
+        return ui, x, y
+      end
+    end
+    for i = 1, #zones do
+      local r = remapRecord(ui, x, y, zones[i])
+      if r[1] == zones[i] then
+        return r[1], r[2], r[3]
+      end
+    end
+  end
+  local r = remapRecord(ui, x, y)
+  if r.holders then
+    return nil, r
+  end
+  return r[1], r[2], r[3]
+end
+
+-- The 0.17.48 settle of an index record from QuestDB.indexPoint: the zone
+-- the client names when it is a holder, else the smallest rectangle.
+function QuestDB.settleIndexed(r)
+  return settleRecord(r)
+end
+
 local function playerZoneOf(world)
   local mapID = world and world.mapID
   if ns.Planner and ns.Planner.zoneMapID then
@@ -1221,7 +1290,7 @@ function QuestDB.resetZoneLabels()
   clientZones = {}
   remapMemo, remapMemoSize = {}, 0
   remappedCache = setmetatable({}, { __mode = "k" })
-  startersByMap = nil
+  startersByMap, startersHeld = nil, nil
 end
 
 -- Returns the chosen point and the index into packed it came from, so a

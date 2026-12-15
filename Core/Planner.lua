@@ -2194,7 +2194,7 @@ end
 -- Quest givers and enders per map: { [mapID] = { { npc, x, y, side } } },
 -- read once from the quest DB. side is "Alliance" or "Horde" when every
 -- quest the NPC starts or ends is for that side only, else nil.
-local giversByMap, giversFor
+local giversByMap, giversHeld, giversFor
 local function questGivers()
   local QD = ns._QD
   local Q, N = QD and QD.Q, QD and QD.N
@@ -2205,7 +2205,8 @@ local function questGivers()
     return giversByMap
   end
   local sides = {} -- npc -> "Alliance" / "Horde" / "both"
-  local function note(ids, side)
+  local zoneSets = {} -- npc -> { [stored quest zone q[6]] = true }
+  local function note(ids, side, zone)
     if type(ids) ~= "table" then
       return
     end
@@ -2216,48 +2217,95 @@ local function questGivers()
       elseif was ~= side then
         sides[ids[i]] = "both"
       end
+      if zone then
+        local set = zoneSets[ids[i]] or {}
+        zoneSets[ids[i]] = set
+        set[zone] = true
+      end
     end
   end
   for _, q in pairs(Q) do
     local side = ns.QuestDB.factionOf(q[4])
-    note(q[9], side)
-    note(q[12], side)
+    note(q[9], side, q[6])
+    note(q[12], side, q[6])
   end
   local ids = {}
   for npc in pairs(sides) do
     ids[#ids + 1] = npc
   end
   table.sort(ids)
-  local byMap = {}
+  local byMap, held = {}, {}
   for i = 1, #ids do
     local npc = ids[i]
     local row = N[npc]
     local packed = row and row[2]
     if type(packed) == "table" then
       local seen = {}
+      local zones = {}
+      for z in pairs(zoneSets[npc] or {}) do
+        zones[#zones + 1] = z
+      end
+      table.sort(zones)
+      local side = sides[npc]
+      side = side ~= "both" and side or nil
       for j = 1, #packed do
         local pts = packed[j][2]
         local x = type(pts) == "table" and pts[1] and pts[1][1]
         local y = type(pts) == "table" and pts[1] and pts[1][2]
         if x and y then
-          -- 0.17.48: a whole-DB index, so the smallest rectangle decides
-          -- and the client is not asked (QuestDB.remapPointRect).
-          local remap = ns.QuestDB.remapPointRect or ns.QuestDB.remapPoint
-          local ui, rx, ry = remap(packed[j][1], x, y)
-          ui, rx, ry = ui or packed[j][1], rx or x, ry or y
-          if ui and not seen[ui] then
-            seen[ui] = true
-            local list = byMap[ui] or {}
-            byMap[ui] = list
-            local side = sides[npc]
-            list[#list + 1] = { npc = npc, x = rx, y = ry, side = side ~= "both" and side or nil }
+          -- 0.17.55 (review): a whole-DB index, so the client is not asked
+          -- here. A spawn on a stored zone of one of the NPC's quests files
+          -- there; else its own map, and a point several rectangles hold
+          -- is settled when its map is read (Planner.giversOn).
+          local ui, rx, ry = ns.QuestDB.indexPoint(packed[j][1], x, y, zones)
+          if ui then
+            if not seen[ui] then
+              seen[ui] = true
+              local list = byMap[ui] or {}
+              byMap[ui] = list
+              list[#list + 1] = { npc = npc, x = rx or x, y = ry or y, side = side }
+            end
+          elseif rx then
+            for m in pairs(rx.holders) do
+              local list = held[m] or {}
+              held[m] = list
+              list[#list + 1] = { npc = npc, rec = rx, side = side }
+            end
           end
         end
       end
     end
   end
-  giversByMap, giversFor = byMap, Q
+  giversByMap, giversHeld, giversFor = byMap, held, Q
   return byMap
+end
+
+-- Quest givers and enders standing on one map: the firm entries of
+-- questGivers plus the overlapping-rectangle spawns the client (or, with
+-- no answer, the smallest rectangle) settles onto this map.
+function Planner.giversOn(mapID)
+  local byMap = questGivers()
+  local firm = byMap[mapID] or {}
+  local held = giversHeld and giversHeld[mapID]
+  if not held then
+    return firm
+  end
+  local out, seen = {}, {}
+  for i = 1, #firm do
+    out[#out + 1] = firm[i]
+    seen[firm[i].npc] = true
+  end
+  for i = 1, #held do
+    local h = held[i]
+    if not seen[h.npc] then
+      local ui, x, y = ns.QuestDB.settleIndexed(h.rec)
+      if ui == mapID then
+        seen[h.npc] = true
+        out[#out + 1] = { npc = h.npc, x = x, y = y, side = h.side }
+      end
+    end
+  end
+  return out
 end
 
 -- Quest hubs on one map, built once per map and cached: clusters of at
@@ -2305,11 +2353,10 @@ function Planner.questHubs(mapID)
   if ns.Compat and (ns.Compat.inCombat() or ns.Compat.inCombatLockdown()) then
     return {}
   end
-  local givers = questGivers()
+  local pts = Planner.giversOn(mapID)
   if hubsFor ~= giversFor or hubsFor == nil then
     hubsByMap, hubsFor = {}, giversFor
   end
-  local pts = givers[mapID] or {}
   local R = Planner.HUB_MEMBER_YARDS
   local R2 = R * R
   local cell = math.max(R, 1)
@@ -2432,7 +2479,7 @@ end
 -- Specs that swap ns._QD, the innkeeper table or HUB_* call this.
 function Planner.resetTownCaches()
   innNamesByZone, innNamesFor = nil, nil
-  giversByMap, giversFor = nil, nil
+  giversByMap, giversHeld, giversFor = nil, nil, nil
   hubsByMap, hubsFor = {}, nil
 end
 
