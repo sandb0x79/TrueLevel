@@ -114,5 +114,6 @@ dofile(root .. "/tests/flightmaster_spec.lua")
 dofile(root .. "/tests/absent_any_giver_spec.lua")
 dofile(root .. "/tests/event_quests_r2_spec.lua")
 dofile(root .. "/tests/trainer_spellbook_spec.lua")
+dofile(root .. "/tests/hermit_spec.lua")
 
 harness.summary()

@@ -239,13 +239,22 @@ H.describe("0.17.48 zone labels from the client", function()
     H.isTrue(near(w.x, w.y, 46.3, 73.9, 0.3), string.format("nearest point %s,%s", tostring(w.x), tostring(w.y)))
   end)
 
-  H.it("the whole-DB starter index asks the client nothing", function()
+  -- 0.17.55 (review): building the index still asks nothing; reading one
+  -- map settles only the spawns whose rectangles include it (as firstPoint
+  -- settles a compared point), each once per session.
+  H.it("the whole-DB starter index asks nothing to build, and a map read asks once", function()
     install()
+    QD.questsStartingOn(nil)
+    local built = asks()
     local ids = QD.questsStartingOn(BARRENS)
-    local n = asks()
+    local first = asks()
+    QD.questsStartingOn(BARRENS)
+    local again = asks()
     restore()
     H.isTrue(ids and #ids > 0, "Barrens starters indexed")
-    H.eq(n, 0, "no ask while indexing")
+    H.eq(built, 0, "no ask while indexing")
+    H.isTrue(first > 0 and first < 200, "a read asks only about overlapping points: " .. first)
+    H.eq(again, first, "a second read asks nothing new")
   end)
 
   H.it("a point one rectangle holds issues no client call", function()

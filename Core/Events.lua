@@ -394,15 +394,19 @@ local function noteDialogue(reason)
   -- mark the others missing. A quest frame opened directly from a real NPC
   -- (no list this interaction) IS the whole offer: just that one quest.
   local fullList = isList
+  local frameOnly = false
   if not isList and not listSeen and dialogQuestID and C and C.unitNpcId
     and (C.unitNpcId("questnpc") or C.unitNpcId("npc")) then
     available = { { questID = dialogQuestID } }
     fullList = true
+    -- It may mark the others, never void an old offer: the client can show
+    -- one quest's detail for an NPC that has more (Availability.onDialogue).
+    frameOnly = true
   end
   -- Any newer window voids a pending empty-list re-check.
   emptyRecheckToken = emptyRecheckToken + 1
   if ns.Availability and ns.Availability.onDialogue then
-    ns.Availability.onDialogue(world, available, npcId, npcName, dialogQuestID, fullList)
+    ns.Availability.onDialogue(world, available, npcId, npcName, dialogQuestID, fullList, nil, frameOnly)
   end
   -- 0.17.33: what the last window said, for /tl probe.
   local last = {

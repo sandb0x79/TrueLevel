@@ -819,6 +819,9 @@ function QuestDB.zoneQuests(mapID)
 end
 
 local startersByMap
+-- map -> { { id, rec } }: starter spawns two or more rectangles hold, filed
+-- under each holder and settled when that map is read (questsStartingOn).
+local startersHeld
 
 local function addStarterMap(id, ui)
   if not id or not ui then
@@ -842,9 +845,9 @@ local function indexStarters()
   if startersByMap or not QuestDB.ready() then
     return
   end
-  startersByMap = {}
+  startersByMap, startersHeld = {}, {}
   local Q, N, O = ns._QD.Q, ns._QD.N, ns._QD.O
-  local function walk(ids, lookup, id, prefer)
+  local function walk(ids, lookup, id, zones)
     if type(ids) ~= "table" or not lookup then
       return
     end
@@ -856,50 +859,91 @@ local function indexStarters()
           local pts = packed[j][2]
           local x = type(pts) == "table" and pts[1] and pts[1][1]
           local y = type(pts) == "table" and pts[1] and pts[1][2]
-          -- 0.17.48: smallest rectangle, no client asks (remapPointRect).
-          local ui = QuestDB.remapPointRect(packed[j][1], x, y, prefer)
-          addStarterMap(id, ui)
+          -- 0.17.55 (review): the quest's stored zone when the spawn is on
+          -- it, else the spawn's own map; a point several rectangles hold
+          -- is settled when its map is read (QuestDB.indexPoint).
+          local ui, rec = QuestDB.indexPoint(packed[j][1], x, y, zones)
+          if ui then
+            addStarterMap(id, ui)
+          elseif rec then
+            for m in pairs(rec.holders) do
+              local list = startersHeld[m] or {}
+              startersHeld[m] = list
+              list[#list + 1] = { id = id, rec = rec }
+            end
+          end
         end
       end
     end
   end
   for id, q in pairs(Q) do
-    local prefer = q[6]
-    walk(q[9], N, id, prefer)
-    walk(q[10], O, id, prefer)
+    local zones = q[6] and { q[6] } or nil
+    walk(q[9], N, id, zones)
+    walk(q[10], O, id, zones)
   end
 end
 
+-- Quest ids that start on this map. Building the index asks the client
+-- nothing; reading a map settles only the points whose rectangles include
+-- it (once each per session, settleRecord), so a Darkshire giver whose
+-- spawn Deadwind Pass's rectangle also holds is not listed in Deadwind.
 function QuestDB.questsStartingOn(mapID)
   indexStarters()
   if not startersByMap or not mapID then
     return nil
   end
-  return startersByMap[mapID]
+  local firm = startersByMap[mapID]
+  local held = startersHeld[mapID]
+  if not held then
+    return firm
+  end
+  local out, seen = {}, {}
+  for i = 1, firm and #firm or 0 do
+    out[#out + 1] = firm[i]
+    seen[firm[i]] = true
+  end
+  for i = 1, #held do
+    local h = held[i]
+    if not seen[h.id] and QuestDB.settleIndexed(h.rec) == mapID then
+      seen[h.id] = true
+      out[#out + 1] = h.id
+    end
+  end
+  return #out > 0 and out or nil
 end
 
--- Quest ids this NPC starts (field 9) among the quests that start on
--- mapID. Availability.onDialogue uses it to judge DB-generated pickups,
--- which are not guide steps.
-function QuestDB.startedByNpc(npcId, mapID)
-  local out = {}
-  local ids = npcId and QuestDB.questsStartingOn(mapID)
-  if not ids then
-    return out
+-- Quest ids this NPC starts (field 9). Availability.onDialogue uses it to
+-- judge DB-generated pickups, which are not guide steps.
+-- 0.17.55: by NPC id alone, from its own index. It used to read the
+-- per-map starter index, which files a spawn under the smallest map
+-- rectangle holding it: Elaine Carevin (Darkshire 75.3, 48.7) sits in
+-- Deadwind Pass's rectangle, so talking to her judged none of her quests
+-- and The Hermit was never marked not-offered (1593 quests, 588 givers).
+-- Which quests an NPC starts is not a question of where the NPC stands.
+local startersByNpc, startersByNpcQ
+
+function QuestDB.startedByNpc(npcId)
+  if not npcId or not QuestDB.ready() then
+    return {}
   end
-  for i = 1, #ids do
-    local q = QuestDB.row(ids[i])
-    local starters = q and q[9]
-    if type(starters) == "table" then
-      for j = 1, #starters do
-        if starters[j] == npcId then
-          out[#out + 1] = ids[i]
-          break
+  -- Rebuilt when the Q table is swapped (tests load fixtures).
+  if not startersByNpc or startersByNpcQ ~= ns._QD.Q then
+    startersByNpc, startersByNpcQ = {}, ns._QD.Q
+    for id, q in pairs(ns._QD.Q) do
+      local starters = q[9]
+      if type(starters) == "table" then
+        for j = 1, #starters do
+          local list = startersByNpc[starters[j]] or {}
+          startersByNpc[starters[j]] = list
+          list[#list + 1] = id
         end
       end
     end
+    for _, list in pairs(startersByNpc) do
+      table.sort(list)
+    end
   end
-  return out
+  return startersByNpc[npcId] or {}
 end
 
 function QuestDB.backbone(faction)
@@ -1161,6 +1205,41 @@ function QuestDB.remapPointRect(ui, x, y, preferMap)
   return r[1], r[2], r[3]
 end
 
+-- 0.17.55 (review): where a whole-DB index files one stored spawn point,
+-- the rule starterWhere follows. `zones` lists the stored quest zones
+-- (q[6]) that apply: a spawn stored on one of them, or inside its
+-- rectangle, files there (Elaine Carevin, stored on Duskwood at 75.3,
+-- 48.7, is Duskwood, though Deadwind Pass's smaller rectangle holds her
+-- too). Otherwise the spawn's own map: returns ui, x, y when one rectangle
+-- holds the point, else nil plus the remap record, for the caller to
+-- settle (QuestDB.settleIndexed) when a map that holds it is read.
+function QuestDB.indexPoint(ui, x, y, zones)
+  if type(zones) == "table" then
+    for i = 1, #zones do
+      if zones[i] == ui then
+        return ui, x, y
+      end
+    end
+    for i = 1, #zones do
+      local r = remapRecord(ui, x, y, zones[i])
+      if r[1] == zones[i] then
+        return r[1], r[2], r[3]
+      end
+    end
+  end
+  local r = remapRecord(ui, x, y)
+  if r.holders then
+    return nil, r
+  end
+  return r[1], r[2], r[3]
+end
+
+-- The 0.17.48 settle of an index record from QuestDB.indexPoint: the zone
+-- the client names when it is a holder, else the smallest rectangle.
+function QuestDB.settleIndexed(r)
+  return settleRecord(r)
+end
+
 local function playerZoneOf(world)
   local mapID = world and world.mapID
   if ns.Planner and ns.Planner.zoneMapID then
@@ -1211,7 +1290,7 @@ function QuestDB.resetZoneLabels()
   clientZones = {}
   remapMemo, remapMemoSize = {}, 0
   remappedCache = setmetatable({}, { __mode = "k" })
-  startersByMap = nil
+  startersByMap, startersHeld = nil, nil
 end
 
 -- Returns the chosen point and the index into packed it came from, so a
@@ -2439,6 +2518,9 @@ function QuestDB.relevantIds(world)
         end
       end
     end
+    -- 0.17.55: a breadcrumb's target too, which may start in another zone,
+    -- so breadcrumbGone sees it turned in.
+    add(QuestDB.breadcrumbTarget(extra[i]))
   end
   return list
 end
@@ -2704,7 +2786,7 @@ function QuestDB.explainAccept(id, world, skippedQuests)
     return "exclusive"
   end
   if QuestDB.breadcrumbGone(id, world) then
-    local nxt = q[8]
+    local nxt = QuestDB.breadcrumbTarget(id)
     local nname = nxt and QuestDB.name(nxt)
     if nname then
       return "breadcrumb (already have " .. nname .. ")"
@@ -2891,13 +2973,35 @@ local function listHas(arr, id)
   return false
 end
 
--- Breadcrumb: this quest's next is a real quest that does not require us
--- (Morgan Stern 1260 → Mudrock 1204), or we are exclusive with our next.
+-- 0.17.55: the quest a breadcrumb leads to, from DB/Breadcrumbs.lua
+-- (tools/build_breadcrumbs.py: quest_template.BreadcrumbForQuestId, Questie
+-- gap-fill, Forever overrides), else NextQuestInChain when isBreadcrumb
+-- infers it. The Hermit (165) leads to Supplies from Darkshire (148) with
+-- NextQuestInChain 0, so only the table knows it. Nil for a plain quest.
+function QuestDB.breadcrumbTarget(id, Q)
+  local BC = ns._QD and ns._QD.BC
+  if id and BC and BC[id] then
+    return BC[id]
+  end
+  Q = Q or (ns._QD and ns._QD.Q)
+  if id and QuestDB.isBreadcrumb(id, Q) then
+    return Q[id][8]
+  end
+  return nil
+end
+
+-- Breadcrumb: listed in DB/Breadcrumbs.lua, or this quest's next is a real
+-- quest that does not require us (Morgan Stern 1260 → Mudrock 1204), or we
+-- are exclusive with our next.
 function QuestDB.isBreadcrumb(id, Q)
   Q = Q or (ns._QD and ns._QD.Q)
   local q = Q and Q[id]
   if not q then
     return false
+  end
+  local BC = ns._QD and ns._QD.BC
+  if BC and BC[id] then
+    return true
   end
   local nxt = q[8]
   if not nxt or nxt == 0 then
@@ -2916,12 +3020,14 @@ function QuestDB.isBreadcrumb(id, Q)
   return true
 end
 
+-- The server stops offering a breadcrumb once its target is in the log or
+-- turned in.
 function QuestDB.breadcrumbGone(id, world)
-  if not QuestDB.isBreadcrumb(id) then
+  local nxt = QuestDB.breadcrumbTarget(id)
+  if not nxt then
     return false
   end
   world = world or {}
-  local nxt = QuestDB.row(id)[8]
   if ns.Engine then
     return ns.Engine.questOn(world, nxt) or ns.Engine.questDone(world, nxt)
   end

@@ -88,6 +88,36 @@ function Availability.confirm(questID)
   end
 end
 
+-- How many quests this world reads as turned in. A "not-offered" mark is
+-- stamped with it, and lapses once it grows (pickupBlocked): a turn-in may
+-- have opened the prerequisite the giver was waiting on. Cached per
+-- completed table (Snapshot builds a fresh one each capture).
+local doneCounts = setmetatable({}, { __mode = "k" })
+function Availability.doneCount(world)
+  local set = world and world.completed
+  if type(set) ~= "table" then
+    return nil
+  end
+  local n = doneCounts[set]
+  if not n then
+    n = 0
+    for _ in pairs(set) do
+      n = n + 1
+    end
+    doneCounts[set] = n
+  end
+  return n
+end
+
+-- Forget an old offer. Only a full offer list without the quest calls this
+-- (onDialogue); weaker signals (no window, absent giver) leave it alone.
+function Availability.unconfirm(questID)
+  local db = charDB()
+  if db and questID then
+    db.confirmed[questID] = nil
+  end
+end
+
 function Availability.unmark(questID)
   if questID then
     absentMarks[questID] = nil
@@ -119,6 +149,7 @@ function Availability.mark(questID, reason, extra)
   db.unavailable[questID] = {
     reason = reason or "not-offered",
     level = extra.level,
+    done = extra.done,
     npc = extra.npc,
     npcName = extra.npcName,
     via = extra.via,
@@ -244,6 +275,16 @@ function Availability.pickupBlocked(questID, world, progress)
       Availability.unmark(questID)
       return nil
     end
+    -- A turn-in since the mark may have satisfied a prerequisite the giver
+    -- was holding the quest on, so the mark lapses when the completed count
+    -- grows past its stamp (an old mark with no stamp keeps). A breadcrumb
+    -- whose target is done never gets here: breadcrumbGone answers first.
+    local nowDone = mark.done and (mark.reason or "not-offered") == "not-offered"
+      and Availability.doneCount(world)
+    if nowDone and nowDone > mark.done then
+      Availability.unmark(questID)
+      return nil
+    end
     return mark.reason or "not-offered"
   end
   return nil
@@ -303,12 +344,9 @@ local function pendingAcceptsForNpc(npcId, npcName, guide, world, progress)
   -- are not guide steps; this NPC's eligible ones count too, or an empty
   -- giver keeps "Talk to <giver>" forever (Eric Brighthammer, Kharanos).
   local Q = ns.QuestDB
+  -- 0.17.55: by NPC id, wherever the map index files the NPC's spawn.
   if npcId and Q and Q.startedByNpc and Q.eligible then
-    local mapID = world.mapID
-    if ns.Planner and ns.Planner.zoneMapID then
-      mapID = ns.Planner.zoneMapID(mapID) or mapID
-    end
-    local ids = Q.startedByNpc(npcId, mapID)
+    local ids = Q.startedByNpc(npcId)
     for i = 1, #ids do
       local id = ids[i]
       if not seen[id] and Q.eligible(id, world) and not (Q.isDungeon and Q.isDungeon(id))
@@ -334,7 +372,10 @@ end
 -- had not populated yet): it only remembers the NPC for proximityMiss.
 -- emptyChecked is true when Events re-read the still-open window a moment
 -- later and it was still empty (0.17.32): that IS the whole offer, nothing.
-function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID, fullList, emptyChecked)
+-- frameOnly is true when fullList came from a quest frame opened with no
+-- list first: it may mark, but never voids an old offer (unconfirm).
+function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID, fullList, emptyChecked,
+    frameOnly)
   world = world or ns.lastWorld or {}
   available = available or {}
   -- A window opened, so any no-dialogue watch on this NPC is void.
@@ -357,6 +398,21 @@ function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID
   local marked = false
   local anyOffered = false
   local canMark = fullList and (#available > 0 or emptyChecked == true)
+  -- Only a gossip / greeting list whose absence of the quest is certain
+  -- voids an old offer: a re-read empty list, or entries carrying quest ids
+  -- (an id match was possible). A titles-only list can miss on a title
+  -- mismatch, and a quest frame opened straight from the NPC (frameOnly)
+  -- may show one quest of several, so neither overrules a confirmation.
+  local idsSeen = false
+  for i = 1, #available do
+    if type(available[i]) == "table" and available[i].questID then
+      idsSeen = true
+      break
+    end
+  end
+  local canUnconfirm = canMark and not frameOnly
+    and (idsSeen or (#available == 0 and emptyChecked == true))
+  local done = Availability.doneCount(world)
   for i = 1, #pending do
     local step = pending[i]
     local offered = Availability.gossipHasQuest(available, step.quest, step.title)
@@ -366,8 +422,17 @@ function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID
       anyOffered = true
     elseif canMark and not Availability.inLogOrDone(step.quest, world) then
       -- A quest in the log or turned in is not an offer either way.
+      -- 0.17.55: the giver's whole list without it is a newer answer than
+      -- an old offer, so the confirmation lapses here (The Hermit, offered
+      -- once beside Deliveries to Sven, then gone once Supplies from
+      -- Darkshire was done). A later offer confirms it again. Only a list
+      -- that could have matched by id (canUnconfirm, above) does this.
+      if canUnconfirm then
+        Availability.unconfirm(step.quest)
+      end
       if Availability.mark(step.quest, "not-offered", {
         level = world.level,
+        done = done,
         npc = npcId,
       }) then
         marked = true
@@ -405,6 +470,7 @@ function Availability.proximityMiss(world, step)
   if npcId and emptyGossip[npcId] then
     return Availability.mark(step.quest, "not-offered", {
       level = world.level,
+      done = Availability.doneCount(world),
       npc = npcId,
     })
   end
@@ -496,6 +562,7 @@ function Availability.watchGiver(world, step, onMarked)
     npcId = npcId,
     npcName = npcName or (step.where and step.where.npc),
     level = world.level,
+    done = Availability.doneCount(world),
   }
   ns.Compat.after(Availability.GIVER_EMPTY_WAIT, function()
     if Availability.finishGiverWatch(token) and onMarked then
@@ -529,6 +596,7 @@ function Availability.finishGiverWatch(token)
   end
   return Availability.mark(w.quest, "not-offered", {
     level = w.level,
+    done = w.done,
     npc = w.npcId,
     npcName = w.npcName,
     via = "no-dialogue",

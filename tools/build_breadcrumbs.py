@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Build DB/Breadcrumbs.lua: which quests are breadcrumbs, and to what (0.17.55).
+
+The server stops offering a breadcrumb once the quest it leads to is in the
+log or turned in (The Hermit 165 leads to Supplies from Darkshire 148; after
+148 Elaine Carevin no longer offers it). DB/Quest.lua only knew a breadcrumb
+from NextQuestInChain (field 8), and tools/extract_serverdb.py never read
+quest_template.BreadcrumbForQuestId, so a breadcrumb whose NextQuestInChain
+is 0 (165, 163, 164, ...) looked like a plain pickup.
+
+Sources, in order (a later source wins):
+  1. the cMaNGOS classic-db dump (GPL-3.0): quest_template.BreadcrumbForQuestId;
+  2. --classic-fixes (Questie classicQuestFixes.lua): fills quests the dump
+     leaves at 0 (Questie's curated breadcrumbForQuestId, issue-linked);
+  3. --forever-fixes (QuestieDB foreverQuestFixes.lua): Forever's own value;
+     0 there means "not a breadcrumb on Forever" and drops the row;
+  4. tools/forever_overlay.lua `disable` ids (Fiora Longears 1132) drop.
+
+Only quest IDs that DB/Quest.lua holds, with a target it also holds, are
+written.
+
+Usage (from the addon root):
+  python3 tools/build_breadcrumbs.py --sql <serverdb>/ClassicDB_1_12_1_z2815.sql.gz \\
+    --classic-fixes <TrueLevel-data>/questie-classic/classicQuestFixes.lua \\
+    --forever-fixes <TrueLevel-data>/questiedb/foreverQuestFixes.lua --out DB
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from extract_serverdb import iter_inserts, parse_sql_tuples  # noqa: E402
+
+COL_ENTRY, COL_BREADCRUMB_FOR = 0, 25
+# Q[id][8] is NextQuestInChain in DB/Quest.lua.
+NEXT_FIELD_RE = re.compile(r'^Q\[(\d+)\]=\{"(?:[^"\\]|\\.)*",(?:[^,]*,){6}([^,]*),', re.M)
+# A quest block in a Questie fix file: "        [165] = { -- The Hermit".
+FIX_BLOCK_RE = re.compile(r"^        \[(\d+)\] = \{")
+FIX_CRUMB_RE = re.compile(r"\[questKeys\.breadcrumbForQuestId\] = (\d+)")
+OVERLAY_DISABLE_RE = re.compile(r"^    \[(\d+)\] = \{", re.M)
+
+
+def read_fix_crumbs(path):
+    """{questID: target} from a Questie fix file; target 0 = not a breadcrumb."""
+    out = {}
+    current = None
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            m = FIX_BLOCK_RE.match(line)
+            if m:
+                current = int(m.group(1))
+                continue
+            m = FIX_CRUMB_RE.search(line)
+            if m and current is not None:
+                out[current] = int(m.group(1))
+    return out
+
+
+def overlay_disabled(path):
+    """Quest ids in the overlay's `disable = { ... }` block."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    start = text.find("disable = {")
+    if start < 0:
+        return set()
+    end = text.find("\n  },", start)
+    return set(int(x) for x in OVERLAY_DISABLE_RE.findall(text[start:end]))
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sql", required=True)
+    ap.add_argument("--classic-fixes")
+    ap.add_argument("--forever-fixes")
+    ap.add_argument("--overlay", default=os.path.join("tools", "forever_overlay.lua"))
+    ap.add_argument("--out", default="DB")
+    args = ap.parse_args(argv)
+
+    with open(os.path.join(args.out, "Quest.lua"), encoding="utf-8") as f:
+        text = f.read()
+    known = set(int(m) for m in re.findall(r"^Q\[(\d+)\]", text, re.M))
+    next_of = {}
+    for m in NEXT_FIELD_RE.finditer(text):
+        try:
+            next_of[int(m.group(1))] = int(m.group(2))
+        except ValueError:
+            next_of[int(m.group(1))] = 0
+
+    def usable(q, t):
+        return q in known and t in known
+
+    crumbs = {}
+    for _table, stmt in iter_inserts(args.sql, {"quest_template"}):
+        vs = stmt.find("VALUES")
+        if vs < 0:
+            continue
+        for row in parse_sql_tuples(stmt[vs + 6:]):
+            try:
+                qid, target = int(row[COL_ENTRY]), int(row[COL_BREADCRUMB_FOR])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if target > 0:
+                crumbs[qid] = target
+    n_dump = sum(1 for q, t in crumbs.items() if usable(q, t))
+
+    n_classic = 0
+    if args.classic_fixes:
+        for q, t in read_fix_crumbs(args.classic_fixes).items():
+            if t > 0 and q not in crumbs:
+                crumbs[q] = t
+                n_classic += 1 if usable(q, t) else 0
+    n_forever_drop = 0
+    if args.forever_fixes:
+        for q, t in read_fix_crumbs(args.forever_fixes).items():
+            if t > 0:
+                crumbs[q] = t
+            elif q in crumbs:
+                del crumbs[q]
+                n_forever_drop += 1
+    for q in overlay_disabled(args.overlay):
+        crumbs.pop(q, None)
+    crumbs = {q: t for q, t in crumbs.items() if usable(q, t)}
+
+    ids = sorted(crumbs)
+    new = [q for q in ids if next_of.get(q, 0) != crumbs[q]]
+    lines = [
+        "-- Generated by tools/build_breadcrumbs.py from cMaNGOS classic-db z2815",
+        "-- (GPL-3.0) quest_template.BreadcrumbForQuestId, gap-filled from Questie",
+        "-- classicQuestFixes, overridden by foreverQuestFixes and forever_overlay.",
+        "-- Do not edit by hand. [breadcrumb] = target; read by QuestDB.breadcrumbTarget.",
+        "local ns=TrueLevel",
+        "ns._QD=ns._QD or {}",
+        "local B={}",
+        "ns._QD.BC=B",
+    ]
+    for i in range(0, len(ids), 10):
+        lines.append(" ".join("B[%d]=%d" % (q, crumbs[q]) for q in ids[i:i + 10]))
+    path = os.path.join(args.out, "Breadcrumbs.lua")
+    # CRLF like the other DB/*.lua files.
+    with open(path, "w", encoding="utf-8", newline="\r\n") as f:
+        f.write("\n".join(lines) + "\n")
+    print("wrote %s: %d breadcrumbs (dump %d, classic fixes add %d, forever drops %d);"
+          " %d not already NextQuestInChain = target"
+          % (path, len(ids), n_dump, n_classic, n_forever_drop, len(new)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
