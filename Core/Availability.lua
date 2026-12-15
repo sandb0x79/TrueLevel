@@ -88,6 +88,15 @@ function Availability.confirm(questID)
   end
 end
 
+-- Forget an old offer. Only a full offer list without the quest calls this
+-- (onDialogue); weaker signals (no window, absent giver) leave it alone.
+function Availability.unconfirm(questID)
+  local db = charDB()
+  if db and questID then
+    db.confirmed[questID] = nil
+  end
+end
+
 function Availability.unmark(questID)
   if questID then
     absentMarks[questID] = nil
@@ -303,12 +312,9 @@ local function pendingAcceptsForNpc(npcId, npcName, guide, world, progress)
   -- are not guide steps; this NPC's eligible ones count too, or an empty
   -- giver keeps "Talk to <giver>" forever (Eric Brighthammer, Kharanos).
   local Q = ns.QuestDB
+  -- 0.17.55: by NPC id, wherever the map index files the NPC's spawn.
   if npcId and Q and Q.startedByNpc and Q.eligible then
-    local mapID = world.mapID
-    if ns.Planner and ns.Planner.zoneMapID then
-      mapID = ns.Planner.zoneMapID(mapID) or mapID
-    end
-    local ids = Q.startedByNpc(npcId, mapID)
+    local ids = Q.startedByNpc(npcId)
     for i = 1, #ids do
       local id = ids[i]
       if not seen[id] and Q.eligible(id, world) and not (Q.isDungeon and Q.isDungeon(id))
@@ -366,6 +372,11 @@ function Availability.onDialogue(world, available, npcId, npcName, dialogQuestID
       anyOffered = true
     elseif canMark and not Availability.inLogOrDone(step.quest, world) then
       -- A quest in the log or turned in is not an offer either way.
+      -- 0.17.55: the giver's whole list without it is a newer answer than
+      -- an old offer, so the confirmation lapses here (The Hermit, offered
+      -- once beside Deliveries to Sven, then gone once Supplies from
+      -- Darkshire was done). A later offer confirms it again.
+      Availability.unconfirm(step.quest)
       if Availability.mark(step.quest, "not-offered", {
         level = world.level,
         npc = npcId,

@@ -40,6 +40,7 @@ local files = {
   "DB/FlightMasters.lua",
   "DB/Events.lua",
   "DB/Elite.lua",
+  "DB/Breadcrumbs.lua",
   "DB/QuestSkills.lua",
   "Core/Util.lua",
   "Core/Display.lua",

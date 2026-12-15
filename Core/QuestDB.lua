@@ -878,28 +878,38 @@ function QuestDB.questsStartingOn(mapID)
   return startersByMap[mapID]
 end
 
--- Quest ids this NPC starts (field 9) among the quests that start on
--- mapID. Availability.onDialogue uses it to judge DB-generated pickups,
--- which are not guide steps.
-function QuestDB.startedByNpc(npcId, mapID)
-  local out = {}
-  local ids = npcId and QuestDB.questsStartingOn(mapID)
-  if not ids then
-    return out
+-- Quest ids this NPC starts (field 9). Availability.onDialogue uses it to
+-- judge DB-generated pickups, which are not guide steps.
+-- 0.17.55: by NPC id alone, from its own index. It used to read the
+-- per-map starter index, which files a spawn under the smallest map
+-- rectangle holding it: Elaine Carevin (Darkshire 75.3, 48.7) sits in
+-- Deadwind Pass's rectangle, so talking to her judged none of her quests
+-- and The Hermit was never marked not-offered (1593 quests, 588 givers).
+-- Which quests an NPC starts is not a question of where the NPC stands.
+local startersByNpc, startersByNpcQ
+
+function QuestDB.startedByNpc(npcId)
+  if not npcId or not QuestDB.ready() then
+    return {}
   end
-  for i = 1, #ids do
-    local q = QuestDB.row(ids[i])
-    local starters = q and q[9]
-    if type(starters) == "table" then
-      for j = 1, #starters do
-        if starters[j] == npcId then
-          out[#out + 1] = ids[i]
-          break
+  -- Rebuilt when the Q table is swapped (tests load fixtures).
+  if not startersByNpc or startersByNpcQ ~= ns._QD.Q then
+    startersByNpc, startersByNpcQ = {}, ns._QD.Q
+    for id, q in pairs(ns._QD.Q) do
+      local starters = q[9]
+      if type(starters) == "table" then
+        for j = 1, #starters do
+          local list = startersByNpc[starters[j]] or {}
+          startersByNpc[starters[j]] = list
+          list[#list + 1] = id
         end
       end
     end
+    for _, list in pairs(startersByNpc) do
+      table.sort(list)
+    end
   end
-  return out
+  return startersByNpc[npcId] or {}
 end
 
 function QuestDB.backbone(faction)
@@ -2439,6 +2449,9 @@ function QuestDB.relevantIds(world)
         end
       end
     end
+    -- 0.17.55: a breadcrumb's target too, which may start in another zone,
+    -- so breadcrumbGone sees it turned in.
+    add(QuestDB.breadcrumbTarget(extra[i]))
   end
   return list
 end
@@ -2704,7 +2717,7 @@ function QuestDB.explainAccept(id, world, skippedQuests)
     return "exclusive"
   end
   if QuestDB.breadcrumbGone(id, world) then
-    local nxt = q[8]
+    local nxt = QuestDB.breadcrumbTarget(id)
     local nname = nxt and QuestDB.name(nxt)
     if nname then
       return "breadcrumb (already have " .. nname .. ")"
@@ -2891,13 +2904,35 @@ local function listHas(arr, id)
   return false
 end
 
--- Breadcrumb: this quest's next is a real quest that does not require us
--- (Morgan Stern 1260 → Mudrock 1204), or we are exclusive with our next.
+-- 0.17.55: the quest a breadcrumb leads to, from DB/Breadcrumbs.lua
+-- (tools/build_breadcrumbs.py: quest_template.BreadcrumbForQuestId, Questie
+-- gap-fill, Forever overrides), else NextQuestInChain when isBreadcrumb
+-- infers it. The Hermit (165) leads to Supplies from Darkshire (148) with
+-- NextQuestInChain 0, so only the table knows it. Nil for a plain quest.
+function QuestDB.breadcrumbTarget(id, Q)
+  local BC = ns._QD and ns._QD.BC
+  if id and BC and BC[id] then
+    return BC[id]
+  end
+  Q = Q or (ns._QD and ns._QD.Q)
+  if id and QuestDB.isBreadcrumb(id, Q) then
+    return Q[id][8]
+  end
+  return nil
+end
+
+-- Breadcrumb: listed in DB/Breadcrumbs.lua, or this quest's next is a real
+-- quest that does not require us (Morgan Stern 1260 → Mudrock 1204), or we
+-- are exclusive with our next.
 function QuestDB.isBreadcrumb(id, Q)
   Q = Q or (ns._QD and ns._QD.Q)
   local q = Q and Q[id]
   if not q then
     return false
+  end
+  local BC = ns._QD and ns._QD.BC
+  if BC and BC[id] then
+    return true
   end
   local nxt = q[8]
   if not nxt or nxt == 0 then
@@ -2916,12 +2951,14 @@ function QuestDB.isBreadcrumb(id, Q)
   return true
 end
 
+-- The server stops offering a breadcrumb once its target is in the log or
+-- turned in.
 function QuestDB.breadcrumbGone(id, world)
-  if not QuestDB.isBreadcrumb(id) then
+  local nxt = QuestDB.breadcrumbTarget(id)
+  if not nxt then
     return false
   end
   world = world or {}
-  local nxt = QuestDB.row(id)[8]
   if ns.Engine then
     return ns.Engine.questOn(world, nxt) or ns.Engine.questDone(world, nxt)
   end

@@ -55,6 +55,15 @@ luajit tools/build_questdb.lua --no-questie --server tools/cache/server.lua --ou
 # edit, including refresh_forever objective changes):
 luajit tools/build_chains.lua --out DB
 
+# Breadcrumbs (0.17.55): quest_template.BreadcrumbForQuestId, Questie
+# classicQuestFixes gap-fill, foreverQuestFixes overrides (0 drops), and
+# forever_overlay disables. Re-run after any Quest.lua row change.
+# prints: wrote DB/Breadcrumbs.lua: 242 breadcrumbs (dump 124, classic fixes add 91, ...)
+python3 tools/build_breadcrumbs.py \
+  --sql <TrueLevel-data>/serverdb/ClassicDB_1_12_1_z2815.sql.gz \
+  --classic-fixes <TrueLevel-data>/questie-classic/classicQuestFixes.lua \
+  --forever-fixes <TrueLevel-data>/questiedb/foreverQuestFixes.lua --out DB
+
 # Extractor self-check: exits non-zero if gameobject or creature loot,
 # or id-0 creature or gameobject spawns, stop resolving.
 python3 tools/extract_serverdb.py --selfcheck
