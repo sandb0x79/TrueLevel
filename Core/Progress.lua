@@ -19,6 +19,10 @@ local function emptyGuide()
     lastStepId = nil,
     -- 0.17.35: the town (inn or hub) whose stop was the last pick.
     lastTownAnchor = nil,
+    -- 0.17.57: the town left behind for objective work (its key), and the
+    -- kill/loot counts baseline taken outside its core ({ key, counts }).
+    townBehind = nil,
+    townCounts = nil,
     skipOrder = {},
   }
 end
