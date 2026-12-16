@@ -291,6 +291,12 @@ local function skippedReason(step, row, questID, world)
     local lvText = (lv and lv > 0) and (" (level " .. lv .. ")") or ""
     return "War Effort quest" .. lvText .. ": the plan skips it", "skipped"
   end
+  -- 0.17.59: a quest Questie hides on Forever likewise (QuestDB.isQuestieHidden).
+  if ns.QuestDB.isQuestieHidden(questID) and not ns.Engine.questReady(world, questID) then
+    local lv = P.questLevel(step)
+    local lvText = (lv and lv > 0) and (" (level " .. lv .. ")") or ""
+    return "Not a Forever quest" .. lvText .. ": the plan skips it", "skipped"
+  end
   if P.settingsMode() == "complete" or P.isGrouped(world) then
     return nil
   end

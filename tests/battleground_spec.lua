@@ -153,7 +153,8 @@ local root = TrueLevelRoot or "."
 local CORE = { "Automate", "Availability", "Cleanup", "Planner", "QuestDB" }
 
 -- 0.17.51: the war effort predicate is checked the same way.
-local KEPT_OUT = { "isBattleground", "isWarEffort" }
+-- 0.17.59: and the Questie-hidden predicate.
+local KEPT_OUT = { "isBattleground", "isWarEffort", "isQuestieHidden" }
 
 local function missingBattleground(sources)
   local out = {}
@@ -171,7 +172,7 @@ local function missingBattleground(sources)
 end
 
 H.describe("0.17.50 guard: dungeon exclusion sites also exclude battlegrounds", function()
-  H.it("every Core file that calls isDungeon also calls isBattleground and isWarEffort", function()
+  H.it("every Core file that calls isDungeon also calls isBattleground, isWarEffort and isQuestieHidden", function()
     local sources = {}
     for _, name in ipairs(CORE) do
       local f = assert(io.open(root .. "/Core/" .. name .. ".lua", "rb"))
@@ -185,8 +186,12 @@ H.describe("0.17.50 guard: dungeon exclusion sites also exclude battlegrounds", 
     local bad = {
       Fake = "if QuestDB.isDungeon(id) then return end",
       Half = "isDungeon(a) isBattleground(a)",
-      Good = "isDungeon(a) isBattleground(a) isWarEffort(a)",
+      NoHidden = "isDungeon(a) isBattleground(a) isWarEffort(a)",
+      Good = "isDungeon(a) isBattleground(a) isWarEffort(a) isQuestieHidden(a)",
     }
-    H.eq(table.concat(missingBattleground(bad), ","), "Fake:isBattleground,Fake:isWarEffort,Half:isWarEffort")
+    H.eq(
+      table.concat(missingBattleground(bad), ","),
+      "Fake:isBattleground,Fake:isQuestieHidden,Fake:isWarEffort,Half:isQuestieHidden,Half:isWarEffort,NoHidden:isQuestieHidden"
+    )
   end)
 end)

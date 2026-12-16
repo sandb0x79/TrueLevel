@@ -485,8 +485,12 @@ H.describe("0.17.30 class quest hints respect faction", function()
 
   H.it("negative control: with both guards off the dwarf priest is offered the gift", function()
     local oldMask, oldFac = ns.QuestDB.isClassMask, ns.QuestDB.pickupFactionOk
+    -- 0.17.59: the gift (8788) is also on Questie's blacklist (ns._QD.HID),
+    -- so that exclusion is turned off here too.
+    local oldHidden = ns.QuestDB.isQuestieHidden
     ns.QuestDB.isClassMask = function(mask) return (tonumber(mask) or 0) ~= 0 end
     ns.QuestDB.pickupFactionOk = function() return true end
+    ns.QuestDB.isQuestieHidden = function() return false end
     ns.QuestDB.resetCaches()
     local ok, err = pcall(function()
       -- 0.17.39: the gift is a Winter Veil quest, so Christmas Day with the
@@ -496,6 +500,7 @@ H.describe("0.17.30 class quest hints respect faction", function()
       H.isTrue(contains(offerIds(w), GIFT))
     end)
     ns.QuestDB.isClassMask, ns.QuestDB.pickupFactionOk = oldMask, oldFac
+    ns.QuestDB.isQuestieHidden = oldHidden
     ns.QuestDB.resetCaches()
     if not ok then
       error(err, 0)

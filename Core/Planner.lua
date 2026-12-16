@@ -941,11 +941,13 @@ local function shouldDeprioritizeUncached(step, world)
   -- never leads, in any mode (Complete everything cannot quest it either).
   -- A ready quest (marks in hand) still turns in, so its turn-in may lead.
   -- 0.17.51: an Ahn'Qiraj War Effort quest (QuestDB.isWarEffort) the same.
+  -- 0.17.59: and a quest Questie hides on Forever (QuestDB.isQuestieHidden).
   if
     step.quest
     and ns.QuestDB
     and ns.QuestDB.isBattleground
-    and (ns.QuestDB.isBattleground(step.quest) or ns.QuestDB.isWarEffort(step.quest))
+    and (ns.QuestDB.isBattleground(step.quest) or ns.QuestDB.isWarEffort(step.quest)
+      or ns.QuestDB.isQuestieHidden(step.quest))
     and step.kind ~= "turnin"
     and not (ns.Engine and ns.Engine.questReady and ns.Engine.questReady(world, step.quest))
   then
