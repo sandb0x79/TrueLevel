@@ -587,8 +587,10 @@ local function liveEliteTag(id)
   if liveEliteTags[id] then
     return true
   end
+  -- A clock of 0 (none) or one that ran backwards counts as expired.
   local falseAt = liveEliteFalseAt[id]
-  if falseAt and eliteClock() - falseAt < Planner.ELITE_FALSE_TTL then
+  local now = eliteClock()
+  if falseAt and now > 0 and now >= falseAt and now - falseAt < Planner.ELITE_FALSE_TTL then
     return false
   end
   local unknown = ns.Util.memo("liveEliteUnknown")
