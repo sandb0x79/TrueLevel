@@ -210,7 +210,11 @@ H.describe("0.17.55 review: weak whole-offer signals keep an old offer", functio
 end)
 
 -- Review fix 3: a turn-in after the mark may satisfy what the giver waited on.
+-- 0.17.58: only a quest that lists a prerequisite lapses that way, so the
+-- lapse cases use Ghost Hair Thread (149, lists Supplies from Darkshire 148);
+-- The Hermit lists none and keeps its mark (tests/not_offered_lapse_spec.lua).
 H.describe("0.17.55 review: a not-offered mark lapses when a quest is turned in", function()
+  local THREAD = 149
   local function withDone(ids)
     local w = darkshire(false)
     for i = 1, #ids do
@@ -219,19 +223,27 @@ H.describe("0.17.55 review: a not-offered mark lapses when a quest is turned in"
     return w
   end
 
+  -- The stamp onDialogue writes, on a quest that lists a prerequisite.
+  local function markThread(w)
+    ns.Availability.mark(THREAD, "not-offered", {
+      level = w.level, done = ns.Availability.doneCount(w), npc = 265,
+    })
+  end
+
   H.it("the mark keeps while the completed count is unchanged", function()
     resetChar()
     local w = withDone({ 33 })
     talk(w, { { questID = 99999, title = "Something Else" } }, true)
     H.eq(ns.Availability.getMark(HERMIT).done, 1, "mark stamped with the completed count")
-    H.eq(ns.Availability.pickupBlocked(HERMIT, withDone({ 33 })), "not-offered")
+    markThread(withDone({ SUPPLIES }))
+    H.eq(ns.Availability.pickupBlocked(THREAD, withDone({ SUPPLIES })), "not-offered")
   end)
 
   H.it("one more turn-in lapses the mark and the pickup comes back", function()
     resetChar()
-    talk(withDone({ 33 }), { { questID = 99999, title = "Something Else" } }, true)
-    H.isNil(ns.Availability.pickupBlocked(HERMIT, withDone({ 33, 34 })), "mark held after a turn-in")
-    H.isNil(ns.Availability.getMark(HERMIT))
+    markThread(withDone({ SUPPLIES }))
+    H.isNil(ns.Availability.pickupBlocked(THREAD, withDone({ SUPPLIES, 34 })), "mark held after a turn-in")
+    H.isNil(ns.Availability.getMark(THREAD))
   end)
 
   H.it("a breadcrumb whose target is done stays gone (breadcrumbGone answers first)", function()
@@ -242,8 +254,8 @@ H.describe("0.17.55 review: a not-offered mark lapses when a quest is turned in"
 
   H.it("an old mark with no stamp keeps", function()
     resetChar()
-    ns.Availability.mark(HERMIT, "not-offered", { level = 23, npc = ELAINE })
-    H.eq(ns.Availability.pickupBlocked(HERMIT, withDone({ 33, 34 })), "not-offered")
+    ns.Availability.mark(THREAD, "not-offered", { level = 23, npc = 265 })
+    H.eq(ns.Availability.pickupBlocked(THREAD, withDone({ SUPPLIES, 34 })), "not-offered")
   end)
 end)
 
