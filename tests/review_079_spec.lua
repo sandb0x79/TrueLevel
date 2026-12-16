@@ -75,11 +75,15 @@ H.describe("0.7.9 dialogue marks only from a full offer list", function()
     H.isNil(ns.Availability.getMark(1282))
   end)
 
+  -- 0.17.58: only a quest that lists a prerequisite keeps this rule (Tiger
+  -- Mastery 186 lists 185); one with none lapses on any level-up
+  -- (tests/not_offered_lapse_spec.lua).
   H.it("a not-offered mark survives level-ups past the quest's min level", function()
     resetChar()
-    ns.Availability.mark(215, "not-offered", { level = 35, npc = 738 })
-    H.eq(ns.Availability.pickupBlocked(215, { level = 36, completed = {}, onQuest = {} }), "not-offered")
-    H.isTrue(ns.Availability.getMark(215) ~= nil)
+    ns.Availability.mark(186, "not-offered", { level = 35, npc = 717 })
+    H.eq(ns.Availability.pickupBlocked(186, { level = 36, completed = { [185] = true }, onQuest = {} }),
+      "not-offered")
+    H.isTrue(ns.Availability.getMark(186) ~= nil)
   end)
 
   H.it("a not-offered mark on a quest with no DB row lapses on level-up", function()

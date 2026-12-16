@@ -89,8 +89,9 @@ function Availability.confirm(questID)
 end
 
 -- How many quests this world reads as turned in. A "not-offered" mark is
--- stamped with it, and lapses once it grows (pickupBlocked): a turn-in may
--- have opened the prerequisite the giver was waiting on. Cached per
+-- stamped with it, and for a quest that lists a prerequisite it lapses once
+-- it grows (pickupBlocked): a turn-in may have opened the prerequisite the
+-- giver was waiting on. Cached per
 -- completed table (Snapshot builds a fresh one each capture).
 local doneCounts = setmetatable({}, { __mode = "k" })
 function Availability.doneCount(world)
@@ -223,6 +224,21 @@ function Availability.inLogOrDone(questID, world)
   return ((world.onQuest and world.onQuest[questID]) or (world.completed and world.completed[questID])) and true or false
 end
 
+-- Does this QuestDB row list a prerequisite (q[14] any-of or q[15] all-of,
+-- the lists QuestDB.prereqsMet reads)? A row with none cannot be opened by
+-- a turn-in, so its "not-offered" mark keeps across turn-ins.
+local function listsPrereq(row)
+  if not row then
+    return false
+  end
+  for _, i in ipairs({ 14, 15 }) do
+    if type(row[i]) == "table" and #row[i] > 0 then
+      return true
+    end
+  end
+  return false
+end
+
 -- Why this pickup cannot be taken. Nil if it looks takeable (or already in log).
 -- `progress` (optional, unused by the prereq gate): a /tl skip'd
 -- prerequisite is not met (fix/skip-cascade).
@@ -266,20 +282,28 @@ function Availability.pickupBlocked(questID, world, progress)
   end
   local mark = Availability.getMark(questID)
   if mark then
+    local notOffered = (mark.reason or "not-offered") == "not-offered"
+    local row = Q and Q.row and Q.row(questID)
+    local hasPrereq = listsPrereq(row)
     -- A "not-offered" mark is a snapshot of one conversation at one level.
-    -- Levelling past it can unlock the offer, so the mark lapses on level-up,
-    -- but only if the player was below the quest's min level when marked.
-    local minL = Q and Q.row and Q.row(questID) and Q.row(questID)[3]
-    if (mark.reason or "not-offered") == "not-offered" and mark.level and world.level
-      and world.level > mark.level and (type(minL) ~= "number" or mark.level < minL) then
+    -- Levelling past it can unlock the offer, so the mark lapses on level-up.
+    -- A quest that lists a prerequisite lapses only if the player was below
+    -- its min level when marked; one with no listed prerequisite lapses on
+    -- any level-up, since a turn-in will not lapse it (below).
+    local minL = row and row[3]
+    if notOffered and mark.level and world.level and world.level > mark.level
+      and (not hasPrereq or type(minL) ~= "number" or mark.level < minL) then
       Availability.unmark(questID)
       return nil
     end
     -- A turn-in since the mark may have satisfied a prerequisite the giver
     -- was holding the quest on, so the mark lapses when the completed count
-    -- grows past its stamp (an old mark with no stamp keeps). A breadcrumb
-    -- whose target is done never gets here: breadcrumbGone answers first.
-    local nowDone = mark.done and (mark.reason or "not-offered") == "not-offered"
+    -- grows past its stamp (an old mark with no stamp keeps). Only a quest
+    -- that lists a prerequisite can open that way: Chef Grual's Seasoned
+    -- Wolf Kabobs lists none and must not come back after every turn-in. A
+    -- breadcrumb whose target is done never gets here: breadcrumbGone
+    -- answers first.
+    local nowDone = mark.done and notOffered and hasPrereq
       and Availability.doneCount(world)
     if nowDone and nowDone > mark.done then
       Availability.unmark(questID)
