@@ -89,8 +89,9 @@ function Availability.confirm(questID)
 end
 
 -- How many quests this world reads as turned in. A "not-offered" mark is
--- stamped with it, and lapses once it grows (pickupBlocked): a turn-in may
--- have opened the prerequisite the giver was waiting on. Cached per
+-- stamped with it, and for a quest that lists a prerequisite it lapses once
+-- it grows (pickupBlocked): a turn-in may have opened the prerequisite the
+-- giver was waiting on. Cached per
 -- completed table (Snapshot builds a fresh one each capture).
 local doneCounts = setmetatable({}, { __mode = "k" })
 function Availability.doneCount(world)
