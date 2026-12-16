@@ -147,6 +147,10 @@ function Automate.shouldAccept(questID, ctx)
   if ns.QuestDB and ns.QuestDB.isWarEffort and ns.QuestDB.isWarEffort(questID) then
     return false, "war effort"
   end
+  -- 0.17.59: and for a quest Questie hides on Forever (QuestDB.isQuestieHidden).
+  if ns.QuestDB and ns.QuestDB.isQuestieHidden and ns.QuestDB.isQuestieHidden(questID) then
+    return false, "not on Forever"
+  end
   local mode = ctx.mode or Automate.acceptMode()
   if mode == "off" then
     return false, "off"

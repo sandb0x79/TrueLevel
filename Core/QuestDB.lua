@@ -181,6 +181,21 @@ function QuestDB.isWarEffort(id)
   return false
 end
 
+-- 0.17.59: a quest Questie's own blacklist hides on Forever (Season of
+-- Discovery quests such as Dragonslayer's Helm 78132 from Alonso, later
+-- expansion rows, duplicates, quests not in the game). Nobody offers it, so
+-- it is kept out exactly like a War Effort quest: never a route pickup or an
+-- auto-accept, skipped in the log, and a ready one still turns in. From
+-- data only: ns._QD.HID, built by tools/build_events.lua into
+-- DB/Events.lua from QuestieQuestBlacklist:Load() evaluated for Forever.
+-- Every site that calls isWarEffort calls this.
+function QuestDB.isQuestieHidden(id)
+  if not QuestDB.row(id) then
+    return false
+  end
+  return (ns._QD and ns._QD.HID and ns._QD.HID[id]) == true
+end
+
 function QuestDB.raceOk(races, raceFile)
   races = tonumber(races) or 0
   if races == 0 or not raceFile then
@@ -374,6 +389,7 @@ function QuestDB.classOffers(world, skippedQuests)
       and not QuestDB.isDungeon(id)
       and not QuestDB.isBattleground(id)
       and not QuestDB.isWarEffort(id)
+      and not QuestDB.isQuestieHidden(id)
       and not QuestDB.isRepeatable(id)
       and not QuestDB.exclusiveBlocked(id, world)
       and not QuestDB.breadcrumbGone(id, world)
@@ -2684,7 +2700,8 @@ function QuestDB.candidates(world)
     end
     local inLog = world.onQuest and world.onQuest[id]
     if not inLog then
-      if QuestDB.isDungeon(id) or QuestDB.isBattleground(id) or QuestDB.isWarEffort(id) or QuestDB.isRepeatable(id) then
+      if QuestDB.isDungeon(id) or QuestDB.isBattleground(id) or QuestDB.isWarEffort(id)
+        or QuestDB.isQuestieHidden(id) or QuestDB.isRepeatable(id) then
         return
       end
       if QuestDB.exclusiveBlocked(id, world) then
@@ -2815,6 +2832,9 @@ function QuestDB.explainAccept(id, world, skippedQuests)
   end
   if QuestDB.isWarEffort(id) then
     return "war effort"
+  end
+  if QuestDB.isQuestieHidden(id) then
+    return "not on Forever"
   end
   if QuestDB.isRepeatable(id) then
     return "repeatable"

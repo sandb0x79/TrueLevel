@@ -376,6 +376,7 @@ local function pendingAcceptsForNpc(npcId, npcName, guide, world, progress)
       if not seen[id] and Q.eligible(id, world) and not (Q.isDungeon and Q.isDungeon(id))
         and not (Q.isBattleground and Q.isBattleground(id))
         and not (Q.isWarEffort and Q.isWarEffort(id))
+        and not (Q.isQuestieHidden and Q.isQuestieHidden(id))
         and not (Q.isRepeatable and Q.isRepeatable(id)) then
         consider({ kind = "accept", quest = id, title = Q.name and Q.name(id) or nil })
       end

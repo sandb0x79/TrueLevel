@@ -118,5 +118,6 @@ dofile(root .. "/tests/trainer_spellbook_spec.lua")
 dofile(root .. "/tests/hermit_spec.lua")
 dofile(root .. "/tests/drop_start_spec.lua")
 dofile(root .. "/tests/not_offered_lapse_spec.lua")
+dofile(root .. "/tests/questie_hidden_spec.lua")
 
 harness.summary()
