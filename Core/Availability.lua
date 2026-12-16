@@ -286,13 +286,15 @@ function Availability.pickupBlocked(questID, world, progress)
     local row = Q and Q.row and Q.row(questID)
     local hasPrereq = listsPrereq(row)
     -- A "not-offered" mark is a snapshot of one conversation at one level.
-    -- Levelling past it can unlock the offer, so the mark lapses on level-up.
-    -- A quest that lists a prerequisite lapses only if the player was below
-    -- its min level when marked; one with no listed prerequisite lapses on
-    -- any level-up, since a turn-in will not lapse it (below).
+    -- Levelling past it can unlock the offer, so the mark lapses on level-up,
+    -- but only when the player was below the quest's min level when marked
+    -- (or the quest has no DB row). 0.17.60: this holds for every quest. A
+    -- mark taken at or above min level on a quest with no listed
+    -- prerequisite (Chef Grual's Seasoned Wolf Kabobs, marked at 23) keeps
+    -- until a real offer from the giver confirms it (Availability.confirm).
     local minL = row and row[3]
     if notOffered and mark.level and world.level and world.level > mark.level
-      and (not hasPrereq or type(minL) ~= "number" or mark.level < minL) then
+      and (type(minL) ~= "number" or mark.level < minL) then
       Availability.unmark(questID)
       return nil
     end

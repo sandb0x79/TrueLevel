@@ -6,6 +6,10 @@
 -- Grual again. A turn-in can only open a quest that lists a prerequisite,
 -- so only those marks lapse on a turn-in; a mark on a quest with no listed
 -- prerequisite lapses on any level-up instead.
+-- 0.17.60: that level lapse sent a level 24 player back to Grual, who still
+-- did not offer it. Now every not-offered mark lapses on a level-up only
+-- when it was taken below the quest's min level; above it the mark keeps
+-- until a real offer from the giver confirms the quest (Availability.confirm).
 local H = arg.harness
 local ns = TrueLevel
 
@@ -52,11 +56,27 @@ H.describe("0.17.58 a quest with no listed prerequisite keeps its mark across tu
     H.notNil(ns.Availability.getMark(KABOBS))
   end)
 
-  H.it("a level-up lapses it, even above the quest's min level", function()
+  H.it("0.17.60: level 24 keeps it (marked at 23, above its min level 18)", function()
     resetChar()
     markAt(KABOBS, darkshire(23, { SUPPLIES }))
-    H.isNil(ns.Availability.pickupBlocked(KABOBS, darkshire(24, { SUPPLIES })))
+    H.eq(ns.Availability.pickupBlocked(KABOBS, darkshire(24, { SUPPLIES })), "not-offered",
+      "mark lapsed on a level-up above min level")
+    H.notNil(ns.Availability.getMark(KABOBS))
+  end)
+
+  H.it("0.17.60: marked below min level, a level-up past min lapses it", function()
+    resetChar()
+    markAt(KABOBS, darkshire(17, { SUPPLIES }))
+    H.isNil(ns.Availability.pickupBlocked(KABOBS, darkshire(18, { SUPPLIES })))
     H.isNil(ns.Availability.getMark(KABOBS))
+  end)
+
+  H.it("0.17.60: a real offer from the giver clears the mark", function()
+    resetChar()
+    markAt(KABOBS, darkshire(23, { SUPPLIES }))
+    ns.Availability.confirm(KABOBS)
+    H.isNil(ns.Availability.getMark(KABOBS))
+    H.isNil(ns.Availability.pickupBlocked(KABOBS, darkshire(24, { SUPPLIES })))
   end)
 
   H.it("the same level and the same count keep it", function()

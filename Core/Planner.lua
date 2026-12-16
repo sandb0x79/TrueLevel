@@ -560,9 +560,49 @@ function Planner.inParty(world)
   return (world and world.groupKind) == "party"
 end
 
+-- 0.17.60: the client's live Elite tag for a quest NOT in the log
+-- (Compat.questIsElite answers those too). DB/Elite.lua misses some
+-- (Gerenzo's Orders, 1090 and 1092, from Piznik in Stonetalon). A true or
+-- false answer is kept for the session: one API call per quest id. A nil
+-- answer (the client may not have the data yet) is never kept for the
+-- session, only for the rest of this plan (Util.memo), so the next plan
+-- asks again.
+local liveEliteTags = {}
+
+-- Specs that stub the tag API call this.
+function Planner.resetEliteTagCache()
+  liveEliteTags = {}
+end
+
+local function liveEliteTag(id)
+  local known = liveEliteTags[id]
+  if known ~= nil then
+    return known
+  end
+  local unknown = ns.Util.memo("liveEliteUnknown")
+  if unknown and unknown[id] then
+    return false
+  end
+  local C = ns.Compat
+  local elite = nil
+  if C and C.questIsElite then
+    elite = C.questIsElite(id)
+  end
+  if elite == nil then
+    if unknown then
+      unknown[id] = true
+    end
+    return false
+  end
+  liveEliteTags[id] = elite == true
+  return elite == true
+end
+
 -- 0.17.53: an elite quest step: a guide step marked elite, a quest the
 -- server tags Elite (QuestDB.isElite, DB/Elite.lua), or a quest in the
 -- log the client tags Elite or Group (Snapshot's onQuest[id].eliteTag).
+-- 0.17.60: a quest not in the log asks the client's tag too (liveEliteTag).
+-- The live tag only ever adds an elite; it never clears DB/Elite.lua.
 function Planner.isEliteStep(step, world)
   if not step then
     return false
@@ -578,7 +618,11 @@ function Planner.isEliteStep(step, world)
     return true
   end
   local q = world and world.onQuest and world.onQuest[id]
-  return q ~= nil and q.eliteTag == true
+  if q ~= nil then
+    -- Snapshot read this log quest's tag already this plan.
+    return q.eliteTag == true
+  end
+  return liveEliteTag(id)
 end
 
 -- 0.17.53: solo (or in a raid), an elite step that is not a ready
