@@ -562,22 +562,34 @@ end
 
 -- 0.17.60: the client's live Elite tag for a quest NOT in the log
 -- (Compat.questIsElite answers those too). DB/Elite.lua misses some
--- (Gerenzo's Orders, 1090 and 1092, from Piznik in Stonetalon). A true or
--- false answer is kept for the session: one API call per quest id. A nil
--- answer (the client may not have the data yet) is never kept for the
--- session, only for the rest of this plan (Util.memo), so the next plan
--- asks again.
+-- (Gerenzo's Orders, 1090 and 1092, from Piznik in Stonetalon).
+-- A true answer is kept for the session: one API call per elite id.
+-- A false answer is kept for ELITE_FALSE_TTL seconds, then asked again:
+-- the client can answer "no tag" for a quest whose data it has not
+-- loaded yet, and that must not hide an elite for the whole session.
+-- A nil answer is kept only for the rest of this plan (Util.memo).
+Planner.ELITE_FALSE_TTL = 120
 local liveEliteTags = {}
+local liveEliteFalseAt = {}
 
 -- Specs that stub the tag API call this.
 function Planner.resetEliteTagCache()
   liveEliteTags = {}
+  liveEliteFalseAt = {}
+end
+
+-- The client clock (Compat.time), 0 when there is none.
+local function eliteClock()
+  return ns.Compat and ns.Compat.time and ns.Compat.time() or 0
 end
 
 local function liveEliteTag(id)
-  local known = liveEliteTags[id]
-  if known ~= nil then
-    return known
+  if liveEliteTags[id] then
+    return true
+  end
+  local falseAt = liveEliteFalseAt[id]
+  if falseAt and eliteClock() - falseAt < Planner.ELITE_FALSE_TTL then
+    return false
   end
   local unknown = ns.Util.memo("liveEliteUnknown")
   if unknown and unknown[id] then
@@ -594,8 +606,13 @@ local function liveEliteTag(id)
     end
     return false
   end
-  liveEliteTags[id] = elite == true
-  return elite == true
+  if elite == true then
+    liveEliteTags[id] = true
+    liveEliteFalseAt[id] = nil
+    return true
+  end
+  liveEliteFalseAt[id] = eliteClock()
+  return false
 end
 
 -- 0.17.53: an elite quest step: a guide step marked elite, a quest the

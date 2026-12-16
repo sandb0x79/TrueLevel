@@ -6,8 +6,9 @@
 -- neither id, and Planner.isEliteStep only asked the client's tag for
 -- quests already in the log. So the solo elite last-resort rule never
 -- applied. Now isEliteStep also asks the live tag for a quest not in the
--- log (Compat.questIsElite), caching true and false for the session and
--- never caching nil (the client may not have the data yet).
+-- log (Compat.questIsElite), caching true for the session, false for
+-- Planner.ELITE_FALSE_TTL seconds and nil only for one plan (the client may
+-- not have the data yet).
 local H = arg.harness
 local ns = TrueLevel
 local Q = ns.QuestDB
@@ -189,6 +190,40 @@ H.describe("0.17.60 live Elite tag: solo, a last resort", function()
         H.eq(calls[GERENZO], 1, "Elite answer cached across plans")
         H.eq(calls[REAPER], 1, "no-tag answer cached across plans")
         H.eq(r.current and r.current.quest, REAPER, "the cached Elite still applies")
+      end)
+    end)
+  end)
+
+  H.it("a no-tag answer is kept for ELITE_FALSE_TTL, then asked again", function()
+    withSettings(function()
+      local calls = {}
+      local answers = { [GERENZO] = "none" }
+      local clock = 1000
+      local overrides = tagApi(answers, calls)
+      overrides.GetTime = function() return clock end
+      with(overrides, function()
+        local ttl = ns.Planner.ELITE_FALSE_TTL
+        H.eq(ttl, 120, "the TTL")
+        local w = world("solo")
+        local r = resolve(eliteVsFar(w), w)
+        H.eq(r.current and r.current.quest, GERENZO, "no tag yet: nearest work leads")
+        H.eq(calls[GERENZO], 1, "asked once")
+        -- The client loads the data: it now answers Elite.
+        answers[GERENZO] = "Elite"
+        clock = clock + ttl - 1
+        w = world("solo")
+        r = resolve(eliteVsFar(w), w)
+        H.eq(calls[GERENZO], 1, "within the TTL: no second API call")
+        H.eq(r.current and r.current.quest, GERENZO, "within the TTL the false answer stands")
+        clock = clock + 1
+        w = world("solo")
+        r = resolve(eliteVsFar(w), w)
+        H.eq(calls[GERENZO], 2, "after the TTL: asked again")
+        H.isTrue(ns.Planner.isEliteStep({ kind = "accept", quest = GERENZO }, w), "now elite")
+        H.eq(r.current and r.current.quest, REAPER, "the far ordinary pickup leads")
+        clock = clock + ttl * 10
+        H.isTrue(ns.Planner.isEliteStep({ kind = "accept", quest = GERENZO }, world("solo")), "Elite kept")
+        H.eq(calls[GERENZO], 2, "a true answer is kept for the session")
       end)
     end)
   end)
