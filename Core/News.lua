@@ -1,5 +1,5 @@
 --[[
-  What's new notes (0.17.59).
+  What's new notes (0.17.60).
 
   After an update, one short chat line per version the player has not seen
   yet. NOTES is the only data: add a row at the top for each release.
@@ -13,6 +13,7 @@ ns.News = News
 
 -- Newest first. One plain-words line each, player language.
 News.NOTES = {
+  { v = "0.17.60", text = "A quest the game itself marks Elite is now treated as elite even when it is not in your log yet, so playing solo it waits until nothing else is left (Gerenzo's Orders from Piznik in Stonetalon Mountains). A quest giver who does not offer a quest that needs no earlier quest (Chef Grual and Seasoned Wolf Kabobs) no longer sends you back after a level-up: it stays set aside until you talk to the giver and they offer it." },
   { v = "0.17.59", text = "About 500 quests that are not on this server are off the route and are never auto-accepted: Season of Discovery quests (Dragonslayer's Helm from Alonso in Ashenvale, where nobody stands), quests from later expansions, duplicates and quests that were never in the game. One already in your log waits, and still turns in once it is complete." },
   { v = "0.17.58", text = "A quest giver who does not offer a quest that needs no earlier quest (Chef Grual and Seasoned Wolf Kabobs in Darkshire) is no longer suggested again after every turn-in: the quest stays set aside until your next level. A quest that does need an earlier one still comes back after your next turn-in." },
   { v = "0.17.57", text = "Walking out of town to do a quest no longer sends you back for a pickup or turn-in there: once you are in a quest's area, or have killed or looted for a quest since leaving, the town's stops wait until you next come through town and show as Pick up lines meanwhile." },

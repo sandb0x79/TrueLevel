@@ -560,9 +560,68 @@ function Planner.inParty(world)
   return (world and world.groupKind) == "party"
 end
 
+-- 0.17.60: the client's live Elite tag for a quest NOT in the log
+-- (Compat.questIsElite answers those too). DB/Elite.lua misses some
+-- (Gerenzo's Orders, 1090 and 1092, from Piznik in Stonetalon).
+-- A true answer is kept for the session: one API call per elite id.
+-- A false answer is kept for ELITE_FALSE_TTL seconds, then asked again:
+-- the client can answer "no tag" for a quest whose data it has not
+-- loaded yet, and that must not hide an elite for the whole session.
+-- A nil answer is kept only for the rest of this plan (Util.memo).
+Planner.ELITE_FALSE_TTL = 120
+local liveEliteTags = {}
+local liveEliteFalseAt = {}
+
+-- Specs that stub the tag API call this.
+function Planner.resetEliteTagCache()
+  liveEliteTags = {}
+  liveEliteFalseAt = {}
+end
+
+-- The client clock (Compat.time), 0 when there is none.
+local function eliteClock()
+  return ns.Compat and ns.Compat.time and ns.Compat.time() or 0
+end
+
+local function liveEliteTag(id)
+  if liveEliteTags[id] then
+    return true
+  end
+  -- A clock of 0 (none) or one that ran backwards counts as expired.
+  local falseAt = liveEliteFalseAt[id]
+  local now = eliteClock()
+  if falseAt and now > 0 and now >= falseAt and now - falseAt < Planner.ELITE_FALSE_TTL then
+    return false
+  end
+  local unknown = ns.Util.memo("liveEliteUnknown")
+  if unknown and unknown[id] then
+    return false
+  end
+  local C = ns.Compat
+  local elite = nil
+  if C and C.questIsElite then
+    elite = C.questIsElite(id)
+  end
+  if elite == nil then
+    if unknown then
+      unknown[id] = true
+    end
+    return false
+  end
+  if elite == true then
+    liveEliteTags[id] = true
+    liveEliteFalseAt[id] = nil
+    return true
+  end
+  liveEliteFalseAt[id] = eliteClock()
+  return false
+end
+
 -- 0.17.53: an elite quest step: a guide step marked elite, a quest the
 -- server tags Elite (QuestDB.isElite, DB/Elite.lua), or a quest in the
 -- log the client tags Elite or Group (Snapshot's onQuest[id].eliteTag).
+-- 0.17.60: a quest not in the log asks the client's tag too (liveEliteTag).
+-- The live tag only ever adds an elite; it never clears DB/Elite.lua.
 function Planner.isEliteStep(step, world)
   if not step then
     return false
@@ -578,7 +637,11 @@ function Planner.isEliteStep(step, world)
     return true
   end
   local q = world and world.onQuest and world.onQuest[id]
-  return q ~= nil and q.eliteTag == true
+  if q ~= nil then
+    -- Snapshot read this log quest's tag already this plan.
+    return q.eliteTag == true
+  end
+  return liveEliteTag(id)
 end
 
 -- 0.17.53: solo (or in a raid), an elite step that is not a ready

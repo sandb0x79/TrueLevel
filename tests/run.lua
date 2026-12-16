@@ -110,6 +110,7 @@ dofile(root .. "/tests/battleground_spec.lua")
 dofile(root .. "/tests/war_effort_spec.lua")
 dofile(root .. "/tests/elite_spec.lua")
 dofile(root .. "/tests/elite_zone_spec.lua")
+dofile(root .. "/tests/live_elite_spec.lua")
 dofile(root .. "/tests/flightmaster_spec.lua")
 -- Last: it fires real ns.Events handlers, which an earlier spec loads.
 dofile(root .. "/tests/absent_any_giver_spec.lua")
