@@ -288,7 +288,12 @@ H.describe("0.11.0 A4 zone done for your level", function()
       H.isFalse(r.next and r.next.where and r.next.where.mapID == 1446, "nothing in Tanaris as Next")
       local text = r.current.text or ""
       H.isTrue(text:find("Nijel's Point (Desolace)", 1, true) ~= nil, text)
-      H.isTrue(text:find("Tanaris quests start at %d+ %(you are 34%)") ~= nil, text)
+      -- The reason names the first all-Later zone the ranked steps reach:
+      -- Tanaris or Badlands (both open, both Later at 34). 0.17.66: the
+      -- Ratchet giver of the Darkspear Islands battle quests (filled once
+      -- zone 2524 had map bounds) reorders the steps and Badlands comes first.
+      H.isTrue(text:find("Tanaris quests start at %d+ %(you are 34%)") ~= nil
+        or text:find("Badlands quests start at %d+ %(you are 34%)") ~= nil, text)
       H.isTrue(text:find("Desolace has %d+ on%-level quests") ~= nil, text)
     end)
   end)

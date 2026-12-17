@@ -11,19 +11,19 @@ luajit tools/audit_zones.lua --sources tools/cache/nospawn_sources.lua --questie
 
 ## Method and limits
 
-- A point's world position comes from DB/MapBounds.lua (the same math as Core/QuestDB.lua pctToWorld). 8673 NPCs and objects, 14595 points.
+- A point's world position comes from DB/MapBounds.lua (the same math as Core/QuestDB.lua pctToWorld). 8673 NPCs and objects, 15145 points.
 - The repo has no zone shapes (those live in the client, `Compat.zoneAtMapPos`), only map rectangles, and they overlap. So the true zone of a point is decided by two votes. First the quest vote: every quest given within 300 yd votes for its stored zone (the quest's zone sort, a source independent of the spawn tags). If that is not clear (at least 2 quests and 60% of them), the spawn vote: every other NPC or object with a point within 150 yd votes once for the map its nearest point there is filed under (at least 3 votes and 60%). The winner must also be a map whose rectangle holds the point. The spawn vote alone fails at Raven Hill, where the givers and the mobs are all filed on Westfall; the quest vote is what catches it.
 - Limits: a lone spawn far from any giver or neighbour keeps its tag (false negatives). A camp on a real border can be pulled either way, and a quest sorted to the zone it is about rather than where it is given pulls its giver that way (false positives). Because the quest vote uses stored quest zones, the "giver outside its quest zone" list in check 3 only catches givers whose neighbourhood disagrees with them. Treat each line as a lead to confirm in game, not a verdict.
 - Check 2: objectives are q[17] kill NPCs, q[18] objects and q[19] items (via their I drop sources; items with more than 25 sources are world drops and are skipped). Givers are q[9] NPCs and q[10] objects. "Far" means the nearest in-zone objective point is more than 1200 yd from the nearest giver point (a zone is about 2500 to 3500 yd across).
 
 ## Totals
 
-- Check 1, spawn filed on one map but standing in another zone: 557 entity/zone pairs (+78 involving a capital city)
-- Check 2a, objective on a different continent from the quest zone: 120
-- Check 2b, objective not in the quest zone at all: 399
+- Check 1, spawn filed on one map but standing in another zone: 566 entity/zone pairs (+78 involving a capital city)
+- Check 2a, objective on a different continent from the quest zone: 122
+- Check 2b, objective not in the quest zone at all: 411
 - Check 2c, objective in the quest zone only through a point filed on another map (the quest 323 class): 15
-- Check 2d, objective in zone but more than 1200 yd from the giver: 291
-- Check 3: 0 points outside 0..100; 2 maps used but missing from MapBounds; 311 quests on a zone with no MapBounds row (+513 with zone 0, not checked); 600 givers standing outside their quest zone; 1 givers not in Spawns; 2454 entities with no points (453 of them used by a quest); 1911 objective items with no drop row (vendor, crafted or start items, not listed)
+- Check 2d, objective in zone but more than 1200 yd from the giver: 302
+- Check 3: 0 points outside 0..100; 0 maps used but missing from MapBounds; 0 quests on a zone with no MapBounds row (+513 with zone 0, not checked); 633 givers standing outside their quest zone; 1 givers not in Spawns; 2418 entities with no points (427 of them used by a quest); 1954 objective items with no drop row (vendor, crafted or start items, not listed)
 
 ## Check 1: spawn filed on a map whose point is in another zone
 
@@ -59,7 +59,7 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - N1182 Brother Anton: filed Stonetalon Mountains (1442) 41.0,83.0, stands in Desolace (1443) 66.5,7.9 (1 of 1 points, quest vote 18/20)
 - N11821 Darn Talongrip: filed The Barrens (1413) 29.2,26.4, stands in Stonetalon Mountains (1442) 73.3,94.8 (1 of 1 points, quest vote 3/4)
 - N11857 Makaba Flathoof: filed The Barrens (1413) 35.2,27.8, stands in Stonetalon Mountains (1442) 85.8,97.7 (1 of 1 points, quest vote 6/6)
-- N11943 Magga: filed The Barrens (1413) 67.7,33.3, stands in Durotar (1411) 43.0,69.4 (1 of 1 points, quest vote 28/37)
+- N11943 Magga: filed The Barrens (1413) 67.7,33.3, stands in Durotar (1411) 43.0,69.4 (1 of 1 points, quest vote 28/40)
 - N12380 Unliving Resident: filed Blasted Lands (1419) 23.0,29.2, stands in Deadwind Pass (1430) 47.2,81.1 (3 of 7 points, spawn vote 4/5)
 - N12380 Unliving Resident: filed Deadwind Pass (1430) 50.7,75.4, stands in Blasted Lands (1419) 25.6,24.9 (1 of 7 points, spawn vote 4/6)
 - N12425 Flint Shadowmore: filed Alterac Mountains (1416) 80.1,29.8, stands in Western Plaguelands (1422) 43.6,84.5 (1 of 1 points, quest vote 23/30)
@@ -74,6 +74,7 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - N1421 Private Merle: filed Duskwood (1431) 38.3,89.6, stands in Stranglethorn Vale (1434) 37.9,3.8 (1 of 1 points, quest vote 13/14)
 - N1422 Corporal Sethman: filed Duskwood (1431) 37.6,88.7, stands in Stranglethorn Vale (1434) 37.7,3.4 (1 of 1 points, quest vote 13/14)
 - N14224 7:XT: filed Searing Gorge (1427) 81.8,75.4, stands in Burning Steppes (1428) 64.2,9.7 (1 of 5 points, quest vote 17/17)
+- N14230 Burgle Eye: filed The Barrens (1413) 67.9,63.9, stands in Dustwallow Marsh (1445) 62.5,19.2 (2 of 4 points, spawn vote 4/4)
 - N14339 Death Howl: filed Ashenvale (1440) 57.0,25.0, stands in Felwood (1448) 56.2,89.3 (1 of 4 points, quest vote 12/12)
 - N14340 Alshirr Banebreath: filed Ashenvale (1440) 41.1,21.0, stands in Felwood (1448) 40.2,85.2 (1 of 1 points, quest vote 2/2)
 - N14342 Ragepaw: filed Ashenvale (1440) 48.6,28.8, stands in Felwood (1448) 47.7,93.1 (1 of 1 points, spawn vote 5/6)
@@ -166,9 +167,13 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - N255003 Gimashi: filed Desolace (1443) 80.9,76.5, stands in Mulgore (1412) 30.6,51.4 (1 of 1 points, spawn vote 3/3)
 - N255394 Blackmaw Champion: filed Ashenvale (1440) 93.2,46.8, stands in Azshara (1447) 7.8,73.0 (1 of 2 points, quest vote 9/9)
 - N255669 Virulent Blood of Agamaggan: filed The Barrens (1413) 49.1,93.5, stands in Thousand Needles (1441) 43.6,25.2 (1 of 1 points, quest vote 2/2)
+- N255770 Redridge Mystic: filed Riverglades (2548) 19.6,68.6, stands in Burning Steppes (1428) 87.9,84.7 (1 of 4 points, quest vote 2/2)
+- N255772 Redridge Trapper: filed Riverglades (2548) 20.1,68.2, stands in Burning Steppes (1428) 88.8,84.0 (1 of 4 points, quest vote 2/2)
+- N257250 Marshal Ryan: filed Riverglades (2548) 26.2,40.8, stands in Burning Steppes (1428) 98.9,38.7 (1 of 1 points, quest vote 3/5)
 - N2575 Dark Iron Supplier: filed Arathi Highlands (1417) 48.4,87.5, stands in Wetlands (1437) 53.7,3.1 (1 of 1 points, quest vote 4/4)
 - N257663 Deathguard Falgan: filed Tirisfal Glades (1420) 86.4,47.8, stands in Western Plaguelands (1422) 29.9,33.8 (2 of 2 points, spawn vote 6/7)
 - N2577 Dark Iron Shadowcaster: filed Arathi Highlands (1417) 48.0,87.2, stands in Wetlands (1437) 53.3,2.8 (3 of 3 points, quest vote 4/4)
+- N260995 Ogre Miner: filed Riverglades (2548) 26.8,34.5, stands in Burning Steppes (1428) 99.9,28.2 (1 of 1 points, quest vote 3/5)
 - N2628 Dalaran Worker: filed Silverpine Forest (1421) 73.1,56.8, stands in Alterac Mountains (1416) 14.4,76.3 (4 of 4 points, quest vote 5/7)
 - N264081 Gloomrise Spinner: filed Desolace (1443) 82.3,20.4, stands in Mulgore (1412) 31.6,10.4 (1 of 4 points, spawn vote 6/7)
 - N264083 Gloomrise Soldier: filed Desolace (1443) 82.2,20.0, stands in Mulgore (1412) 31.5,10.1 (1 of 4 points, spawn vote 6/7)
@@ -210,10 +215,10 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - N311 Sven Yorgen: filed Westfall (1436) 68.4,39.9, stands in Duskwood (1431) 7.8,34.1 (1 of 1 points, quest vote 7/9)
 - N3122 Bloodtalon Taillasher: filed The Barrens (1413) 77.0,38.2, stands in Durotar (1411) 60.8,78.8 (1 of 7 points, quest vote 9/10)
 - N3125 Clattering Scorpid: filed The Barrens (1413) 71.4,35.8, stands in Durotar (1411) 50.1,74.2 (2 of 6 points, quest vote 6/6)
-- N3145 Zureetha Fargaze: filed The Barrens (1413) 67.6,33.2, stands in Durotar (1411) 42.8,69.2 (1 of 1 points, quest vote 28/37)
-- N3153 Frang: filed The Barrens (1413) 67.6,33.3, stands in Durotar (1411) 42.8,69.4 (1 of 1 points, quest vote 28/37)
-- N3154 Jen'shan: filed The Barrens (1413) 67.6,33.3, stands in Durotar (1411) 42.8,69.4 (1 of 1 points, quest vote 28/37)
-- N3157 Shikrik: filed The Barrens (1413) 67.4,33.1, stands in Durotar (1411) 42.4,69.0 (1 of 1 points, quest vote 28/37)
+- N3145 Zureetha Fargaze: filed The Barrens (1413) 67.6,33.2, stands in Durotar (1411) 42.8,69.2 (1 of 1 points, quest vote 28/40)
+- N3153 Frang: filed The Barrens (1413) 67.6,33.3, stands in Durotar (1411) 42.8,69.4 (1 of 1 points, quest vote 28/40)
+- N3154 Jen'shan: filed The Barrens (1413) 67.6,33.3, stands in Durotar (1411) 42.8,69.4 (1 of 1 points, quest vote 28/40)
+- N3157 Shikrik: filed The Barrens (1413) 67.4,33.1, stands in Durotar (1411) 42.4,69.0 (1 of 1 points, quest vote 28/40)
 - N3245 Ornery Plainstrider: filed Durotar (1411) 30.5,64.4, stands in The Barrens (1413) 61.2,30.7 (1 of 8 points, spawn vote 4/5)
 - N3248 Barrens Giraffe: filed Durotar (1411) 12.6,30.6, stands in The Barrens (1413) 51.8,13.1 (2 of 10 points, quest vote 3/3)
 - N3256 Sunscale Scytheclaw: filed Durotar (1411) 30.7,65.0, stands in The Barrens (1413) 61.3,31.0 (1 of 8 points, spawn vote 4/5)
@@ -256,10 +261,13 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - N4352 Bloodfen Screecher: filed The Barrens (1413) 60.9,62.6, stands in Dustwallow Marsh (1445) 49.0,16.7 (2 of 2 points, quest vote 2/2)
 - N436 Blackrock Shadowcaster: filed Redridge Mountains (1433) 30.9,8.9, stands in Burning Steppes (1428) 71.2,85.7 (1 of 4 points, spawn vote 5/6)
 - N437 Blackrock Renegade: filed Redridge Mountains (1433) 39.1,11.9, stands in Burning Steppes (1428) 77.3,87.9 (1 of 4 points, spawn vote 3/4)
+- N4377 Darkmist Lurker: filed Dustwallow Marsh (1445) 32.1,22.0, stands in The Barrens (1413) 52.1,65.4 (1 of 1 points, spawn vote 5/7)
 - N4382 Withervine Creeper: filed The Barrens (1413) 57.4,62.1, stands in Dustwallow Marsh (1445) 42.3,15.7 (2 of 4 points, quest vote 2/2)
 - N4385 Withervine Rager: filed The Barrens (1413) 57.7,65.1, stands in Dustwallow Marsh (1445) 42.8,21.5 (1 of 4 points, quest vote 2/3)
 - N4386 Withervine Bark Ripper: filed The Barrens (1413) 61.2,65.5, stands in Dustwallow Marsh (1445) 49.6,22.3 (4 of 9 points, quest vote 2/3)
 - N4386 Withervine Bark Ripper: filed Thousand Needles (1441) 66.7,30.5, stands in Dustwallow Marsh (1445) 45.6,80.8 (1 of 9 points, quest vote 3/3)
+- N4397 Mudrock Spikeshell: filed The Barrens (1413) 68.2,66.4, stands in Dustwallow Marsh (1445) 63.1,24.0 (1 of 7 points, spawn vote 4/5)
+- N4411 Darkfang Lurker: filed Dustwallow Marsh (1445) 42.7,23.5, stands in The Barrens (1413) 57.6,66.1 (1 of 1 points, spawn vote 7/7)
 - N4463 Blackrock Summoner: filed Burning Steppes (1428) 64.9,87.1, stands in Redridge Mountains (1433) 22.4,10.8 (1 of 7 points, spawn vote 5/7)
 - N448 Hogger: filed Westfall (1436) 68.2,29.0, stands in Duskwood (1431) 7.5,20.0 (1 of 2 points, quest vote 6/8)
 - N454 Young Goretusk: filed Elwynn Forest (1429) 16.7,76.9, stands in Westfall (1436) 58.9,13.7 (1 of 7 points, spawn vote 8/10)
@@ -319,12 +327,12 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - N5638 Kreldig Ungor: filed Stonetalon Mountains (1442) 40.7,84.6, stands in Desolace (1443) 66.2,9.7 (1 of 1 points, quest vote 18/20)
 - N5642 Vahlarriel Demonslayer: filed Mulgore (1412) 20.0,4.1, stands in Desolace (1443) 66.4,11.8 (1 of 1 points, quest vote 18/20)
 - N5752 Corporal Melkins: filed Mulgore (1412) 20.2,3.4, stands in Desolace (1443) 66.7,10.8 (1 of 1 points, quest vote 18/20)
-- N5765 Ruzan: filed The Barrens (1413) 67.5,33.1, stands in Durotar (1411) 42.6,69.0 (1 of 1 points, quest vote 28/37)
+- N5765 Ruzan: filed The Barrens (1413) 67.5,33.1, stands in Durotar (1411) 42.6,69.0 (1 of 1 points, quest vote 28/40)
 - N580 Redridge Drudger: filed Burning Steppes (1428) 56.4,91.8, stands in Redridge Mountains (1433) 10.9,17.1 (1 of 5 points, spawn vote 6/6)
 - N5833 Margol the Rager: filed Searing Gorge (1427) 73.5,82.3, stands in Burning Steppes (1428) 57.9,15.0 (1 of 1 points, quest vote 18/19)
 - N584 Kazon: filed Burning Steppes (1428) 71.5,86.0, stands in Redridge Mountains (1433) 31.3,9.3 (1 of 4 points, spawn vote 3/5)
-- N5884 Mai'ah: filed The Barrens (1413) 67.4,33.1, stands in Durotar (1411) 42.4,69.0 (1 of 1 points, quest vote 28/37)
-- N5887 Canaga Earthcaller: filed The Barrens (1413) 67.4,33.2, stands in Durotar (1411) 42.4,69.2 (1 of 1 points, quest vote 28/37)
+- N5884 Mai'ah: filed The Barrens (1413) 67.4,33.1, stands in Durotar (1411) 42.4,69.0 (1 of 1 points, quest vote 28/40)
+- N5887 Canaga Earthcaller: filed The Barrens (1413) 67.4,33.2, stands in Durotar (1411) 42.4,69.2 (1 of 1 points, quest vote 28/40)
 - N5891 Minor Manifestation of Earth: filed The Barrens (1413) 68.2,36.9, stands in Durotar (1411) 44.0,76.3 (1 of 2 points, quest vote 26/35)
 - N5974 Dreadmaul Ogre: filed Deadwind Pass (1430) 73.6,61.1, stands in Blasted Lands (1419) 42.7,14.3 (1 of 2 points, quest vote 12/13)
 - N5975 Dreadmaul Ogre Mage: filed Deadwind Pass (1430) 73.9,58.5, stands in Blasted Lands (1419) 43.0,12.3 (1 of 1 points, quest vote 12/13)
@@ -538,7 +546,7 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - O2040 Mithril Deposit: filed Swamp of Sorrows (1435) 66.0,84.1, stands in Blasted Lands (1419) 74.5,15.2 (2 of 89 points, quest vote 3/5)
 - O2040 Mithril Deposit: filed Badlands (1418) 11.7,90.0, stands in Burning Steppes (1428) 71.8,18.0 (1 of 89 points, quest vote 17/17)
 - O2040 Mithril Deposit: filed Silithus (1451) 26.8,13.3, stands in Feralas (1444) 55.2,84.2 (1 of 89 points, quest vote 2/2)
-- O2040 Mithril Deposit: filed Dustwallow Marsh (1445) 30.5,20.3, stands in The Barrens (1413) 51.3,64.5 (1 of 89 points, spawn vote 5/6)
+- O2040 Mithril Deposit: filed Dustwallow Marsh (1445) 30.5,20.3, stands in The Barrens (1413) 51.3,64.5 (1 of 89 points, spawn vote 5/7)
 - O2045 Stranglekelp: filed Dustwallow Marsh (1445) 59.4,11.5, stands in The Barrens (1413) 66.3,59.9 (1 of 66 points, spawn vote 4/6)
 - O2045 Stranglekelp: filed Silverpine Forest (1421) 78.7,29.4, stands in Alterac Mountains (1416) 22.8,35.2 (1 of 66 points, spawn vote 3/5)
 - O2045 Stranglekelp: filed Ashenvale (1440) 12.9,19.0, stands in Felwood (1448) 11.9,83.2 (1 of 66 points, spawn vote 5/8)
@@ -569,7 +577,7 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - O3689 Weapon Crate: filed The Barrens (1413) 49.3,84.0, stands in Dustwallow Marsh (1445) 26.6,58.0 (1 of 8 points, spawn vote 7/11)
 - O3702 Armor Crate: filed The Barrens (1413) 49.2,83.8, stands in Dustwallow Marsh (1445) 26.4,57.6 (3 of 8 points, spawn vote 7/11)
 - O3705 Barrel of Milk: filed Stonetalon Mountains (1442) 76.2,85.7, stands in The Barrens (1413) 30.6,22.0 (2 of 36 points, spawn vote 6/7)
-- O3706 Barrel of Sweet Nectar: filed Dustwallow Marsh (1445) 43.7,27.7, stands in The Barrens (1413) 58.1,68.3 (2 of 20 points, spawn vote 5/6)
+- O3706 Barrel of Sweet Nectar: filed Dustwallow Marsh (1445) 43.7,27.7, stands in The Barrens (1413) 58.1,68.3 (1 of 20 points, spawn vote 5/6)
 - O3715 Alliance Chest: filed The Barrens (1413) 49.6,83.6, stands in Dustwallow Marsh (1445) 27.2,57.2 (3 of 11 points, spawn vote 7/11)
 - O3725 Silverleaf: filed The Barrens (1413) 59.6,19.8, stands in Durotar (1411) 27.5,43.5 (1 of 4 points, quest vote 5/5)
 - O3764 Tin Vein: filed The Barrens (1413) 59.5,3.0, stands in Durotar (1411) 27.3,11.3 (1 of 4 points, spawn vote 3/5)
@@ -580,6 +588,7 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - O4149 Solid Chest: filed Badlands (1418) 9.6,93.4, stands in Burning Steppes (1428) 70.0,20.9 (4 of 28 points, quest vote 17/17)
 - O441113 Ogre Magi Text: filed Duskwood (1431) 37.9,84.3, stands in Stranglethorn Vale (1434) 37.8,1.5 (1 of 2 points, quest vote 13/14)
 - O61 A Weathered Grave: filed Westfall (1436) 76.1,36.0, stands in Duskwood (1431) 17.8,29.1 (1 of 1 points, quest vote 12/13)
+- O624265 Stolen Tools: filed Riverglades (2548) 22.2,63.9, stands in Burning Steppes (1428) 92.2,76.9 (1 of 2 points, quest vote 16/17)
 - O656398 Secret Shipment: filed Arathi Highlands (1417) 15.5,42.9, stands in Hillsbrad Foothills (1424) 77.9,73.3 (1 of 1 points, spawn vote 8/8)
 - O660647 Forgotten Loa Idol: filed Durotar (1411) 66.8,84.3, stands in The Barrens (1413) 80.1,41.1 (2 of 2 points, spawn vote 7/9)
 - O671148 Shed Dark Dragonscale: filed Dustwallow Marsh (1445) 49.1,74.4, stands in Thousand Needles (1441) 70.9,22.9 (1 of 4 points, spawn vote 3/4)
@@ -777,6 +786,7 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q84154 An Earnest Proposition [zone Ironforge (1455)]: I21928 (9 sources); filed Winterspring (1452); stands in Winterspring (1452); nearest ?, no giver point
 - Q84175 Just Compensation [zone Orgrimmar (1454)]: I16713 (7 sources); filed Burning Steppes (1428); stands in Burning Steppes (1428); nearest ?, no giver point
 - Q84176 Just Compensation [zone Orgrimmar (1454)]: I16673 (7 sources); filed Burning Steppes (1428); stands in Burning Steppes (1428); nearest ?, no giver point
+- Q91564 Itching for a Fixing [zone Mount Hyjal (2482)]: I10561 (4 sources); filed Badlands (1418), Searing Gorge (1427); stands in Badlands (1418), Searing Gorge (1427), Burning Steppes (1428); nearest ?, no giver point
 - Q92743 A Conqueror's Crown [zone Desolace (1443)]: I254392 (1 sources); filed Badlands (1418); stands in Badlands (1418); nearest ?, no giver point
 - Q93176 My Little Friends [zone Swamp of Sorrows (1435)]: I213567 (1 sources); filed Desolace (1443); stands in Desolace (1443); nearest ?, no giver point
 - Q93739 Exploring the Horde [zone Orgrimmar (1454)]: N10181 Lady Sylvanas Windrunner; filed Tirisfal Glades (1420); stands in Tirisfal Glades (1420); nearest ?, no giver point
@@ -786,6 +796,7 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q94466 Call of Fire [zone Loch Modan (1432)]: I5026 (4 sources); filed Durotar (1411), The Barrens (1413); stands in Durotar (1411), The Barrens (1413); nearest ?, no giver point
 - Q94466 Call of Fire [zone Loch Modan (1432)]: I6652 (1 sources); filed Durotar (1411); stands in Durotar (1411); nearest ?, no giver point
 - Q94467 Call of Fire [zone Loch Modan (1432)]: I6655 (1 sources); filed Durotar (1411); stands in Durotar (1411); nearest ?, no giver point
+- Q95321 Tazzik's Dues [zone Riverglades (2548)]: N260857 Tazzik; filed Tanaris (1446); stands in Tanaris (1446); nearest Tanaris (1446) 67.4,23.8, 1103 yd from giver
 - Q96609 A Taste of Home [zone Alterac Mountains (1416)]: I274966 (8 sources); filed Azshara (1447); stands in Azshara (1447); nearest ?, no giver point
 - Q97447 An Earnest Proposition [zone Ironforge (1455)]: I21928 (9 sources); filed Winterspring (1452); stands in Winterspring (1452); nearest ?, no giver point
 - Q97985 Thundering Hearts [zone Undercity (1458)]: I279186 (1 sources); filed Thousand Needles (1441); stands in Thousand Needles (1441); nearest ?, no giver point
@@ -902,11 +913,9 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q1164 To Steal From Thieves [zone Undercity (1458)]: I5830 (1 sources); filed Arathi Highlands (1417); stands in Arathi Highlands (1417); nearest Arathi Highlands (1417) 56.4,36.1, 4066 yd from giver
 - Q1164 To Steal From Thieves [zone Undercity (1458)]: I5832 (1 sources); filed Arathi Highlands (1417); stands in Arathi Highlands (1417); nearest Arathi Highlands (1417) 54.2,38.1, 4036 yd from giver
 - Q1164 To Steal From Thieves [zone Undercity (1458)]: I5831 (1 sources); filed Arathi Highlands (1417); stands in Arathi Highlands (1417); nearest Arathi Highlands (1417) 56.5,38.7, 4108 yd from giver
-- Q1177 Hungry! [zone Dustwallow Marsh (1445)]: I5847 (7 sources); filed The Barrens (1413); stands in The Barrens (1413); nearest The Barrens (1413) 63.6,62.0, 1278 yd from giver
 - Q1187 Razzeric's Tweaking [zone Thousand Needles (1441)]: I5862 (1 sources); filed Dustwallow Marsh (1445); stands in Dustwallow Marsh (1445); nearest Dustwallow Marsh (1445) 54.1,56.5, 2193 yd from giver
 - Q1188 Safety First [zone Thousand Needles (1441)]: I5862 (1 sources); filed Dustwallow Marsh (1445); stands in Dustwallow Marsh (1445); nearest Dustwallow Marsh (1445) 54.1,56.5, 2193 yd from giver
 - Q1197 The Sacred Flame [zone Thunder Bluff (1456)]: I5869 (1 sources); filed Thousand Needles (1441); stands in Thousand Needles (1441); nearest Thousand Needles (1441) 42.0,31.5, 619 yd from giver
-- Q1206 Jarl Needs Eyes [zone Dustwallow Marsh (1445)]: I5884 (5 sources); filed The Barrens (1413); stands in The Barrens (1413); nearest The Barrens (1413) 52.6,65.4, 1185 yd from giver
 - Q1244 The Missing Diplomat [zone Stormwind City (1453)]: I5947 (1 sources); filed Duskwood (1431); stands in Duskwood (1431); nearest Duskwood (1431) 23.9,72.1, 1463 yd from giver
 - Q1245 The Missing Diplomat [zone Stormwind City (1453)]: I5947 (1 sources); filed Duskwood (1431); stands in Duskwood (1431); nearest Duskwood (1431) 23.9,72.1, 1463 yd from giver
 - Q1360 Reclaimed Treasures [zone Dun Morogh (1426)]: I8027 (1 sources); filed Badlands (1418); stands in Loch Modan (1432); nearest Badlands (1418) 35.6,23.5 = Loch Modan (1432) 35.2,97.4, 2351 yd from giver
@@ -1128,33 +1137,46 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q84161 An Earnest Proposition [zone Orgrimmar (1454)]: I22381 (5 sources); filed Feralas (1444), Silithus (1451); stands in Feralas (1444), Silithus (1451); nearest Feralas (1444) 70.3,82.3, 9377 yd from giver
 - Q84162 An Earnest Proposition [zone Orgrimmar (1454)]: I22381 (5 sources); filed Feralas (1444), Silithus (1451); stands in Feralas (1444), Silithus (1451); nearest Feralas (1444) 70.3,82.3, 9377 yd from giver
 - Q84168 Just Compensation [zone Ironforge (1455)]: I16713 (7 sources); filed Burning Steppes (1428); stands in Burning Steppes (1428); nearest Burning Steppes (1428) 34.9,27.9, 2743 yd from giver
+- Q90854 Leather for Inclement Weather [zone Mount Hyjal (2482)]: I15564 (3 sources); filed Thousand Needles (1441), Tanaris (1446), Un'Goro Crater (1449); stands in Tanaris (1446), Un'Goro Crater (1449); nearest Thousand Needles (1441) 16.3,75.5 = Un'Goro Crater (1449) 45.5,8.7, 11220 yd from giver
 - Q92457 Starving Arcane [zone Silverpine Forest (1421)]: N247001 Saturated Remnant; filed Alterac Mountains (1416); stands in Alterac Mountains (1416); nearest Alterac Mountains (1416) 14.8,68.0, 263 yd from giver
 - Q92457 Starving Arcane [zone Silverpine Forest (1421)]: N246600 Mana Echo; filed Alterac Mountains (1416); stands in Alterac Mountains (1416); nearest Alterac Mountains (1416) 14.6,67.6, 254 yd from giver
 - Q92489 Power Overwhelming [zone Elwynn Forest (1429)]: N246016 Arcanic Enigma; filed Alterac Mountains (1416); stands in Alterac Mountains (1416); nearest Alterac Mountains (1416) 20.5,64.4, 9333 yd from giver
 - Q93176 My Little Friends [zone Swamp of Sorrows (1435)]: I213566 (1 sources); filed Stranglethorn Vale (1434); stands in Stranglethorn Vale (1434); nearest Stranglethorn Vale (1434) 45.0,20.9, 2681 yd from giver
 - Q93176 My Little Friends [zone Swamp of Sorrows (1435)]: I213568 (1 sources); filed Arathi Highlands (1417); stands in Arathi Highlands (1417); nearest Arathi Highlands (1417) 59.6,57.2, 8934 yd from giver
+- Q93406 Unfrozen Deliveries [zone Mount Hyjal (2482)]: I258323 (5 sources); filed Winterspring (1452); stands in Winterspring (1452); nearest Winterspring (1452) 59.2,33.3, 304 yd from giver
 - Q93465 Notes on Draenethyst [zone Desolace (1443)]: I258774 (1 sources); filed Desolace (1443); stands in Mulgore (1412); nearest Desolace (1443) 80.9,76.5 = Mulgore (1412) 30.6,51.4, 2398 yd from giver
 - Q93739 Exploring the Horde [zone Orgrimmar (1454)]: N3057 Cairne Bloodhoof; filed Mulgore (1412); stands in Thunder Bluff (1456); nearest Mulgore (1412) 42.2,36.0 = Thunder Bluff (1456) 60.8,51.7, 5085 yd from giver
+- Q93833 Wicked Wisdom [zone Mount Hyjal (2482)]: I262816 (1 sources); filed Winterspring (1452); stands in Winterspring (1452); nearest Winterspring (1452) 50.3,83.1, 2212 yd from giver
 - Q93963 Exploring the Alliance [zone Stormwind City (1453)]: N275491 Randal Emerson; filed Stormwind City (1453); stands in Elwynn Forest (1429); nearest Stormwind City (1453) 79.0,45.0 = Elwynn Forest (1429) 34.1,25.0, 80 yd from giver
 - Q93963 Exploring the Alliance [zone Stormwind City (1453)]: N7937 High Tinker Mekkatorque; filed Ironforge (1455); stands in Ironforge (1455); nearest Ironforge (1455) 68.8,49.0, 3946 yd from giver
 - Q93963 Exploring the Alliance [zone Stormwind City (1453)]: N2784 King Magni Bronzebeard; filed Ironforge (1455); stands in Ironforge (1455); nearest Ironforge (1455) 39.1,56.2, 3822 yd from giver
 - Q94258 Craftsman's Writ: Lesser Stoneshield Potion [zone Dustwallow Marsh (1445)]: I4623 (5 sources); filed Badlands (1418), Blasted Lands (1419), The Hinterlands (1425), Deadwind Pass (1430), Swamp of Sorrows (1435), Winterspring (1452); stands in Blasted Lands (1419), The Hinterlands (1425), Loch Modan (1432), Swamp of Sorrows (1435), Winterspring (1452); nearest ?, no giver point
 - Q94265 Craftsman's Writ: Goblin Rocket Fuel [zone Tanaris (1446)]: I9061 (6 sources); filed Badlands (1418), Searing Gorge (1427), Silithus (1451); stands in Badlands (1418), Searing Gorge (1427), Burning Steppes (1428), Silithus (1451); nearest ?, no giver point
 - Q94502 Call of Water [zone Loch Modan (1432)]: I7812 (1 sources); filed Silverpine Forest (1421); stands in Silverpine Forest (1421); nearest Silverpine Forest (1421) 38.5,44.6, 7240 yd from giver
+- Q94887 Saving Marshal Ryan [zone Riverglades (2548)]: N257250 Marshal Ryan; filed Riverglades (2548); stands in Burning Steppes (1428); nearest Riverglades (2548) 26.2,40.8 = Burning Steppes (1428) 98.9,38.7, 2340 yd from giver
 - Q94947 Welcome to Azeroth [zone Stormwind City (1453)]: O631299 Skyborne Portal to Stormwind; filed Alterac Mountains (1416); stands in Alterac Mountains (1416); nearest Alterac Mountains (1416) 12.1,56.5, 3 yd from giver
+- Q94974 Key Ingredients [zone Riverglades (2548)]: I4304 (10 sources); filed Alterac Mountains (1416), Arathi Highlands (1417), Blasted Lands (1419), Hillsbrad Foothills (1424), The Hinterlands (1425), Thousand Needles (1441), Dustwallow Marsh (1445), Tanaris (1446), Azshara (1447); stands in Alterac Mountains (1416), Blasted Lands (1419), Hillsbrad Foothills (1424), The Hinterlands (1425), Thousand Needles (1441), Dustwallow Marsh (1445), Tanaris (1446), Azshara (1447); nearest Blasted Lands (1419) 66.8,29.6, 3527 yd from giver
+- Q94981 Key Ingredients [zone Riverglades (2548)]: I4304 (10 sources); filed Alterac Mountains (1416), Arathi Highlands (1417), Blasted Lands (1419), Hillsbrad Foothills (1424), The Hinterlands (1425), Thousand Needles (1441), Dustwallow Marsh (1445), Tanaris (1446), Azshara (1447); stands in Alterac Mountains (1416), Blasted Lands (1419), Hillsbrad Foothills (1424), The Hinterlands (1425), Thousand Needles (1441), Dustwallow Marsh (1445), Tanaris (1446), Azshara (1447); nearest Blasted Lands (1419) 66.8,29.6, 2609 yd from giver
 - Q95042 Seeking the Kor Gem [zone Ashenvale (1440)]: I6995 (3 sources); filed Felwood (1448); stands in Darkshore (1439), Felwood (1448); nearest Felwood (1448) 12.9,74.9, 919 yd from giver
+- Q95162 Paletusk Harvesting [zone Riverglades (2548)]: I769 (21 sources); filed Durotar (1411), The Barrens (1413), Dun Morogh (1426), Burning Steppes (1428), Elwynn Forest (1429), Duskwood (1431), Loch Modan (1432), Redridge Mountains (1433), Westfall (1436), Teldrassil (1438), Orgrimmar (1454); stands in Durotar (1411), Dun Morogh (1426), Burning Steppes (1428), Elwynn Forest (1429), Duskwood (1431), Loch Modan (1432), Redridge Mountains (1433), Westfall (1436), Teldrassil (1438); nearest Loch Modan (1432) 60.9,65.7, 2340 yd from giver
+- Q95322 Get the Goods [zone Riverglades (2548)]: O639870 Bloodsail Trunk; filed Stranglethorn Vale (1434); stands in Stranglethorn Vale (1434); nearest Stranglethorn Vale (1434) 29.9,71.0, 207 yd from giver
+- Q95326 The Big Payback [zone Riverglades (2548)]: I268810 (1 sources); filed Stranglethorn Vale (1434); stands in Stranglethorn Vale (1434); nearest Stranglethorn Vale (1434) 43.4,20.4, 89 yd from giver
+- Q95432 Rise Up! [zone Riverglades (2548)]: N260995 Ogre Miner; filed Riverglades (2548); stands in Burning Steppes (1428); nearest Riverglades (2548) 26.8,34.5 = Burning Steppes (1428) 99.9,28.2, 84 yd from giver
 - Q95511 Your First Feline Friend [zone Darnassus (1457)]: N261529 Riding Striped Frostsaber; filed Darnassus (1457); stands in Teldrassil (1438); nearest ?, no giver point
 - Q95511 Your First Feline Friend [zone Darnassus (1457)]: N261578 Riding Striped Nightsaber; filed Darnassus (1457); stands in Teldrassil (1438); nearest ?, no giver point
 - Q95511 Your First Feline Friend [zone Darnassus (1457)]: N261579 Riding Spotted Frostsaber; filed Darnassus (1457); stands in Teldrassil (1438); nearest ?, no giver point
 - Q95511 Your First Feline Friend [zone Darnassus (1457)]: N265472 Riding Striped Dawnsaber; filed Darnassus (1457); stands in Teldrassil (1438); nearest ?, no giver point
+- Q95769 Threading a Solution [zone Mount Hyjal (2482)]: I14048 (2 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 27.3,33.3, 12184 yd from giver
 - Q95818 A Quick Craft [zone Ironforge (1455)]: I4234 (23 sources); filed Alterac Mountains (1416), Arathi Highlands (1417), Badlands (1418), Western Plaguelands (1422), Eastern Plaguelands (1423), Hillsbrad Foothills (1424), The Hinterlands (1425), Searing Gorge (1427), Burning Steppes (1428), Stranglethorn Vale (1434), Swamp of Sorrows (1435), Thousand Needles (1441), Desolace (1443), Dustwallow Marsh (1445), Tanaris (1446), Azshara (1447); stands in Mulgore (1412), The Barrens (1413), Alterac Mountains (1416), Arathi Highlands (1417), Badlands (1418), Blasted Lands (1419), Silverpine Forest (1421), Western Plaguelands (1422), Eastern Plaguelands (1423), Hillsbrad Foothills (1424), The Hinterlands (1425), Searing Gorge (1427), Burning Steppes (1428), Deadwind Pass (1430), Stranglethorn Vale (1434), Swamp of Sorrows (1435), Thousand Needles (1441), Desolace (1443), Dustwallow Marsh (1445), Tanaris (1446), Azshara (1447); nearest Searing Gorge (1427) 27.3,24.8, 1686 yd from giver
 - Q95821 A Quick Craft [zone Orgrimmar (1454)]: I4234 (23 sources); filed Alterac Mountains (1416), Arathi Highlands (1417), Badlands (1418), Western Plaguelands (1422), Eastern Plaguelands (1423), Hillsbrad Foothills (1424), The Hinterlands (1425), Searing Gorge (1427), Burning Steppes (1428), Stranglethorn Vale (1434), Swamp of Sorrows (1435), Thousand Needles (1441), Desolace (1443), Dustwallow Marsh (1445), Tanaris (1446), Azshara (1447); stands in Mulgore (1412), The Barrens (1413), Alterac Mountains (1416), Arathi Highlands (1417), Badlands (1418), Blasted Lands (1419), Silverpine Forest (1421), Western Plaguelands (1422), Eastern Plaguelands (1423), Hillsbrad Foothills (1424), The Hinterlands (1425), Searing Gorge (1427), Burning Steppes (1428), Deadwind Pass (1430), Stranglethorn Vale (1434), Swamp of Sorrows (1435), Thousand Needles (1441), Desolace (1443), Dustwallow Marsh (1445), Tanaris (1446), Azshara (1447); nearest Azshara (1447) 65.9,76.9, 2238 yd from giver
+- Q96015 A Miner Problem [zone Riverglades (2548)]: N260995 Ogre Miner; filed Riverglades (2548); stands in Burning Steppes (1428); nearest Riverglades (2548) 26.8,34.5 = Burning Steppes (1428) 99.9,28.2, 500 yd from giver
 - Q96031 Camping 101: Leatherworking [zone Dun Morogh (1426)]: N1466 Gretta Finespindle; filed Ironforge (1455); stands in Ironforge (1455); nearest Ironforge (1455) 38.8,32.9, 1044 yd from giver
 - Q96055 Camping 101: Herbalism [zone Dun Morogh (1426)]: N5137 Reyna Stonebranch; filed Ironforge (1455); stands in Ironforge (1455); nearest Ironforge (1455) 55.9,59.1, 1010 yd from giver
 - Q96056 Camping 101: Skinning [zone Dun Morogh (1426)]: N6291 Balthus Stoneflayer; filed Ironforge (1455); stands in Ironforge (1455); nearest Ironforge (1455) 39.9,32.5, 1050 yd from giver
 - Q96057 Camping 101: Tailoring [zone Dun Morogh (1426)]: N1703 Uthrar Threx; filed Ironforge (1455); stands in Ironforge (1455); nearest Ironforge (1455) 43.8,27.9, 1087 yd from giver
 - Q96102 Camping 101: Tailoring [zone Durotar (1411)]: N2855 Snang; filed Orgrimmar (1454); stands in Orgrimmar (1454); nearest Orgrimmar (1454) 62.9,49.2, 1683 yd from giver
 - Q96261 The Broodmother [zone Mulgore (1412)]: N264082 Broodmother Valraxx; filed Stonetalon Mountains (1442); stands in Stonetalon Mountains (1442); nearest Stonetalon Mountains (1442) 57.8,90.7, 624 yd from giver
+- Q96303 Memory Mist [zone Mount Hyjal (2482)]: N3681 Wisp; filed Darnassus (1457); stands in Teldrassil (1438), Darnassus (1457); nearest Darnassus (1457) 68.3,35.9, 7345 yd from giver
 - Q96779 Syndicate Sabotage [zone Alterac Mountains (1416)]: N266216 Lord Tomas; filed Hillsbrad Foothills (1424); stands in Hillsbrad Foothills (1424); nearest Hillsbrad Foothills (1424) 79.6,46.8, 608 yd from giver
 - Q96786 The Syndicate Sting [zone Alterac Mountains (1416)]: I275882 (1 sources); filed Arathi Highlands (1417); stands in Hillsbrad Foothills (1424); nearest ?, no giver point
 - Q97074 Learning to Ride [zone Darnassus (1457)]: N4753 Jartsam; filed Darnassus (1457); stands in Teldrassil (1438); nearest ?, no giver point
@@ -1166,6 +1188,7 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q97411 An Earnest Proposition [zone Orgrimmar (1454)]: I22381 (5 sources); filed Feralas (1444), Silithus (1451); stands in Feralas (1444), Silithus (1451); nearest Feralas (1444) 70.3,82.3, 9377 yd from giver
 - Q97448 Just Compensation [zone Ironforge (1455)]: I16673 (7 sources); filed Burning Steppes (1428); stands in Burning Steppes (1428); nearest Burning Steppes (1428) 34.9,27.9, 2743 yd from giver
 - Q97485 Traditions of the Bluff [zone Thunder Bluff (1456)]: O665373 Incense Burner; filed Thunder Bluff (1456); stands in Mulgore (1412); nearest Thunder Bluff (1456) 53.0,87.8 = Mulgore (1412) 40.9,42.1, 268 yd from giver
+- Q97490 Halt the Hail [zone Mount Hyjal (2482)]: I278091 (1 sources); filed Winterspring (1452); stands in Winterspring (1452); nearest Winterspring (1452) 60.6,38.8, 97 yd from giver
 - Q97899 Camping 101: Alchemy [zone Durotar (1411)]: N11046 Whuut; filed Orgrimmar (1454); stands in Orgrimmar (1454); nearest Orgrimmar (1454) 55.8,32.9, 1845 yd from giver
 - Q97901 Camping 101: Enchanting [zone Durotar (1411)]: N11066 Jhag; filed Orgrimmar (1454); stands in Orgrimmar (1454); nearest Orgrimmar (1454) 53.5,38.6, 1797 yd from giver
 - Q97905 Camping 101: Herbalism [zone Durotar (1411)]: N3404 Jandi; filed Orgrimmar (1454); stands in Orgrimmar (1454); nearest Orgrimmar (1454) 55.6,39.5, 1785 yd from giver
@@ -1265,6 +1288,7 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q2605 The Thirsty Goblin [zone Tanaris (1446)]: I8428 (1 sources); filed Tanaris (1446); stands in Tanaris (1446); nearest Tanaris (1446) 28.2,62.9, 2264 yd from giver
 - Q601 Water Elementals [zone Stranglethorn Vale (1434)]: I3923 (1 sources); filed Stranglethorn Vale (1434); stands in Stranglethorn Vale (1434); nearest Stranglethorn Vale (1434) 20.9,24.6, 2261 yd from giver
 - Q97530 Dunemaul Dues [zone Tanaris (1446)]: I278186 (5 sources); filed Tanaris (1446); stands in Tanaris (1446); nearest Tanaris (1446) 41.3,53.1, 2230 yd from giver
+- Q94907 A Small Favor [zone Riverglades (2548)]: N258652 Twilight Thrall; filed Riverglades (2548); stands in Riverglades (2548); nearest Riverglades (2548) 26.6,47.8, 2217 yd from giver
 - Q577 Some Assembly Required [zone Stranglethorn Vale (1434)]: I4104 (1 sources); filed Stranglethorn Vale (1434); stands in Stranglethorn Vale (1434); nearest Stranglethorn Vale (1434) 39.1,29.4, 2163 yd from giver
 - Q679 Call to Arms [zone Arathi Highlands (1417)]: N2571 Boulderfist Lord; filed Arathi Highlands (1417); stands in Arathi Highlands (1417); nearest Arathi Highlands (1417) 19.0,67.8, 2147 yd from giver
 - Q1688 Surena Caledon [zone Elwynn Forest (1429)]: I6810 (1 sources); filed Elwynn Forest (1429); stands in Elwynn Forest (1429); nearest Elwynn Forest (1429) 71.0,80.8, 2138 yd from giver
@@ -1362,36 +1386,36 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q5242 A Final Blow [zone Felwood (1448)]: N9861 Moora; filed Felwood (1448); stands in Felwood (1448); nearest Felwood (1448) 38.8,46.9, 1526 yd from giver
 - Q6143 Other Fish to Fry  [zone Desolace (1443)]: N4711 Slitherblade Naga; filed Desolace (1443); stands in Desolace (1443); nearest Desolace (1443) 36.0,26.0, 1518 yd from giver
 - Q643 Sigil of Arathor [zone Arathi Highlands (1417)]: I4458 (1 sources); filed Arathi Highlands (1417); stands in Arathi Highlands (1417); nearest Arathi Highlands (1417) 33.5,52.1, 1514 yd from giver
-- Q8703 Ring of Eternal Justice [zone Silithus (1451)]: I20884 (6 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1514 yd from giver
-- Q8556 Signet of Unyielding Strength [zone Silithus (1451)]: I20884 (6 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1514 yd from giver
-- Q8704 Signet of the Unseen Path [zone Silithus (1451)]: I20888 (6 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1514 yd from giver
-- Q8702 Ring of Unspoken Names [zone Silithus (1451)]: I20888 (6 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1514 yd from giver
-- Q8697 Ring of Infinite Wisdom [zone Silithus (1451)]: I20888 (6 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1514 yd from giver
-- Q8700 Band of Unending Life [zone Silithus (1451)]: I20884 (6 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1514 yd from giver
-- Q8701 Band of Veiled Shadows [zone Silithus (1451)]: I20888 (6 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1514 yd from giver
 - Q8699 Band of Vaulted Secrets [zone Silithus (1451)]: I20884 (6 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1514 yd from giver
+- Q8697 Ring of Infinite Wisdom [zone Silithus (1451)]: I20888 (6 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1514 yd from giver
 - Q8698 Ring of the Gathering Storm [zone Silithus (1451)]: I20884 (6 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1514 yd from giver
+- Q8703 Ring of Eternal Justice [zone Silithus (1451)]: I20884 (6 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1514 yd from giver
+- Q8704 Signet of the Unseen Path [zone Silithus (1451)]: I20888 (6 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1514 yd from giver
+- Q8701 Band of Veiled Shadows [zone Silithus (1451)]: I20888 (6 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1514 yd from giver
+- Q8702 Ring of Unspoken Names [zone Silithus (1451)]: I20888 (6 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1514 yd from giver
+- Q8556 Signet of Unyielding Strength [zone Silithus (1451)]: I20884 (6 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1514 yd from giver
+- Q8700 Band of Unending Life [zone Silithus (1451)]: I20884 (6 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1514 yd from giver
 - Q3128 Natural Materials [zone Feralas (1444)]: I9591 (9 sources); filed The Hinterlands (1425), Feralas (1444); stands in The Hinterlands (1425), Feralas (1444); nearest Feralas (1444) 56.9,62.7, 1510 yd from giver
 - Q906 Betrayal from Within [zone The Barrens (1413)]: I5072 (1 sources); filed The Barrens (1413); stands in The Barrens (1413); nearest The Barrens (1413) 40.1,80.5, 1500 yd from giver
 - Q879 Betrayal from Within [zone The Barrens (1413)]: I5072 (1 sources); filed The Barrens (1413); stands in The Barrens (1413); nearest The Barrens (1413) 40.1,80.5, 1500 yd from giver
 - Q6143 Other Fish to Fry  [zone Desolace (1443)]: N4712 Slitherblade Sorceress; filed Desolace (1443); stands in Desolace (1443); nearest Desolace (1443) 36.0,26.8, 1495 yd from giver
-- Q8695 Cape of Eternal Justice [zone Silithus (1451)]: I20889 (4 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1485 yd from giver
-- Q8694 Shroud of Unspoken Names [zone Silithus (1451)]: I20889 (4 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1485 yd from giver
-- Q8690 Cloak of the Gathering Storm [zone Silithus (1451)]: I20889 (4 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1485 yd from giver
-- Q8693 Cloak of Veiled Shadows [zone Silithus (1451)]: I20885 (4 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1485 yd from giver
-- Q8689 Shroud of Infinite Wisdom [zone Silithus (1451)]: I20885 (4 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1485 yd from giver
-- Q8692 Cloak of Unending Life [zone Silithus (1451)]: I20889 (4 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1485 yd from giver
-- Q8696 Cloak of the Unseen Path [zone Silithus (1451)]: I20889 (4 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1485 yd from giver
 - Q8557 Drape of Unyielding Strength [zone Silithus (1451)]: I20885 (4 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1485 yd from giver
+- Q8690 Cloak of the Gathering Storm [zone Silithus (1451)]: I20889 (4 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1485 yd from giver
 - Q8691 Drape of Vaulted Secrets [zone Silithus (1451)]: I20885 (4 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1485 yd from giver
+- Q8689 Shroud of Infinite Wisdom [zone Silithus (1451)]: I20885 (4 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1485 yd from giver
+- Q8695 Cape of Eternal Justice [zone Silithus (1451)]: I20889 (4 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1485 yd from giver
+- Q8696 Cloak of the Unseen Path [zone Silithus (1451)]: I20889 (4 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1485 yd from giver
+- Q8692 Cloak of Unending Life [zone Silithus (1451)]: I20889 (4 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1485 yd from giver
+- Q8694 Shroud of Unspoken Names [zone Silithus (1451)]: I20889 (4 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1485 yd from giver
+- Q8693 Cloak of Veiled Shadows [zone Silithus (1451)]: I20885 (4 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 29.1,93.6, 1485 yd from giver
 - Q893 Weapons of Choice [zone The Barrens (1413)]: I5094 (1 sources); filed The Barrens (1413); stands in The Barrens (1413); nearest The Barrens (1413) 41.6,79.0, 1482 yd from giver
 - Q671 Foul Magics [zone Arathi Highlands (1417)]: I4495 (3 sources); filed Arathi Highlands (1417); stands in Arathi Highlands (1417); nearest Arathi Highlands (1417) 33.9,29.0, 1479 yd from giver
 - Q893 Weapons of Choice [zone The Barrens (1413)]: I5093 (2 sources); filed The Barrens (1413), Dustwallow Marsh (1445); stands in The Barrens (1413), Dustwallow Marsh (1445); nearest The Barrens (1413) 41.8,79.0, 1477 yd from giver
 - Q451 A Recipe For Death [zone Silverpine Forest (1421)]: I3257 (2 sources); filed Alterac Mountains (1416), Silverpine Forest (1421); stands in Alterac Mountains (1416), Silverpine Forest (1421); nearest Silverpine Forest (1421) 75.4,21.7, 1471 yd from giver
 - Q3881 Expedition Salvation [zone Un'Goro Crater (1449)]: I11112 (1 sources); filed Un'Goro Crater (1449); stands in Un'Goro Crater (1449); nearest Un'Goro Crater (1449) 38.5,66.1, 1468 yd from giver
-- Q4289 The Apes of Un'Goro [zone Un'Goro Crater (1449)]: I11478 (1 sources); filed Un'Goro Crater (1449); stands in Un'Goro Crater (1449); nearest Un'Goro Crater (1449) 66.6,16.9, 1467 yd from giver
 - Q4289 The Apes of Un'Goro [zone Un'Goro Crater (1449)]: I11479 (1 sources); filed Un'Goro Crater (1449); stands in Un'Goro Crater (1449); nearest Un'Goro Crater (1449) 66.6,16.9, 1467 yd from giver
 - Q4289 The Apes of Un'Goro [zone Un'Goro Crater (1449)]: I11480 (1 sources); filed Un'Goro Crater (1449); stands in Un'Goro Crater (1449); nearest Un'Goro Crater (1449) 66.6,16.9, 1467 yd from giver
+- Q4289 The Apes of Un'Goro [zone Un'Goro Crater (1449)]: I11478 (1 sources); filed Un'Goro Crater (1449); stands in Un'Goro Crater (1449); nearest Un'Goro Crater (1449) 66.6,16.9, 1467 yd from giver
 - Q88809 Preserving Eldarath [zone Azshara (1447)]: I280608 (3 sources); filed Azshara (1447); stands in Azshara (1447); nearest Azshara (1447) 37.7,59.4, 1462 yd from giver
 - Q893 Weapons of Choice [zone The Barrens (1413)]: I5092 (1 sources); filed The Barrens (1413), Dustwallow Marsh (1445); stands in The Barrens (1413), Dustwallow Marsh (1445); nearest The Barrens (1413) 41.8,78.7, 1458 yd from giver
 - Q5863 The Dunemaul Compound [zone Tanaris (1446)]: N5472 Dunemaul Enforcer; filed Tanaris (1446); stands in Tanaris (1446); nearest Tanaris (1446) 40.7,53.2, 1451 yd from giver
@@ -1405,8 +1429,8 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q5204 Retribution of the Light [zone Felwood (1448)]: N9518 Rakaiah; filed Felwood (1448); stands in Felwood (1448); nearest Felwood (1448) 38.3,50.5, 1420 yd from giver
 - Q2980 The Ogres of Feralas [zone Feralas (1444)]: N5236 Gordunni Shaman; filed Feralas (1444); stands in Feralas (1444); nearest Feralas (1444) 64.0,68.6, 1419 yd from giver
 - Q899 Consumed by Hatred [zone The Barrens (1413)]: I5085 (4 sources); filed Mulgore (1412), The Barrens (1413); stands in Mulgore (1412), The Barrens (1413); nearest The Barrens (1413) 42.0,46.3, 1419 yd from giver
-- Q1457 The Karnitol Shipwreck [zone Desolace (1443)]: I6245 (2 sources); filed Stonetalon Mountains (1442), Desolace (1443); stands in Stonetalon Mountains (1442), Desolace (1443); nearest Desolace (1443) 35.0,16.8, 1418 yd from giver
 - Q1456 The Karnitol Shipwreck [zone Desolace (1443)]: I6245 (2 sources); filed Stonetalon Mountains (1442), Desolace (1443); stands in Stonetalon Mountains (1442), Desolace (1443); nearest Desolace (1443) 35.0,16.8, 1418 yd from giver
+- Q1457 The Karnitol Shipwreck [zone Desolace (1443)]: I6245 (2 sources); filed Stonetalon Mountains (1442), Desolace (1443); stands in Stonetalon Mountains (1442), Desolace (1443); nearest Desolace (1443) 35.0,16.8, 1418 yd from giver
 - Q2822 The Mark of Quality [zone Feralas (1444)]: I8973 (5 sources); filed Feralas (1444); stands in Feralas (1444); nearest Feralas (1444) 56.2,56.7, 1417 yd from giver
 - Q1491 Smart Drinks [zone The Barrens (1413)]: I6464 (3 sources); filed The Barrens (1413); stands in The Barrens (1413); nearest The Barrens (1413) 48.8,32.9, 1414 yd from giver
 - Q197 Raptor Mastery [zone Stranglethorn Vale (1434)]: I3877 (1 sources); filed Stranglethorn Vale (1434); stands in Stranglethorn Vale (1434); nearest Stranglethorn Vale (1434) 31.8,43.5, 1413 yd from giver
@@ -1416,6 +1440,7 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q879 Betrayal from Within [zone The Barrens (1413)]: I5074 (1 sources); filed The Barrens (1413); stands in The Barrens (1413); nearest The Barrens (1413) 45.1,80.1, 1407 yd from giver
 - Q25 Stonetalon Standstill [zone Ashenvale (1440)]: N3917 Befouled Water Elemental; filed Ashenvale (1440); stands in Ashenvale (1440); nearest Ashenvale (1440) 50.8,72.6, 1407 yd from giver
 - Q573 Mok'thardin's Enchantment [zone Stranglethorn Vale (1434)]: I737 (1 sources); filed Stranglethorn Vale (1434); stands in Stranglethorn Vale (1434); nearest Stranglethorn Vale (1434) 29.0,61.9, 1405 yd from giver
+- Q94535 Bristle Hills Bandits [zone Riverglades (2548)]: I265358 (5 sources); filed Riverglades (2548); stands in Burning Steppes (1428), Riverglades (2548); nearest Riverglades (2548) 32.7,61.3, 1404 yd from giver
 - Q206 Mai'Zoth [zone Stranglethorn Vale (1434)]: I3616 (1 sources); filed Stranglethorn Vale (1434); stands in Stranglethorn Vale (1434); nearest Stranglethorn Vale (1434) 52.9,27.6, 1404 yd from giver
 - Q1398 Driftwood [zone Swamp of Sorrows (1435)]: I6146 (1 sources); filed Swamp of Sorrows (1435); stands in Swamp of Sorrows (1435); nearest Swamp of Sorrows (1435) 85.5,84.5, 1401 yd from giver
 - Q969 Luck Be With You [zone Winterspring (1452)]: I12334 (4 sources); filed Winterspring (1452); stands in Winterspring (1452); nearest Winterspring (1452) 60.8,67.8, 1399 yd from giver
@@ -1430,22 +1455,27 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q86757 Slowing the Orc Advance [zone Ashenvale (1440)]: I279505 (1 sources); filed Ashenvale (1440); stands in Ashenvale (1440); nearest Ashenvale (1440) 71.7,80.5, 1380 yd from giver
 - Q57 The Night Watch [zone Duskwood (1431)]: N531 Skeletal Fiend; filed Duskwood (1431); stands in Duskwood (1431); nearest Duskwood (1431) 22.5,43.7, 1378 yd from giver
 - Q5165 Dousing the Flames of Protection [zone Felwood (1448)]: O176159 Brazier of Malice; filed Felwood (1448); stands in Felwood (1448); nearest Felwood (1448) 37.7,52.7, 1368 yd from giver
+- Q94881 Curious Trinkets [zone Riverglades (2548)]: I266425 (2 sources); filed Riverglades (2548); stands in Riverglades (2548); nearest Riverglades (2548) 48.5,48.8, 1362 yd from giver
 - Q605 Singing Blue Shards [zone Stranglethorn Vale (1434)]: I3918 (5 sources); filed Stranglethorn Vale (1434), Westfall (1436); stands in Stranglethorn Vale (1434), Westfall (1436); nearest Stranglethorn Vale (1434) 38.7,50.5, 1356 yd from giver
 - Q1370 Stealing Supplies [zone Desolace (1443)]: I6069 (1 sources); filed Desolace (1443); stands in Desolace (1443); nearest Desolace (1443) 66.3,80.7, 1354 yd from giver
 - Q815 Break a Few Eggs [zone Durotar (1411)]: I4890 (1 sources); filed Durotar (1411); stands in Durotar (1411); nearest Durotar (1411) 61.9,77.2, 1353 yd from giver
 - Q3824 Gor'tesh the Brute Lord [zone Burning Steppes (1428)]: I11080 (1 sources); filed Burning Steppes (1428); stands in Burning Steppes (1428); nearest Burning Steppes (1428) 39.3,55.3, 1352 yd from giver
+- Q95912 WANTED: Blademaster Kaijo [zone Riverglades (2548)]: I271425 (1 sources); filed Riverglades (2548); stands in Riverglades (2548); nearest Riverglades (2548) 58.8,40.9, 1345 yd from giver
 - Q517 Elixir of Agony [zone Hillsbrad Foothills (1424)]: I3517 (1 sources); filed Hillsbrad Foothills (1424); stands in Hillsbrad Foothills (1424); nearest Hillsbrad Foothills (1424) 72.4,79.8, 1343 yd from giver
 - Q1166 Overlord Mok'Morokk's Concern [zone Dustwallow Marsh (1445)]: I5836 (1 sources); filed Dustwallow Marsh (1445); stands in Dustwallow Marsh (1445); nearest Dustwallow Marsh (1445) 36.6,69.6, 1337 yd from giver
 - Q5165 Dousing the Flames of Protection [zone Felwood (1448)]: O176161 Brazier of Hatred; filed Felwood (1448); stands in Felwood (1448); nearest Felwood (1448) 36.5,55.2, 1333 yd from giver
+- Q1177 Hungry! [zone Dustwallow Marsh (1445)]: I5847 (7 sources); filed The Barrens (1413), Dustwallow Marsh (1445); stands in The Barrens (1413), Dustwallow Marsh (1445); nearest Dustwallow Marsh (1445) 57.4,20.0, 1330 yd from giver
 - Q571 Mok'thardin's Enchantment [zone Stranglethorn Vale (1434)]: I3862 (1 sources); filed Stranglethorn Vale (1434); stands in Stranglethorn Vale (1434); nearest Stranglethorn Vale (1434) 31.1,60.4, 1329 yd from giver
 - Q4730 Beached Sea Creature [zone Darkshore (1439)]: I12242 (1 sources); filed Darkshore (1439); stands in Darkshore (1439); nearest Darkshore (1439) 36.4,50.9, 1328 yd from giver
 - Q1481 The Corrupter [zone Desolace (1443)]: I6441 (1 sources); filed Mulgore (1412), Desolace (1443); stands in Mulgore (1412), Desolace (1443); nearest Desolace (1443) 75.7,26.6, 1327 yd from giver
 - Q58 The Night Watch [zone Duskwood (1431)]: N604 Plague Spreader; filed Duskwood (1431); stands in Duskwood (1431), Stranglethorn Vale (1434); nearest Duskwood (1431) 25.2,34.5, 1323 yd from giver
+- Q94879 Scraps of Knowledge [zone Riverglades (2548)]: I266424 (1 sources); filed Riverglades (2548); stands in Riverglades (2548); nearest Riverglades (2548) 49.6,49.3, 1315 yd from giver
 - Q591 The Mind's Eye [zone Stranglethorn Vale (1434)]: I3616 (1 sources); filed Stranglethorn Vale (1434); stands in Stranglethorn Vale (1434); nearest Stranglethorn Vale (1434) 52.9,27.6, 1315 yd from giver
 - Q9664 Establishing New Outposts [zone Eastern Plaguelands (1423)]: N17696 <TXT>Northpass Capture Quest Doodad; filed Eastern Plaguelands (1423); stands in Eastern Plaguelands (1423); nearest Eastern Plaguelands (1423) 49.3,18.2, 1312 yd from giver
 - Q8304 Dearest Natalia [zone Silithus (1451)]: N15221 Frankal Invisible Trigger; filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 40.6,89.2, 1312 yd from giver
 - Q5165 Dousing the Flames of Protection [zone Felwood (1448)]: O176158 Brazier of Pain; filed Felwood (1448); stands in Felwood (1448); nearest Felwood (1448) 36.3,56.3, 1308 yd from giver
 - Q567 Dangerous! [zone Hillsbrad Foothills (1424)]: N2450 Miner Hackett; filed Hillsbrad Foothills (1424); stands in Hillsbrad Foothills (1424); nearest Hillsbrad Foothills (1424) 31.1,58.6, 1306 yd from giver
+- Q91794 Flags of Our Forebears [zone Mount Hyjal (2482)]: I253249 (1 sources); filed Mount Hyjal (2482); stands in Mount Hyjal (2482); nearest Mount Hyjal (2482) 49.7,37.1, 1305 yd from giver
 - Q256 WANTED: Chok'sul [zone Loch Modan (1432)]: I2561 (1 sources); filed Loch Modan (1432); stands in Loch Modan (1432); nearest Loch Modan (1432) 79.6,14.7, 1305 yd from giver
 - Q97940 Camping 101: Enchanting [zone Teldrassil (1438)]: N3606 Alanna Raveneye; filed Teldrassil (1438); stands in Teldrassil (1438); nearest Teldrassil (1438) 36.7,34.2, 1300 yd from giver
 - Q541 Battle of Hillsbrad [zone Hillsbrad Foothills (1424)]: N2304 Captain Ironhill; filed Hillsbrad Foothills (1424); stands in Hillsbrad Foothills (1424); nearest Hillsbrad Foothills (1424) 71.5,79.8, 1299 yd from giver
@@ -1453,12 +1483,14 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q205 Troll Witchery [zone Stranglethorn Vale (1434)]: I2466 (2 sources); filed Stranglethorn Vale (1434); stands in Stranglethorn Vale (1434); nearest Stranglethorn Vale (1434) 46.5,31.1, 1296 yd from giver
 - Q1168 Army of the Black Dragon [zone Dustwallow Marsh (1445)]: N4328 Firemane Scalebane; filed Thousand Needles (1441), Dustwallow Marsh (1445); stands in Thousand Needles (1441), Dustwallow Marsh (1445); nearest Dustwallow Marsh (1445) 37.5,68.4, 1295 yd from giver
 - Q4921 Lost in Battle [zone The Barrens (1413)]: N10668 Beaten Corpse; filed The Barrens (1413); stands in The Barrens (1413); nearest The Barrens (1413) 49.3,50.3, 1293 yd from giver
+- Q93787 Food for the Taking [zone Riverglades (2548)]: I262640 (1 sources); filed Riverglades (2548); stands in Riverglades (2548); nearest Riverglades (2548) 45.5,79.5, 1287 yd from giver
 - Q8283 Wanted - Deathclasp, Terror of the Sands [zone Silithus (1451)]: I20385 (1 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 44.9,92.8, 1286 yd from giver
 - Q1166 Overlord Mok'Morokk's Concern [zone Dustwallow Marsh (1445)]: I5834 (1 sources); filed Dustwallow Marsh (1445); stands in Dustwallow Marsh (1445); nearest Dustwallow Marsh (1445) 44.5,66.0, 1285 yd from giver
+- Q93786 A Message in Blood [zone Riverglades (2548)]: N256383 Meadowsbrook Farmhand; filed Riverglades (2548); stands in Riverglades (2548); nearest Riverglades (2548) 45.0,78.9, 1283 yd from giver
 - Q98299 Stop the Spread [zone Silverpine Forest (1421)]: N2053 Haggard Refugee; filed Silverpine Forest (1421); stands in Silverpine Forest (1421); nearest Silverpine Forest (1421) 46.0,85.5, 1282 yd from giver
 - Q98299 Stop the Spread [zone Silverpine Forest (1421)]: N2054 Sickly Refugee; filed Silverpine Forest (1421); stands in Silverpine Forest (1421); nearest Silverpine Forest (1421) 45.8,85.3, 1276 yd from giver
-- Q717 Tremors of the Earth [zone Badlands (1418)]: I4640 (1 sources); filed Badlands (1418); stands in Badlands (1418); nearest Badlands (1418) 12.6,75.5, 1276 yd from giver
 - Q732 Tremors of the Earth [zone Badlands (1418)]: I4640 (1 sources); filed Badlands (1418); stands in Badlands (1418); nearest Badlands (1418) 12.6,75.5, 1276 yd from giver
+- Q717 Tremors of the Earth [zone Badlands (1418)]: I4640 (1 sources); filed Badlands (1418); stands in Badlands (1418); nearest Badlands (1418) 12.6,75.5, 1276 yd from giver
 - Q1482 The Corrupter [zone Desolace (1443)]: I6442 (1 sources); filed Desolace (1443); stands in Desolace (1443); nearest Desolace (1443) 33.0,22.1, 1275 yd from giver
 - Q1012 Insane Druids [zone Ashenvale (1440)]: N3942 Mavoris Cloudsbreak; filed Ashenvale (1440); stands in Ashenvale (1440); nearest Ashenvale (1440) 75.1,74.2, 1275 yd from giver
 - Q1169 Identifying the Brood [zone Dustwallow Marsh (1445)]: I5840 (2 sources); filed Thousand Needles (1441), Dustwallow Marsh (1445); stands in Thousand Needles (1441), Dustwallow Marsh (1445); nearest Dustwallow Marsh (1445) 45.5,67.2, 1271 yd from giver
@@ -1472,6 +1504,7 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q651 Stones of Binding [zone Arathi Highlands (1417)]: I4485 (1 sources); filed Arathi Highlands (1417); stands in Arathi Highlands (1417); nearest Arathi Highlands (1417) 52.0,50.7, 1255 yd from giver
 - Q8282 Noggle's Lost Satchel [zone Silithus (1451)]: I20379 (1 sources); filed Silithus (1451); stands in Silithus (1451); nearest Silithus (1451) 44.6,91.4, 1253 yd from giver
 - Q539 Battle of Hillsbrad [zone Hillsbrad Foothills (1424)]: N2305 Foreman Bonds; filed Hillsbrad Foothills (1424); stands in Hillsbrad Foothills (1424); nearest Hillsbrad Foothills (1424) 31.2,56.0, 1251 yd from giver
+- Q91794 Flags of Our Forebears [zone Mount Hyjal (2482)]: I274949 (6 sources); filed Mount Hyjal (2482); stands in Mount Hyjal (2482); nearest Mount Hyjal (2482) 46.5,30.9, 1250 yd from giver
 - Q541 Battle of Hillsbrad [zone Hillsbrad Foothills (1424)]: N2344 Dun Garok Mountaineer; filed Hillsbrad Foothills (1424); stands in Hillsbrad Foothills (1424); nearest Hillsbrad Foothills (1424) 70.4,77.8, 1250 yd from giver
 - Q9665 Bolstering Our Defenses [zone Eastern Plaguelands (1423)]: N17696 <TXT>Northpass Capture Quest Doodad; filed Eastern Plaguelands (1423); stands in Eastern Plaguelands (1423); nearest Eastern Plaguelands (1423) 49.3,18.2, 1247 yd from giver
 - Q91685 Ley of the Land [zone Azshara (1447)]: I246938 (1 sources); filed Azshara (1447); stands in Azshara (1447); nearest Azshara (1447) 39.3,78.5, 1245 yd from giver
@@ -1503,6 +1536,7 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q5181 Villains of Darrowshire [zone Eastern Plaguelands (1423)]: I12956 (1 sources); filed Eastern Plaguelands (1423); stands in Eastern Plaguelands (1423); nearest Eastern Plaguelands (1423) 44.3,41.2, 1206 yd from giver
 - Q1166 Overlord Mok'Morokk's Concern [zone Dustwallow Marsh (1445)]: I5835 (1 sources); filed Dustwallow Marsh (1445); stands in Dustwallow Marsh (1445); nearest Dustwallow Marsh (1445) 38.7,65.6, 1204 yd from giver
 - Q2877 Skulk Rock Clean-up [zone The Hinterlands (1425)]: N2655 Green Sludge; filed The Hinterlands (1425); stands in The Hinterlands (1425); nearest The Hinterlands (1425) 46.0,42.4, 1203 yd from giver
+- Q92017 Cleansing Winds [zone Mount Hyjal (2482)]: I274287 (1 sources); filed Mount Hyjal (2482); stands in Mount Hyjal (2482); nearest Mount Hyjal (2482) 36.5,66.8, 1202 yd from giver
 - Q95999 WANTED: Incinerator Gar'im [zone Redridge Mountains (1433)]: I271872 (1 sources); filed Redridge Mountains (1433); stands in Redridge Mountains (1433); nearest Redridge Mountains (1433) 72.8,86.3, 1202 yd from giver
 - Q97925 Camping 101: Tailoring [zone Elwynn Forest (1429)]: N1103 Eldrin; filed Elwynn Forest (1429); stands in Elwynn Forest (1429); nearest Elwynn Forest (1429) 79.2,69.0, 1201 yd from giver
 - Q97904 Camping 101: Fishing [zone Durotar (1411)]: N5941 Lau'Tiki; filed Durotar (1411); stands in Durotar (1411); nearest Durotar (1411) 53.3,81.6, 1200 yd from giver
@@ -1511,325 +1545,12 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 
 ### Maps used by spawns but missing from DB/MapBounds.lua
 
-- Mount Hyjal (2482): 177 points
-- Riverglades (2548): 322 points
 
 ### Points outside 0..100
 
 
 ### Quests on a zone with no MapBounds row (not checked above)
 
-- Q90647 The Staff of the Mountain: zone Mount Hyjal (2482)
-- Q90702 Disturbed Grave: zone Mount Hyjal (2482)
-- Q90854 Leather for Inclement Weather: zone Mount Hyjal (2482)
-- Q90865 Eyes of the Watchers: zone Mount Hyjal (2482)
-- Q91564 Itching for a Fixing: zone Mount Hyjal (2482)
-- Q91688 To the Summit of Eternity: zone Mount Hyjal (2482)
-- Q91697 Meet the Elders: zone Mount Hyjal (2482)
-- Q91698 Barkskin Breakout: zone Mount Hyjal (2482)
-- Q91755 Leaves to Ligatures: zone Mount Hyjal (2482)
-- Q91794 Flags of Our Forebears: zone Mount Hyjal (2482)
-- Q91881 The Western Post: zone Mount Hyjal (2482)
-- Q91883 Spear of the Skylord: zone Mount Hyjal (2482)
-- Q91923 Celastrus the Bitter: zone Mount Hyjal (2482)
-- Q92009 Crate Expectations: zone Mount Hyjal (2482)
-- Q92014 Fox Hole: zone Mount Hyjal (2482)
-- Q92015 Area Denial Skunks: zone Mount Hyjal (2482)
-- Q92016 Rootwork: zone Mount Hyjal (2482)
-- Q92017 Cleansing Winds: zone Mount Hyjal (2482)
-- Q92064 Tree Free: zone Mount Hyjal (2482)
-- Q92094 Rocket Gnomes: zone Mount Hyjal (2482)
-- Q92100 Anywhere But Here: zone Mount Hyjal (2482)
-- Q92101 Lifted by Legacy: zone Mount Hyjal (2482)
-- Q92102 Praise: zone Mount Hyjal (2482)
-- Q92169 Paying Back the Pact: zone Mount Hyjal (2482)
-- Q92171 Taking to New Heights: zone Mount Hyjal (2482)
-- Q92189 Back to the Grind: zone Mount Hyjal (2482)
-- Q92328 Siegecraft: zone Mount Hyjal (2482)
-- Q92329 Drum Up Trouble: zone Mount Hyjal (2482)
-- Q92433 Now We're Cooking: zone Mount Hyjal (2482)
-- Q92446 Head Scratcher: zone Mount Hyjal (2482)
-- Q92449 Blight No More: zone Mount Hyjal (2482)
-- Q92533 Twisted Tools: zone Mount Hyjal (2482)
-- Q92591 Final Death: zone Mount Hyjal (2482)
-- Q92592 Final Death: zone Mount Hyjal (2482)
-- Q92593 Avalanche of Corruption: zone Mount Hyjal (2482)
-- Q92609 Feathers in Flight: zone Mount Hyjal (2482)
-- Q92702 Branch Out: zone Mount Hyjal (2482)
-- Q92959 The Dying Ancients: zone Mount Hyjal (2482)
-- Q93383 Contents Under Pressure: zone Mount Hyjal (2482)
-- Q93406 Unfrozen Deliveries: zone Mount Hyjal (2482)
-- Q93422 Blackthorne Blackout: zone Mount Hyjal (2482)
-- Q93444 Bait the Beast: zone Mount Hyjal (2482)
-- Q93510 Wake Memories: zone Mount Hyjal (2482)
-- Q93521 Challenger of the Gods: zone Mount Hyjal (2482)
-- Q93547 A Thorny Solution: zone Mount Hyjal (2482)
-- Q93551 Praise: zone Mount Hyjal (2482)
-- Q93615 Kits and Cats: zone Mount Hyjal (2482)
-- Q93747 Violence Into Verdure: zone Mount Hyjal (2482)
-- Q93759 The Bounty of Nature: zone Mount Hyjal (2482)
-- Q93786 A Message in Blood: zone Riverglades (2548)
-- Q93787 Food for the Taking: zone Riverglades (2548)
-- Q93788 Borrowed Blades: zone Riverglades (2548)
-- Q93825 Barkbound Blessings: zone Mount Hyjal (2482)
-- Q93828 Herbs of the Hollow: zone Mount Hyjal (2482)
-- Q93830 Water of Hyjal: zone Mount Hyjal (2482)
-- Q93833 Wicked Wisdom: zone Mount Hyjal (2482)
-- Q93834 Burrow Beetles: zone Mount Hyjal (2482)
-- Q93848 Work Well Done: zone Mount Hyjal (2482)
-- Q93952 Balance Through Strength: zone Mount Hyjal (2482)
-- Q93971 Farholde Scouting Report: zone Riverglades (2548)
-- Q93976 The Goblin Trader: zone Riverglades (2548)
-- Q94262 Craftsman's Writ: Mana Potion: zone Riverglades (2548)
-- Q94274 Craftsman's Writ: Golden Scale Coif: zone Riverglades (2548)
-- Q94286 Craftsman's Writ: Flash Bomb: zone Riverglades (2548)
-- Q94298 Craftsman's Writ: Swift Boots: zone Riverglades (2548)
-- Q94310 Craftsman's Writ: Black Mageweave Vest: zone Riverglades (2548)
-- Q94480 A Gift From Our Enemies: zone Riverglades (2548)
-- Q94481 A Serving of Strength: zone Riverglades (2548)
-- Q94483 Show Them How It's Done: zone Riverglades (2548)
-- Q94532 Gnoll Infestation: zone Riverglades (2548)
-- Q94533 Snargl's Snout: zone Riverglades (2548)
-- Q94535 Bristle Hills Bandits: zone Riverglades (2548)
-- Q94556 Jom-jom's Escape: zone Riverglades (2548)
-- Q94613 My Kingdom for a Horse: zone Riverglades (2548)
-- Q94614 Freshwater Fiends: zone Riverglades (2548)
-- Q94615 Foal Play: zone Riverglades (2548)
-- Q94617 Coyote Huntin': zone Riverglades (2548)
-- Q94618 Wheeler's Fleeing Steeds: zone Riverglades (2548)
-- Q94668 Bloodmaster's Ring: zone Riverglades (2548)
-- Q94669 Pay to Play: zone Riverglades (2548)
-- Q94670 Bloodmaster's Ring: zone Riverglades (2548)
-- Q94672 Encroaching Twilight: zone Riverglades (2548)
-- Q94678 Gnoll Infestation: zone Riverglades (2548)
-- Q94679 Snargl's Snout: zone Riverglades (2548)
-- Q94680 Twilight Missives: zone Riverglades (2548)
-- Q94727 Digging for Answers: zone Riverglades (2548)
-- Q94733 Our Ogre Friend: zone Riverglades (2548)
-- Q94734 A Boar's Delight: zone Riverglades (2548)
-- Q94737 A Treat for a Friend: zone Riverglades (2548)
-- Q94739 Bloodmaster's Ring: zone Riverglades (2548)
-- Q94744 The Wayward Warrior: zone Riverglades (2548)
-- Q94745 Carving a Path: zone Riverglades (2548)
-- Q94748 Break Their Chains: zone Riverglades (2548)
-- Q94768 Bring Me His Head: zone Riverglades (2548)
-- Q94782 The Western Post: zone Mount Hyjal (2482)
-- Q94829 What We Lost: zone Riverglades (2548)
-- Q94832 Belle's Ring: zone Riverglades (2548)
-- Q94842 Unsavory Plant Food: zone Riverglades (2548)
-- Q94843 From Seed to Sprout: zone Riverglades (2548)
-- Q94857 If a Tree Falls, and No One Hears...: zone Riverglades (2548)
-- Q94858 All That's Left: zone Riverglades (2548)
-- Q94861 Helping Hands: zone Riverglades (2548)
-- Q94877 Saving Sunnyglade: zone Riverglades (2548)
-- Q94879 Scraps of Knowledge: zone Riverglades (2548)
-- Q94881 Curious Trinkets: zone Riverglades (2548)
-- Q94884 An Unsettling Discovery: zone Riverglades (2548)
-- Q94885 Field Marshal's Log: zone Riverglades (2548)
-- Q94886 The Western Front: zone Riverglades (2548)
-- Q94887 Saving Marshal Ryan: zone Riverglades (2548)
-- Q94888 No Soldier Left Behind: zone Riverglades (2548)
-- Q94889 Carving a Path: zone Riverglades (2548)
-- Q94890 Bring Me His Head: zone Riverglades (2548)
-- Q94891 News to Farholde: zone Riverglades (2548)
-- Q94892 Dying Wish: zone Riverglades (2548)
-- Q94893 Delivering Closure: zone Riverglades (2548)
-- Q94894 The Twilight Threat: zone Riverglades (2548)
-- Q94907 A Small Favor: zone Riverglades (2548)
-- Q94923 Hats Off: zone Riverglades (2548)
-- Q94924 Hunting the Hunters: zone Riverglades (2548)
-- Q94925 A Fur Trade: zone Riverglades (2548)
-- Q94926 Drop the Hammer: zone Riverglades (2548)
-- Q94927 Dunston Checks Out: zone Riverglades (2548)
-- Q94928 A Few Furs for Friz: zone Riverglades (2548)
-- Q94931 Stolen Saws: zone Riverglades (2548)
-- Q94961 Biting the Hand: zone Riverglades (2548)
-- Q94962 Bloodmaster's Ring: zone Riverglades (2548)
-- Q94963 Biting the Hand: zone Riverglades (2548)
-- Q94964 Bloodmaster's Ring: zone Riverglades (2548)
-- Q94965 Bloodmaster's Ring: zone Riverglades (2548)
-- Q94968 Eye of Mugg: zone Riverglades (2548)
-- Q94972 Tome of Twilight: zone Riverglades (2548)
-- Q94973 Krol'dok Moulding: zone Riverglades (2548)
-- Q94974 Key Ingredients: zone Riverglades (2548)
-- Q94975 A Token of Vengeance: zone Riverglades (2548)
-- Q94980 Krol'dok Moulding: zone Riverglades (2548)
-- Q94981 Key Ingredients: zone Riverglades (2548)
-- Q94982 Eye of Mugg: zone Riverglades (2548)
-- Q94984 Tome of Twilight: zone Riverglades (2548)
-- Q94992 Rescue Roundup: zone Riverglades (2548)
-- Q94998 Curios of Curiosity: zone Riverglades (2548)
-- Q94999 Eyes for the Watchman: zone Riverglades (2548)
-- Q95026 Blight No More: zone Mount Hyjal (2482)
-- Q95027 Feathers in Flight: zone Mount Hyjal (2482)
-- Q95033 On the Other Side: zone Riverglades (2548)
-- Q95059 Frazzlespark's Crate: zone Riverglades (2548)
-- Q95062 Frazzlespark's Crate: zone Riverglades (2548)
-- Q95063 Bloodmaster's Ring: zone Riverglades (2548)
-- Q95064 Preventative Measures: zone Riverglades (2548)
-- Q95066 The Rog'mar Situation: zone Riverglades (2548)
-- Q95118 Saltwater Savages: zone Riverglades (2548)
-- Q95119 Unfriendly Competition: zone Riverglades (2548)
-- Q95120 WANTED: Old Rot-Chum: zone Riverglades (2548)
-- Q95121 A Taste of the Sea: zone Riverglades (2548)
-- Q95122 Unchecked Expansion: zone Riverglades (2548)
-- Q95123 A Blast Ye Scurvy Dogs!: zone Riverglades (2548)
-- Q95124 Admiral Lamora: zone Riverglades (2548)
-- Q95147 The Lost Scout: zone Riverglades (2548)
-- Q95148 Southern Watch Gnoll Report: zone Riverglades (2548)
-- Q95156 Stuff 'Em and Stick 'Em: zone Riverglades (2548)
-- Q95162 Paletusk Harvesting: zone Riverglades (2548)
-- Q95163 Drive Them Back: zone Riverglades (2548)
-- Q95165 See Ya, Scallywags!: zone Riverglades (2548)
-- Q95181 Twilight Scouting Report: zone Riverglades (2548)
-- Q95183 Step One: Rock: zone Riverglades (2548)
-- Q95184 The Sharpest of Blades: zone Riverglades (2548)
-- Q95218 More of the Same: zone Mount Hyjal (2482)
-- Q95219 From Port to Port: zone Riverglades (2548)
-- Q95248 To the Summit of Eternity: zone Mount Hyjal (2482)
-- Q95254 WANTED: Trapclaw: zone Riverglades (2548)
-- Q95261 It Takes Guts: zone Riverglades (2548)
-- Q95267 The Monster Surfaces: zone Riverglades (2548)
-- Q95273 Water of Hyjal: zone Mount Hyjal (2482)
-- Q95278 It Is Time, Brother...: zone Riverglades (2548)
-- Q95288 Smuggler's Paradise: zone Riverglades (2548)
-- Q95293 Smuggler's Special: zone Riverglades (2548)
-- Q95294 Smuggler's Bargain: zone Riverglades (2548)
-- Q95295 I Know a Guy: zone Riverglades (2548)
-- Q95316 The Experimental Method: zone Mount Hyjal (2482)
-- Q95317 Notation, Notation, Notation: zone Mount Hyjal (2482)
-- Q95319 Crystalline Collection: zone Mount Hyjal (2482)
-- Q95321 Tazzik's Dues: zone Riverglades (2548)
-- Q95322 Get the Goods: zone Riverglades (2548)
-- Q95325 We've Been Robbed!: zone Riverglades (2548)
-- Q95326 The Big Payback: zone Riverglades (2548)
-- Q95329 Out in the Field: zone Riverglades (2548)
-- Q95330 Love Thy Neighbor: zone Riverglades (2548)
-- Q95379 A Revenge So Sweet: zone Mount Hyjal (2482)
-- Q95380 A Prolific Source: zone Mount Hyjal (2482)
-- Q95417 The Purple Ones: zone Riverglades (2548)
-- Q95418 Spread the Word: zone Riverglades (2548)
-- Q95420 Land of Giants: zone Riverglades (2548)
-- Q95424 Might Makes Right: zone Riverglades (2548)
-- Q95425 Unworthy Champion: zone Riverglades (2548)
-- Q95426 Rog'mar Supplies: zone Riverglades (2548)
-- Q95427 Twilight No More!: zone Riverglades (2548)
-- Q95428 Clugfist's Decree: zone Riverglades (2548)
-- Q95431 Rumblings of Discontent: zone Riverglades (2548)
-- Q95432 Rise Up!: zone Riverglades (2548)
-- Q95433 Death to the Executioner: zone Riverglades (2548)
-- Q95561 Apple of My Eye: zone Riverglades (2548)
-- Q95562 Cut Off the Heads: zone Riverglades (2548)
-- Q95601 The Purple Ones: zone Riverglades (2548)
-- Q95602 Sickening Lights: zone Riverglades (2548)
-- Q95603 Bats in the Belfry: zone Riverglades (2548)
-- Q95611 Rites of Respect: zone Mount Hyjal (2482)
-- Q95613 Keeping the Light On: zone Riverglades (2548)
-- Q95615 In Memoriam: zone Riverglades (2548)
-- Q95642 Abominable Magics: zone Riverglades (2548)
-- Q95643 Indiscriminate Purge: zone Riverglades (2548)
-- Q95769 Threading a Solution: zone Mount Hyjal (2482)
-- Q95882 WANTED: Scoutmaster Vargas: zone Riverglades (2548)
-- Q95912 WANTED: Blademaster Kaijo: zone Riverglades (2548)
-- Q95913 Fit for a Princess: zone Riverglades (2548)
-- Q95934 Proof of Profit: zone Riverglades (2548)
-- Q95935 Hail the Dragonslayer: zone Riverglades (2548)
-- Q95936 Hail the Dragonslayer: zone Riverglades (2548)
-- Q95943 Foreman's Plight: zone Riverglades (2548)
-- Q95951 Fetch 'n' Fletch: zone Riverglades (2548)
-- Q95955 Stick 'Em: zone Riverglades (2548)
-- Q95957 Drink Up!: zone Riverglades (2548)
-- Q95961 Stepped Out: zone Riverglades (2548)
-- Q95975 Her World: zone Riverglades (2548)
-- Q95982 Not My Circus: zone Riverglades (2548)
-- Q95983 A Feast for Buzzards: zone Riverglades (2548)
-- Q95984 Song of the Strider: zone Riverglades (2548)
-- Q95986 King of the Wild Plains: zone Riverglades (2548)
-- Q95988 Goes Down Smooth: zone Riverglades (2548)
-- Q95991 WANTED: Ghostmaw: zone Riverglades (2548)
-- Q95992 WANTED: Ghostmaw: zone Riverglades (2548)
-- Q96003 Drawing Down the Malevolent: zone Mount Hyjal (2482)
-- Q96009 High Stakes: zone Riverglades (2548)
-- Q96015 A Miner Problem: zone Riverglades (2548)
-- Q96026 Step Two: More Rock: zone Riverglades (2548)
-- Q96027 Might Over Magic: zone Riverglades (2548)
-- Q96028 Magic Over Might: zone Riverglades (2548)
-- Q96063 Gaseous Gold: zone Riverglades (2548)
-- Q96067 Rock 'em and Sock 'em: zone Riverglades (2548)
-- Q96077 Belle's Ring: zone Mount Hyjal (2482)
-- Q96081 Wound Dressings: zone Riverglades (2548)
-- Q96082 Doctor's Orderly: zone Riverglades (2548)
-- Q96083 Clerical Quarantine: zone Riverglades (2548)
-- Q96084 Something's in the Water: zone Riverglades (2548)
-- Q96085 Upstream Contamination: zone Riverglades (2548)
-- Q96103 A Feast for Buzzards: zone Riverglades (2548)
-- Q96104 Song of the Strider: zone Riverglades (2548)
-- Q96105 King of the Wild Plains: zone Riverglades (2548)
-- Q96107 Feathers for Fletching: zone Riverglades (2548)
-- Q96108 Poison Tips: zone Riverglades (2548)
-- Q96109 A Hunter's Quiver: zone Riverglades (2548)
-- Q96125 In Need of Relief: zone Riverglades (2548)
-- Q96126 An Ogre's Captive: zone Riverglades (2548)
-- Q96252 Tarnished Treasures: zone Mount Hyjal (2482)
-- Q96255 Amalgamated Marrow: zone Mount Hyjal (2482)
-- Q96262 Prickly Pinecones: zone Mount Hyjal (2482)
-- Q96303 Memory Mist: zone Mount Hyjal (2482)
-- Q96322 A Revenge Now Bitter: zone Mount Hyjal (2482)
-- Q96435 A Fitting End: zone Mount Hyjal (2482)
-- Q96494 Gathering Storm: zone Mount Hyjal (2482)
-- Q96529 A Shaw Deal: zone Mount Hyjal (2482)
-- Q96550 Battle Recall: zone Mount Hyjal (2482)
-- Q96559 Supply Drop: zone Mount Hyjal (2482)
-- Q96616 Herbs for the Bruised and Weary: zone Mount Hyjal (2482)
-- Q96622 A Rest Without Pain: zone Mount Hyjal (2482)
-- Q96666 Burrow Bonding: zone Mount Hyjal (2482)
-- Q96674 Ewe Wandered Off: zone Mount Hyjal (2482)
-- Q96676 Unsealing Blackthorne Pact: zone Mount Hyjal (2482)
-- Q96931 Heading Up the Mountain: zone Mount Hyjal (2482)
-- Q96979 Sacred Refreshment: zone Mount Hyjal (2482)
-- Q96983 Yashiro's Windwalk: zone Mount Hyjal (2482)
-- Q96992 Resupply: zone Mount Hyjal (2482)
-- Q96998 Tribal Colors: zone Mount Hyjal (2482)
-- Q96999 Wrap Return: zone Mount Hyjal (2482)
-- Q97000 Grain of Memory: zone Mount Hyjal (2482)
-- Q97001 Sawyer's Legacy: zone Mount Hyjal (2482)
-- Q97006 Notarized Claim: zone Mount Hyjal (2482)
-- Q97007 Wood Remains: zone Mount Hyjal (2482)
-- Q97010 Blind Vengeance: zone Mount Hyjal (2482)
-- Q97119 Now We're Cooking: zone Mount Hyjal (2482)
-- Q97490 Halt the Hail: zone Mount Hyjal (2482)
-- Q97884 Armory of Sunnyglade: zone Riverglades (2548)
-- Q98426 REUSEME: zone Riverglades (2548)
-- Q98887 Conflict at Darkspear Islands: zone Darkspear Islands (2524)
-- Q98888 Conflict at Darkspear Islands: zone Darkspear Islands (2524)
-- Q98889 Conflict at Darkspear Islands: zone Darkspear Islands (2524)
-- Q98890 Conflict at Darkspear Islands: zone Darkspear Islands (2524)
-- Q98891 Conflict at Darkspear Islands: zone Darkspear Islands (2524)
-- Q98892 Conflict at Darkspear Islands: zone Darkspear Islands (2524)
-- Q98893 Conflict at Darkspear Islands: zone Darkspear Islands (2524)
-- Q98894 Conflict at Darkspear Islands: zone Darkspear Islands (2524)
-- Q98895 Darkspear Islands Clash: zone Darkspear Islands (2524)
-- Q98896 Darkspear Islands Clash: zone Darkspear Islands (2524)
-- Q98897 Darkspear Islands Clash: zone Darkspear Islands (2524)
-- Q98898 Darkspear Islands Clash: zone Darkspear Islands (2524)
-- Q98899 Darkspear Islands Clash: zone Darkspear Islands (2524)
-- Q98900 Darkspear Islands Clash: zone Darkspear Islands (2524)
-- Q98901 Darkspear Islands Clash: zone Darkspear Islands (2524)
-- Q98902 Darkspear Islands Clash: zone Darkspear Islands (2524)
-- Q98903 The Battle for Darkspear Islands!: zone Darkspear Islands (2524)
-- Q98904 The Battle for Darkspear Islands!: zone Darkspear Islands (2524)
-- Q98905 The Battle for Darkspear Islands!: zone Darkspear Islands (2524)
-- Q98906 The Battle for Darkspear Islands!: zone Darkspear Islands (2524)
-- Q98907 The Battle for Darkspear Islands!: zone Darkspear Islands (2524)
-- Q98908 The Battle for Darkspear Islands!: zone Darkspear Islands (2524)
-- Q98910 Darkspear's Basic Care Package: zone Darkspear Islands (2524)
-- Q98911 Darkspear's Standard Care Package: zone Darkspear Islands (2524)
-- Q98912 Darkspear's Advanced Care Package: zone Darkspear Islands (2524)
-- Q98913 Theramore Basic Care Package: zone Darkspear Islands (2524)
-- Q98914 Darkspear's Standard Care Package: zone Darkspear Islands (2524)
-- Q98915 Darkspear's Advanced Care Package: zone Darkspear Islands (2524)
-- Q98918 Conquering the Isles: zone Darkspear Islands (2524)
-- Q99670 Return to Jereman: zone Mount Hyjal (2482)
 
 ### Giver stands outside the stored quest zone
 
@@ -2366,6 +2087,8 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q84193 Anthion's Parting Words: zone Orgrimmar (1454), giver N16016 stands in Eastern Plaguelands (1423)
 - Q84194 Anthion's Parting Words: zone Orgrimmar (1454), giver N16016 stands in Eastern Plaguelands (1423)
 - Q86814 Blackmaw Counter-Offensive: zone Azshara (1447), giver N11555 stands in Winterspring (1452)
+- Q92009 Crate Expectations: zone Mount Hyjal (2482), giver N228216 stands in Winterspring (1452)
+- Q92102 Praise: zone Mount Hyjal (2482), giver N255191 stands in Thousand Needles (1441)
 - Q92432 An Alarming Request: zone Alterac Mountains (1416), giver N247264 stands in Hillsbrad Foothills (1424)
 - Q92434 Blood in the Streets: zone Alterac Mountains (1416), giver N2410 stands in Hillsbrad Foothills (1424)
 - Q92457 Starving Arcane: zone Silverpine Forest (1421), giver N269127 stands in Alterac Mountains (1416)
@@ -2375,6 +2098,8 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q92751 Detonation at a Distance: zone Westfall (1436), giver N1325 stands in Elwynn Forest (1429)
 - Q92752 Explosive Consultation: zone Westfall (1436), giver N11026 stands in Stormwind City (1453)
 - Q92841 Valley of Bones: zone Mulgore (1412), giver N5398 stands in Desolace (1443)
+- Q93406 Unfrozen Deliveries: zone Mount Hyjal (2482), giver N11118 stands in Winterspring (1452)
+- Q93551 Praise: zone Mount Hyjal (2482), giver N255305 stands in Redridge Mountains (1433)
 - Q93680 Key to the City: zone Alterac Mountains (1416), giver N2410 stands in Hillsbrad Foothills (1424)
 - Q94440 A Lesson in Divinity: zone Tirisfal Glades (1420), giver N257663 stands in Western Plaguelands (1422)
 - Q94449 Call of Fire: zone Ironforge (1455), giver N258098,N258113 stands in Dun Morogh (1426)
@@ -2387,6 +2112,10 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q95194 Our Man in Theramore: zone Dustwallow Marsh (1445), giver N332 stands in Elwynn Forest (1429)
 - Q95264 Shaw Needs To Know: zone Stormwind City (1453), giver N260271 stands in Dustwallow Marsh (1445)
 - Q95283 The Missing Kor'kron: zone Dustwallow Marsh (1445), giver N3144 stands in Orgrimmar (1454)
+- Q95321 Tazzik's Dues: zone Riverglades (2548), giver N220984 stands in Tanaris (1446)
+- Q95322 Get the Goods: zone Riverglades (2548), giver N3945 stands in Stranglethorn Vale (1434)
+- Q95325 We've Been Robbed!: zone Riverglades (2548), giver N3945 stands in Stranglethorn Vale (1434)
+- Q95326 The Big Payback: zone Riverglades (2548), giver O630887 stands in Stranglethorn Vale (1434)
 - Q95350 Welcome to Azeroth: zone Orgrimmar (1454), giver N259119 stands in Mulgore (1412)
 - Q95798 The Web of Magic: zone Alterac Mountains (1416), giver N2277 stands in Hillsbrad Foothills (1424)
 - Q95799 Findings for the Explorer's League: zone Ironforge (1455), giver N2277 stands in Hillsbrad Foothills (1424)
@@ -2400,14 +2129,17 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q96914 Field of Honor: Week 3: zone ? (1460), giver N267525 stands in Tanaris (1446)
 - Q96915 Field of Honor: Week 4: zone ? (1461), giver N267525 stands in Tanaris (1446)
 - Q96984 Heart of Disruption: zone Silverpine Forest (1421), giver N269127 stands in Alterac Mountains (1416)
+- Q97000 Grain of Memory: zone Mount Hyjal (2482), giver N4604 stands in Undercity (1458)
 - Q97022 Report to Danitha: zone Undercity (1458), giver N260093 stands in Tirisfal Glades (1420)
 - Q97222 Gatehouse Goods: zone Stormwind City (1453), giver N483 stands in Elwynn Forest (1429)
 - Q97287 Shrewd Negotiations: zone Alterac Mountains (1416), giver N2410 stands in Hillsbrad Foothills (1424)
 - Q97413 Anthion's Parting Words: zone Orgrimmar (1454), giver N16016 stands in Eastern Plaguelands (1423)
 - Q97449 Anthion's Parting Words: zone Ironforge (1455), giver N16016 stands in Eastern Plaguelands (1423)
+- Q97490 Halt the Hail: zone Mount Hyjal (2482), giver N11757 stands in Winterspring (1452)
 - Q97538 Pigments for Paints: zone Stonetalon Mountains (1442), giver N3024 stands in Thunder Bluff (1456)
 - Q97663 Supplies and Studies: zone Badlands (1418), giver N269647 stands in Searing Gorge (1427)
 - Q97883 End of the Dark Horde: zone Stormwind City (1453), giver N332 stands in Elwynn Forest (1429)
+- Q97884 Armory of Sunnyglade: zone Riverglades (2548), giver N5819 stands in Undercity (1458)
 - Q97894 Business in Auberdine: zone Darkshore (1439), giver N7232 stands in Stormwind City (1453)
 - Q97914 Expanding Horizons: zone Stormwind City (1453), giver N3649 stands in Darkshore (1439)
 - Q97926 Making Do: zone Darkshore (1439), giver N1646 stands in Stormwind City (1453)
@@ -2431,6 +2163,28 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 - Q98459 A Lack of Virtue: zone Wetlands (1437), giver N254078 stands in Hillsbrad Foothills (1424)
 - Q98461 Unrequited Love: zone Wetlands (1437), giver N2913 stands in Darkshore (1439)
 - Q98463 Talk of the Town: zone Stranglethorn Vale (1434), giver N2366 stands in Hillsbrad Foothills (1424)
+- Q98887 Conflict at Darkspear Islands: zone Darkspear Islands (2524), giver N15350 stands in Mulgore (1412), The Barrens (1413), Alterac Mountains (1416), Arathi Highlands (1417), Silverpine Forest (1421), Orgrimmar (1454)
+- Q98888 Conflict at Darkspear Islands: zone Darkspear Islands (2524), giver N15350 stands in Mulgore (1412), The Barrens (1413), Alterac Mountains (1416), Arathi Highlands (1417), Silverpine Forest (1421), Orgrimmar (1454)
+- Q98889 Conflict at Darkspear Islands: zone Darkspear Islands (2524), giver N15350 stands in Mulgore (1412), The Barrens (1413), Alterac Mountains (1416), Arathi Highlands (1417), Silverpine Forest (1421), Orgrimmar (1454)
+- Q98890 Conflict at Darkspear Islands: zone Darkspear Islands (2524), giver N15350 stands in Mulgore (1412), The Barrens (1413), Alterac Mountains (1416), Arathi Highlands (1417), Silverpine Forest (1421), Orgrimmar (1454)
+- Q98891 Conflict at Darkspear Islands: zone Darkspear Islands (2524), giver N15350 stands in Mulgore (1412), The Barrens (1413), Alterac Mountains (1416), Arathi Highlands (1417), Silverpine Forest (1421), Orgrimmar (1454)
+- Q98892 Conflict at Darkspear Islands: zone Darkspear Islands (2524), giver N15350 stands in Mulgore (1412), The Barrens (1413), Alterac Mountains (1416), Arathi Highlands (1417), Silverpine Forest (1421), Orgrimmar (1454)
+- Q98893 Conflict at Darkspear Islands: zone Darkspear Islands (2524), giver N15350 stands in Mulgore (1412), The Barrens (1413), Alterac Mountains (1416), Arathi Highlands (1417), Silverpine Forest (1421), Orgrimmar (1454)
+- Q98894 Conflict at Darkspear Islands: zone Darkspear Islands (2524), giver N15350 stands in Mulgore (1412), The Barrens (1413), Alterac Mountains (1416), Arathi Highlands (1417), Silverpine Forest (1421), Orgrimmar (1454)
+- Q98895 Darkspear Islands Clash: zone Darkspear Islands (2524), giver N15351 stands in Arathi Highlands (1417), Hillsbrad Foothills (1424), Dun Morogh (1426), Ashenvale (1440), Stormwind City (1453), Darnassus (1457)
+- Q98896 Darkspear Islands Clash: zone Darkspear Islands (2524), giver N15351 stands in Arathi Highlands (1417), Hillsbrad Foothills (1424), Dun Morogh (1426), Ashenvale (1440), Stormwind City (1453), Darnassus (1457)
+- Q98897 Darkspear Islands Clash: zone Darkspear Islands (2524), giver N15351 stands in Arathi Highlands (1417), Hillsbrad Foothills (1424), Dun Morogh (1426), Ashenvale (1440), Stormwind City (1453), Darnassus (1457)
+- Q98898 Darkspear Islands Clash: zone Darkspear Islands (2524), giver N15351 stands in Arathi Highlands (1417), Hillsbrad Foothills (1424), Dun Morogh (1426), Ashenvale (1440), Stormwind City (1453), Darnassus (1457)
+- Q98899 Darkspear Islands Clash: zone Darkspear Islands (2524), giver N15351 stands in Arathi Highlands (1417), Hillsbrad Foothills (1424), Dun Morogh (1426), Ashenvale (1440), Stormwind City (1453), Darnassus (1457)
+- Q98900 Darkspear Islands Clash: zone Darkspear Islands (2524), giver N15351 stands in Arathi Highlands (1417), Hillsbrad Foothills (1424), Dun Morogh (1426), Ashenvale (1440), Stormwind City (1453), Darnassus (1457)
+- Q98901 Darkspear Islands Clash: zone Darkspear Islands (2524), giver N15351 stands in Arathi Highlands (1417), Hillsbrad Foothills (1424), Dun Morogh (1426), Ashenvale (1440), Stormwind City (1453), Darnassus (1457)
+- Q98902 Darkspear Islands Clash: zone Darkspear Islands (2524), giver N15351 stands in Arathi Highlands (1417), Hillsbrad Foothills (1424), Dun Morogh (1426), Ashenvale (1440), Stormwind City (1453), Darnassus (1457)
+- Q98903 The Battle for Darkspear Islands!: zone Darkspear Islands (2524), giver N275273 stands in The Barrens (1413)
+- Q98904 The Battle for Darkspear Islands!: zone Darkspear Islands (2524), giver N275273 stands in The Barrens (1413)
+- Q98905 The Battle for Darkspear Islands!: zone Darkspear Islands (2524), giver N275273 stands in The Barrens (1413)
+- Q98906 The Battle for Darkspear Islands!: zone Darkspear Islands (2524), giver N275276 stands in The Barrens (1413)
+- Q98907 The Battle for Darkspear Islands!: zone Darkspear Islands (2524), giver N275276 stands in The Barrens (1413)
+- Q98908 The Battle for Darkspear Islands!: zone Darkspear Islands (2524), giver N275276 stands in The Barrens (1413)
 - Q99123 Lost in the Shadows: zone Durotar (1411), giver N275811 stands in The Barrens (1413)
 - Q99214 An Epic Ride: zone Darnassus (1457), giver N4730 stands in Teldrassil (1438)
 
@@ -2440,7 +2194,7 @@ Sorted by entity id. Coordinates are one sample point, first on the filed map, t
 
 ### Entities with no spawn points that a quest uses, classified
 
-1370 entities (453 as giver, ender, kill or object target; 917 more only as an item-drop source, drop lists of at most 25 sources). Inputs: DB/, no --sources, no --questie.
+1334 entities (427 as giver, ender, kill or object target; 907 more only as an item-drop source, drop lists of at most 25 sources). Inputs: DB/, tools/cache/nospawn_sources.lua (tools/nospawn_sources.py, cMaNGOS dump), QuestieDB Forever (--questie).
 
 Classes, first match wins, in this order:
 
@@ -2449,1309 +2203,1273 @@ Classes, first match wins, in this order:
 - (b) summoned / event / escort: the dump summons it (a dbscript TEMP_SUMMON, an EventAI summon, or a spell summon effect), gives it an escort path (script_waypoint) or a game_event spawn, or a quest using it is in DB/Escorts.lua or DB/Events.lua EV, or Questie has a patrol path but no spawn.
 - (d) open-world spawn missing: none of the above. "fill" names a source that has open-world points the DB never received.
 
-Counts: (c) 77, (a) 500, (b) 29, (d) 764. Of (d), 0 have an open-world point in some source and 0 of those convert to a zone map, so a pipeline run (the tool after "via") can fill them; the rest sit in a zone conversion.json has no transform for.
+Counts: (c) 77, (a) 802, (b) 113, (d) 342. Of (d), 211 have an open-world point in some source and 7 of those convert to a zone map, so a pipeline run (the tool after "via") can fill them; the rest sit in a zone conversion.json has no transform for.
 
 #### (d) Open-world spawn missing (Alliance or both first, levels 1-40 first, then by level; Horde-only last)
 
-- N250873 Juvenile Vuldren [A 1]: no source has a spawn. Used by Q92461 Harmony in Balance (A 1, kill)
-- N251361 Rorian the Dayseeker [A 1]: no source has a spawn. Used by Q92460 Coming of Age (A 1, ender); Q92461 Harmony in Balance (A 1, giver); Q92461 Harmony in Balance (A 1, ender); Q92464 Elemental Unrest (AH 3, giver); +9 more
-- N251362 Ailee Farheart [A 1]: no source has a spawn. Used by Q92460 Coming of Age (A 1, giver)
-- N259012 Ealaane Nimbuswalker [AH 1]: no source has a spawn. Used by Q94896 Aid For The Refugees (AH 11, giver); Q94896 Aid For The Refugees (AH 11, ender); Q94897 The Fate of a Loved One (AH 11, giver); Q94897 The Fate of a Loved One (AH 11, ender); +2 more
-- O618822 Ancient Sword [AH 1]: no source has a spawn. Used by Q97029 Eluvi'ana (AH -1, drop I264501)
-- N246249 Kobold Laborer [A 2]: no source has a spawn. Used by Q91743 Rascally Rodents (A 2, drop I247839)
-- N246252 Kobold Vermin [A 2]: no source has a spawn. Used by Q91743 Rascally Rodents (A 2, drop I247839)
-- N246258 Kobold Worker [A 2]: no source has a spawn. Used by Q91743 Rascally Rodents (A 2, drop I247839)
-- N251169 Pesky Cirrusfly [A 2]: no source has a spawn. Used by Q92462 Infestation Investigation (A 2, kill)
-- N251368 Elatrell Featherlight [A 2]: no source has a spawn. Used by Q92462 Infestation Investigation (A 2, giver); Q92462 Infestation Investigation (A 2, ender); Q92463 The Cirrusfly Queen (A 3, giver); Q92463 The Cirrusfly Queen (A 3, ender)
-- N251373 Xyton Silverwind [AH 2]: no source has a spawn. Used by Q92485 A Student of Nature (AH 2, ender)
-- N251376 Tai'ree Farsight [AH 2]: no source has a spawn. Used by Q92482 The Way of the Hunter (AH 2, ender)
-- N251379 Dorii Brightwhisper [A 2]: no source has a spawn. Used by Q92481 A Student of the Arcane (A 2, ender)
-- N251389 Akeri Duskblade [AH 2]: no source has a spawn. Used by Q92483 At Home in the Shadows (AH 2, ender)
-- N251964 Blademaster Ren [AH 2]: no source has a spawn. Used by Q92532 The Warrior's Path (AH 2, ender)
-- N257554 Halaan Hawk-Eye [AH 2]: no source has a spawn. Used by Q94414 The Anchors of Zephras (AH 2, giver); Q94414 The Anchors of Zephras (AH 2, ender); Q94414 The Anchors of Zephras (AH 2, kill)
-- N263113 Myriaal Mistwake [A 2]: no source has a spawn. Used by Q92474 Falling With Style (A 2, giver)
-- N249363 Yala Windwatcher [AH 3]: no source has a spawn. Used by Q92464 Elemental Unrest (AH 3, ender); Q92465 Agitators (AH 3, giver); Q92465 Agitators (AH 3, ender); Q92469 Return to Rorian (AH 4, giver)
-- N251143 Roiling Winds [AH 3]: no source has a spawn. Used by Q92465 Agitators (AH 3, kill)
-- N251160 Al'Aketh Convert [AH 3]: no source has a spawn. Used by Q92465 Agitators (AH 3, kill); Q92466 Call of Earth (H 4, drop I251924)
-- N251404 Cirrusfly Queen [A 3]: no source has a spawn. Used by Q92463 The Cirrusfly Queen (A 3, kill)
-- N250926 Scrawny Ursera [AH 4]: no source has a spawn. Used by Q92473 Aggressive Encroachment (AH 4, drop I251918)
-- N251363 Dalia the Collector [AH 4]: no source has a spawn. Used by Q93552 Harvesting Windstones (AH 4, giver); Q93552 Harvesting Windstones (AH 4, ender)
-- N251366 Aetheen of the Gales [AH 4]: no source has a spawn. Used by Q92470 Foul Matriarch (AH 5, giver); Q92470 Foul Matriarch (AH 5, ender); Q92471 Aetheen of the Gales (AH 4, ender); Q92472 The Next Step (A 5, giver); +1 more
-- N251371 Falorne Fallwind [A 4]: no source has a spawn. Used by Q92597 Reading the Leylines (A 4, giver); Q92597 Reading the Leylines (A 4, ender)
-- N257551 Valreaa Valewind [AH 4]: no source has a spawn. Used by Q92473 Aggressive Encroachment (AH 4, giver); Q92473 Aggressive Encroachment (AH 4, ender)
-- O460002 Ley Line [A 4]: no source has a spawn. Used by Q92597 Reading the Leylines (A 4, object)
-- O613286 Raw Windstone [AH 4]: no source has a spawn. Used by Q93552 Harvesting Windstones (AH 4, drop I258772)
-- N250937 Ursera Scavenger [AH 5]: no source has a spawn. Used by Q92470 Foul Matriarch (AH 5, kill)
-- N251115 Urs'anah [AH 5]: no source has a spawn. Used by Q92470 Foul Matriarch (AH 5, drop I252665)
-- N251145 Al'Aketh Brute [AH 5]: no source has a spawn. Used by Q92466 Call of Earth (H 4, drop I251924); Q92544 Al'Aketh Thugs (AH 5, kill)
-- N251448 Al'Aketh Neophyte [AH 5]: no source has a spawn. Used by Q92466 Call of Earth (H 4, drop I251924); Q92544 Al'Aketh Thugs (AH 5, kill)
-- N251523 Constable Aonda [A 5]: no source has a spawn. Used by Q92472 The Next Step (A 5, ender); Q92514 Welcome to Shen'dar Village (H 6, giver); Q92514 Welcome to Shen'dar Village (H 6, ender); Q92517 The Criminal Element (A 7, giver); +12 more
-- N252095 Hanaa Nightwind [AH 5]: no source has a spawn. Used by Q92544 Al'Aketh Thugs (AH 5, giver); Q92544 Al'Aketh Thugs (AH 5, ender)
-- N256935 Malduko Cloudcrush [AH 5]: no source has a spawn. Used by Q92544 Al'Aketh Thugs (AH 5, kill)
-- N12138 Lunaclaw [A 6]: no source has a spawn. Used by Q92553 Restocking the Larders (A 6, drop I6889)
-- N251245 Prideclaw [A 6]: no source has a spawn. Used by Q92515 The Problem With Prideclaws (A 6, drop I252670)
-- N251684 Strange Hermit [AH 6]: no source has a spawn. Used by Q93159 The Strange Hermit (AH 13, giver); Q93159 The Strange Hermit (AH 13, ender); Q93159 The Strange Hermit (AH 13, kill); Q93160 The Forest's Bounty (A 13, giver); +6 more
-- N251903 Rathiril Sunlance [A 6]: no source has a spawn. Used by Q92596 The High Order (A 6, giver); Q92596 The High Order (A 6, ender); Q92596 The High Order (A 6, kill); Q93461 Welcome to Shen'dar Village (A 6, kill); +2 more
-- N251905 Zerril Softbreeze [A 6]: no source has a spawn. Used by Q92553 Restocking the Larders (A 6, giver); Q92553 Restocking the Larders (A 6, ender); Q96646 Camping 101: Cooking (AH 6, ender); Q96646 Camping 101: Cooking (AH 6, kill)
-- N251913 Aedi Thriceforged [AH 6]: no source has a spawn. Used by Q97964 Camping 101: Blacksmithing (AH 6, ender); Q97964 Camping 101: Blacksmithing (AH 6, kill)
-- N251991 Taleen Shimmerthread [A 6]: no source has a spawn. Used by Q93951 A Little Beauty (A 7, giver); Q93951 A Little Beauty (A 7, ender); Q97972 Camping 101: Tailoring (H 6, ender); Q97972 Camping 101: Tailoring (H 6, kill); +2 more
-- N251992 Fenn Fairweather [AH 6]: no source has a spawn. Used by Q97967 Camping 101: Fishing (AH 6, ender); Q97967 Camping 101: Fishing (AH 6, kill)
-- N251993 Indari Sunseam [A 6]: no source has a spawn. Used by Q92515 The Problem With Prideclaws (A 6, giver); Q92515 The Problem With Prideclaws (A 6, ender); Q97969 Camping 101: Leatherworking (AH 6, ender); Q97969 Camping 101: Leatherworking (AH 6, kill)
-- N254089 Coriella Calmbreeze [A 6]: no source has a spawn. Used by Q92514 Welcome to Shen'dar Village (H 6, kill); Q93461 Welcome to Shen'dar Village (A 6, kill)
-- N254345 Syriel Nightrain [AH 6]: no source has a spawn. Used by Q97968 Camping 101: Herbalism (AH 6, kill)
-- N257018 Naleeia Tattermend [AH 6]: no source has a spawn. Used by Q97965 Camping 101: First Aid (AH 6, ender); Q97965 Camping 101: First Aid (AH 6, kill)
-- N257019 Nyassa Swiftdraught [AH 6]: no source has a spawn. Used by Q97963 Camping 101: Alchemy (AH 6, ender); Q97963 Camping 101: Alchemy (AH 6, kill)
-- N257020 Nasalanna Windsinger [A 6]: no source has a spawn. Used by Q98284 Camping 101: Enchanting (H 6, ender); Q98284 Camping 101: Enchanting (H 6, kill); Q98286 Camping 101: Enchanting (A 6, ender); Q98286 Camping 101: Enchanting (A 6, kill)
-- N257021 Halassa Fernbreeze [AH 6]: no source has a spawn. Used by Q97968 Camping 101: Herbalism (AH 6, ender)
-- N257022 Messana Crestwind [AH 6]: no source has a spawn. Used by Q97970 Camping 101: Mining (AH 6, ender); Q97970 Camping 101: Mining (AH 6, kill)
-- N257024 Mendalass Tattermend [AH 6]: no source has a spawn. Used by Q97971 Camping 101: Skinning (AH 6, ender); Q97971 Camping 101: Skinning (AH 6, kill)
-- N257532 Windshaper Novice Seer [A 6]: no source has a spawn. Used by Q94413 A Magical Affront (A 6, kill)
-- N263664 Raan Wildwind [AH 6]: no source has a spawn. Used by Q96101 The Great Outdoors (AH 6, giver); Q96101 The Great Outdoors (AH 6, ender); Q96638 The Adventurer (AH 6, ender); Q96646 Camping 101: Cooking (AH 6, giver); +12 more
-- N251261 Hippogryph Matriarch [A 7]: no source has a spawn. Used by Q92516 Hippogryph Harassment (A 7, kill)
-- N251284 Hippogryph Protector [A 7]: no source has a spawn. Used by Q92516 Hippogryph Harassment (A 7, kill)
-- N251291 Hippogryph Youth [A 7]: no source has a spawn. Used by Q92516 Hippogryph Harassment (A 7, kill)
-- N251906 Teeri Wellwind [A 7]: no source has a spawn. Used by Q92516 Hippogryph Harassment (A 7, giver); Q92516 Hippogryph Harassment (A 7, ender); Q93319 Pilfered Windstones (AH 7, giver); Q93319 Pilfered Windstones (AH 7, ender)
-- N251918 Highlands Bandit [A 7]: no source has a spawn. Used by Q92517 The Criminal Element (A 7, kill); Q93319 Pilfered Windstones (AH 7, drop I257945)
-- N255534 "Badwind" Bennic [A 7]: no source has a spawn. Used by Q92517 The Criminal Element (A 7, kill); Q93319 Pilfered Windstones (AH 7, drop I257945)
-- N4263 Deepmoss Hatchling [A 7]: no source has a spawn. Used by Q4161 Recipe of the Kaldorei (A 7, drop I5465)
-- O617839 Hippogryph Down [A 7]: no source has a spawn. Used by Q93951 A Little Beauty (A 7, drop I263493)
-- N251662 Living Lightning [A 8]: no source has a spawn. Used by Q92550 Havoc in the Highlands (A 8, kill)
-- N251727 Skyhopper [AH 8]: no source has a spawn. Used by Q93949 Bugged (AH 8, kill)
-- N251904 Sania Silverstream [AH 8]: no source has a spawn. Used by Q92529 Falaath Village (AH 8, giver); Q93036 Infiltrating the Cult (AH 8, ender)
-- N251966 Commander Cyclas [A 8]: no source has a spawn. Used by Q92550 Havoc in the Highlands (A 8, drop I252661)
-- N252068 Al'Aketh Stormcaller [A 8]: no source has a spawn. Used by Q92550 Havoc in the Highlands (A 8, kill); Q92551 Stolen Supplies (A 8, drop I252760)
-- N252155 Peacekeeper Vaaniel [AH 8]: no source has a spawn. Used by Q93926 The Western Watch (AH 8, ender); Q93926 The Western Watch (AH 8, kill); Q93927 A Last Request (AH 8, giver)
-- N252172 Danarii Bellowveil [A 8]: no source has a spawn. Used by Q92551 Stolen Supplies (A 8, giver); Q92551 Stolen Supplies (A 8, ender); Q93318 WANTED: Vulgara the Insatiable (AH 9, ender)
-- N252383 Valennia Stormfist [AH 8]: no source has a spawn. Used by Q92579 To Valanaar (H 8, ender); Q92640 Desperate Times (AH 11, ender); Q92640 Desperate Times (AH 11, kill); Q92699 The Supreme Magister (A 9, giver); +10 more
-- N254128 Wardrobe [AH 8]: no source has a spawn. Used by Q92528 Among the Faithful (AH 8, kill)
-- N254596 Al'Aketh Healer [A 8]: no source has a spawn. Used by Q92551 Stolen Supplies (A 8, drop I252760); Q92642 Disrupting Logistics (AH 11, kill)
-- N256966 Skypriest Aanders [AH 8]: no source has a spawn. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q93740 Blood for Blood (H 11, drop I255658); +1 more
-- N257065 Missionary Jasaan [AH 8]: no source has a spawn. Used by Q92528 Among the Faithful (AH 8, giver); Q92529 Falaath Village (AH 8, ender)
-- N259385 Tel'daeor the Stormspeaker [A 8]: no source has a spawn. Used by Q92551 Stolen Supplies (A 8, drop I252760)
-- N259398 Galemender Delanea [A 8]: no source has a spawn. Used by Q92551 Stolen Supplies (A 8, drop I252760)
-- O576179 Supply Cache [A 8]: no source has a spawn. Used by Q92551 Stolen Supplies (A 8, drop I252760)
-- O617674 Arvensus Shadowsong [AH 8]: no source has a spawn. Used by Q93927 A Last Request (AH 8, drop I263418)
-- O617675 Raani Windgazer [AH 8]: no source has a spawn. Used by Q93927 A Last Request (AH 8, drop I263415)
-- O617704 Bloody Note [AH 8]: no source has a spawn. Used by Q93927 A Last Request (AH 8, drop I254871)
-- N250929 Malfunctioning Cyclone Construct [A 9]: no source has a spawn. Used by Q92698 What Is My Purpose? (A 9, giver)
-- N251707 Ornery Galestrider [AH 9]: no source has a spawn. Used by Q92684 Ornery Ornery Galestriders (AH 9, drop I253597); Q94979 Taming the Beast (AH 10, kill)
-- N252448 Alvarion Windfield [AH 9]: no source has a spawn. Used by Q92679 Blood Tithe (AH 9, giver); Q92679 Blood Tithe (AH 9, kill); Q92703 Deliver the News (AH 9, ender)
-- N252475 Elaadrin Evengale [A 9]: no source has a spawn. Used by Q92640 Desperate Times (AH 11, kill); Q92699 The Supreme Magister (A 9, ender); Q92709 A Grand Adventure (A 12, giver); Q92709 A Grand Adventure (A 12, ender); +10 more
-- N252476 Talaanis Shadowsong [AH 9]: no source has a spawn. Used by Q92640 Desperate Times (AH 11, giver); Q92643 The Turncoat (AH 11, giver); Q92644 Unfortunate News (AH 11, ender); Q92881 The High Elder's Request (AH 11, ender); +10 more
-- N252800 Aamelia Windfield [AH 9]: no source has a spawn. Used by Q92679 Blood Tithe (AH 9, ender); Q92679 Blood Tithe (AH 9, kill); Q92682 Make Yourself Useful (A 9, giver); Q92682 Make Yourself Useful (A 9, ender); +11 more
-- N252802 Hungry Bandit [A 9]: no source has a spawn. Used by Q92682 Make Yourself Useful (A 9, kill)
-- N252820 Bandit Highwayman [A 9]: no source has a spawn. Used by Q92685 The Hills Have Eyes (A 9, drop I253596)
-- N252863 Ferauu the Bludgeon [A 9]: no source has a spawn. Used by Q92693 Standing Our Ground (A 9, kill)
-- N254588 Windsong Crawler [A 9]: no source has a spawn. Used by Q93317 Crab Season (A 9, drop I257941); Q94978 Taming the Beast (AH 10, kill)
-- N254589 Vulgara the Insatiable [AH 9]: no source has a spawn. Used by Q93318 WANTED: Vulgara the Insatiable (AH 9, drop I257942)
-- N257006 Nyalah Brightfire [A 9]: no source has a spawn. Used by Q93317 Crab Season (A 9, giver); Q93317 Crab Season (A 9, ender)
-- N583 Defias Ambusher [A 9]: no source has a spawn. Used by Q83 Red Linen Goods (A 9, drop I1019)
-- N6866 Defias Bodyguard [A 9]: no source has a spawn. Used by Q83 Red Linen Goods (A 9, drop I1019)
-- O578937 Ripe Stormapple [A 9]: no source has a spawn. Used by Q92682 Make Yourself Useful (A 9, drop I253591)
-- O578959 Flutterfly Dust [A 9]: no source has a spawn. Used by Q92683 Flutterfly Dust (A 9, drop I253595)
-- N250874 Vuldren Alpha [AH 10]: no source has a spawn. Used by Q94013 Taming the Beast (AH 10, kill)
-- N252359 Lotheluum Starbreeze [AH 10]: no source has a spawn. Used by Q94006 The Great Ursera Spirit (AH 10, giver); Q94484 Unnerving Silence (AH 11, giver); Q94491 The Fate of the Den (AH 12, ender)
-- N252373 Anathamaas Aetherwind [A 10]: no source has a spawn. Used by Q93791 Speak with Belann (A 10, giver)
-- N252377 Seena Skybreaker [AH 10]: no source has a spawn. Used by Q94003 The Skybreaker Bulwark (AH 10, giver); Q94003 The Skybreaker Bulwark (AH 10, ender)
-- N252389 Quel'ana Quickgale [AH 10]: no source has a spawn. Used by Q94007 Taming the Beast (AH 10, ender); Q94013 Taming the Beast (AH 10, giver); Q94013 Taming the Beast (AH 10, ender); Q94050 Training the Beast (AH 10, giver); +4 more
-- N253002 Fillion Flamebreeze [A 10]: no source has a spawn. Used by Q92849 The Missing Scholar (A 10, kill)
-- N253204 Dondallion Whisperwind [A 10]: no source has a spawn. Used by Q92727 The Missing Scholar (A 10, giver)
-- N253283 Shriekling Matriarch [A 10]: no source has a spawn. Used by Q92850 The Missing Scholar (A 10, drop I257107)
-- N253284 Fillion Flamebreeze [A 10]: no source has a spawn. Used by Q92849 The Missing Scholar (A 10, ender); Q92850 The Missing Scholar (A 10, giver)
-- N253285 Fillion Flamebreeze [A 10]: no source has a spawn. Used by Q92850 The Missing Scholar (A 10, ender)
-- N254084 Elayaa Easewind [AH 10]: no source has a spawn. Used by Q94007 Taming the Beast (AH 10, giver)
-- N254411 Quel'dora Quickgale [AH 10]: no source has a spawn. Used by Q94050 Training the Beast (AH 10, ender)
-- N255853 Urs'endris [AH 10]: no source has a spawn. Used by Q94006 The Great Ursera Spirit (AH 10, ender); Q94638 Strength and Mercy (AH 10, giver); Q94638 Strength and Mercy (AH 10, ender)
-- N256507 Belann Windwood [A 10]: no source has a spawn. Used by Q93791 Speak with Belann (A 10, giver); Q93791 Speak with Belann (A 10, ender); Q93797 Boughs in the Wind (A 10, giver); Q93797 Boughs in the Wind (A 10, ender)
-- N257196 Zaal Stormshield [AH 10]: no source has a spawn. Used by Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q94003 The Skybreaker Bulwark (AH 10, drop I263993)
-- N258443 Ur'endra [AH 10]: no source has a spawn. Used by Q94638 Strength and Mercy (AH 10, kill)
-- N5676 Summoned Voidwalker [A 10]: no source has a spawn. Used by Q1471 The Binding (H 10, kill); Q1504 The Binding (H 11, kill); Q1689 The Binding (A 10, kill)
-- O581820 Dusty Bedroll [A 10]: no source has a spawn. Used by Q92849 The Missing Scholar (A 10, object)
-- O581822 Bloodstained Satchel [A 10]: no source has a spawn. Used by Q92727 The Missing Scholar (A 10, ender); Q92849 The Missing Scholar (A 10, giver)
-- O616860 Wind-Infused Bough [A 10]: no source has a spawn. Used by Q93797 Boughs in the Wind (A 10, drop I262668)
-- N251968 Ayessa Dawnsinger [AH 11]: no source has a spawn. Used by Q92640 Desperate Times (AH 11, kill); Q92646 Confront Lorthuna (H 12, ender); Q92700 The Grand Skyseer (H 9, ender); Q92708 A Grand Adventure (H 12, giver); +12 more
-- N252378 Yorana Windyreed [AH 11]: no source has a spawn. Used by Q92642 Disrupting Logistics (AH 11, giver); Q92642 Disrupting Logistics (AH 11, ender); Q92645 Breaking the Breaker (AH 11, giver); Q92645 Breaking the Breaker (AH 11, ender); +2 more
-- N252664 Al'Aketh Stormchaser [A 11]: no source has a spawn. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q93740 Blood for Blood (H 11, drop I255658); +1 more
-- N252665 Al'Aketh Footsoldier [A 11]: no source has a spawn. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q93740 Blood for Blood (H 11, drop I255658); +1 more
-- N252666 Commander Belguilos [AH 11]: no source has a spawn. Used by Q92466 Call of Earth (H 4, drop I251924); Q92645 Breaking the Breaker (AH 11, kill)
-- N252762 Al'Aketh Guardian [A 11]: no source has a spawn. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q92947 Making Our Move (A 12, kill); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); +1 more
-- N252763 Al'Aketh Spiritcaller [A 11]: no source has a spawn. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q92947 Making Our Move (A 12, kill); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); +1 more
-- N252764 Al'Aketh Skypriest [A 11]: no source has a spawn. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q93740 Blood for Blood (H 11, drop I255658)
-- N252765 Al'Aketh Blademaster [A 11]: no source has a spawn. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q92947 Making Our Move (A 12, kill); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); +1 more
-- N252767 Al'Aketh Honor Guard [A 11]: no source has a spawn. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q93740 Blood for Blood (H 11, drop I255658)
-- N253195 Al'Aketh Preacher [A 11]: no source has a spawn. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q93740 Blood for Blood (H 11, drop I255658)
-- N253372 Dead Cultist [AH 11]: no source has a spawn. Used by Q92643 The Turncoat (AH 11, ender); Q92643 The Turncoat (AH 11, kill); Q92644 Unfortunate News (AH 11, giver)
-- N253511 Al'Aketh Pillager [A 11]: no source has a spawn. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q93740 Blood for Blood (H 11, drop I255658)
-- N253622 Commander Haalien [AH 11]: no source has a spawn. Used by Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q94488 The Ties That Bind (AH 11, drop I265475)
-- N254626 Al'Aketh Assassin [AH 11]: no source has a spawn. Used by Q98512 Al'Aketh Assassins (AH 11, kill)
-- N255013 DNT KILL CREDIT [AH 11]: no source has a spawn. Used by Q92643 The Turncoat (AH 11, kill)
-- N256092 Shadowgale Shriekling [AH 11]: no source has a spawn. Used by Q92741 Unwelcome Visitors (A 13, drop I254378); Q94486 Feathers for Binding (AH 11, drop I265140)
-- N257944 Elegael Thornpaw [AH 11]: no source has a spawn. Used by Q94484 Unnerving Silence (AH 11, ender); Q94485 Tears of the Lady (AH 12, giver); Q94485 Tears of the Lady (AH 12, ender); Q94486 Feathers for Binding (AH 11, giver); +11 more
-- N259013 Resaan Nimbuswalker [AH 11]: no source has a spawn. Used by Q94897 The Fate of a Loved One (AH 11, drop I266434)
-- N270201 Al'Aketh Brawler [AH 11]: no source has a spawn. Used by Q92642 Disrupting Logistics (AH 11, kill); Q92834 Avenged Tenfold (A 11, drop I255658); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); +1 more
-- N273017 Fendaal Windstone [AH 11]: no source has a spawn. Used by Q98512 Al'Aketh Assassins (AH 11, giver); Q98512 Al'Aketh Assassins (AH 11, ender)
-- N4422 Agathelos the Raging [A 11]: no source has a spawn. Used by Q418 Thelsamar Blood Sausages (A 11, drop I3172)
-- N4511 Agam'ar [A 11]: no source has a spawn. Used by Q418 Thelsamar Blood Sausages (A 11, drop I3172)
-- N4512 Rotting Agam'ar [A 11]: no source has a spawn. Used by Q418 Thelsamar Blood Sausages (A 11, drop I3172)
-- N4514 Raging Agam'ar [A 11]: no source has a spawn. Used by Q418 Thelsamar Blood Sausages (A 11, drop I3172)
-- N7333 Withered Battle Boar [A 11]: no source has a spawn. Used by Q418 Thelsamar Blood Sausages (A 11, drop I3172)
-- N7334 Battle Boar Horror [A 11]: no source has a spawn. Used by Q418 Thelsamar Blood Sausages (A 11, drop I3172)
-- O623295 Abandoned Belongings [AH 11]: no source has a spawn. Used by Q94896 Aid For The Refugees (AH 11, drop I266433)
-- O697118 Windstone Formation [A 11]: no source has a spawn. Used by Q92840 Catching Wind (A 11, object)
-- N12997 Monty [A 12]: no source has a spawn. Used by Q6661 Deeprun Rat Roundup (A 12, giver); Q6661 Deeprun Rat Roundup (A 12, ender); Q6662 Me Brother, Nipsy (A 12, giver)
-- N13017 Enthralled Deeprun Rat [A 12]: no source has a spawn. Used by Q6661 Deeprun Rat Roundup (A 12, kill)
-- N13018 Nipsy [A 12]: no source has a spawn. Used by Q6662 Me Brother, Nipsy (A 12, ender)
-- N253576 Hyusaa Quickbreeze [A 12]: no source has a spawn. Used by Q92947 Making Our Move (A 12, ender); Q92947 Making Our Move (A 12, kill); Q93958 The Inner Sanctum (AH 12, giver)
-- N253590 Valennia Stormfist [A 12]: no source has a spawn. Used by Q92646 Confront Lorthuna (H 12, giver); Q93835 Confront Lorthuna (A 12, giver); Q93958 The Inner Sanctum (AH 12, ender)
-- N253844 Valennia Stormfist [A 12]: no source has a spawn. Used by Q92947 Making Our Move (A 12, giver); Q93065 Prepare for Battle (AH 12, ender); Q93065 Prepare for Battle (AH 12, kill)
-- N258130 Jorel Windsinger [AH 12]: no source has a spawn. Used by Q94489 The Wounds of Betrayal (AH 12, kill)
-- O619450 Lady's Tear Moss [AH 12]: no source has a spawn. Used by Q94485 Tears of the Lady (AH 12, drop I265105)
-- N251247 Shadowgale Manticore [A 13]: no source has a spawn. Used by Q92741 Unwelcome Visitors (A 13, drop I254378)
-- N251676 Wind Hollow [AH 13]: no source has a spawn. Used by Q93172 Free the Hollows (AH 13, kill); Q93736 Unwelcome Spirits (H 9, drop I262357)
-- N253004 Iaadaria Bitterwind [A 13]: no source has a spawn. Used by Q92741 Unwelcome Visitors (A 13, giver); Q92741 Unwelcome Visitors (A 13, ender)
-- N254151 Vayn Moongaze [A 13]: no source has a spawn. Used by Q93165 Mercy Falls on Deaf Ears (A 13, giver); Q93165 Mercy Falls on Deaf Ears (A 13, ender); Q93459 More Al'Aketh Ears (AH 13, ender)
-- O613238 Zephyrseed Cone [A 13]: no source has a spawn. Used by Q93160 The Forest's Bounty (A 13, drop I257128)
-- N11836 Captured Rabid Thistle Bear [A 14]: no source has a spawn. Used by Q2118 Plagued Lands (A 14, kill)
-- N12299 Cured Deer [A 14]: no source has a spawn. Used by Q6124 Curing the Sick (A 14, kill)
-- O74731 Noggle's Satchel [A 14]: no source has a spawn. Used by Q151 Poor Old Blanchy (A 14, drop I1528)
-- N1731 Goblin Craftsman [A 15]: no source has a spawn. Used by Q103 Keeper of the Flame (AH 16, drop I814); Q92911 Harvesting the Harvesters (A 15, drop I4405)
-- N263389 Enraged Apparition [A 15]: no source has a spawn. Used by Q96394 The Restless Dead (A 15, kill)
-- N263390 Tormented Soul [A 15]: no source has a spawn. Used by Q96394 The Restless Dead (A 15, kill)
-- N3947 Goblin Shipbuilder [A 15]: no source has a spawn. Used by Q92911 Harvesting the Harvesters (A 15, drop I4405)
-- N4418 Defias Wizard [A 15]: no source has a spawn. Used by Q214 Red Silk Bandanas (A 17, drop I915); Q92911 Harvesting the Harvesters (A 15, drop I4405)
-- N5053 Deviate Crocolisk [A 15]: no source has a spawn. Used by Q385 Crocolisk Hunting (A 15, drop I2924); Q385 Crocolisk Hunting (A 15, drop I2925); Q1486 Deviate Hides (AH 17, drop I6443)
-- N6180 Defias Raider [A 15]: no source has a spawn. Used by Q153 Red Leather Bandanas (A 15, drop I829)
-- N6206 Caverndeep Burrower [A 15]: no source has a spawn. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2951 The Sparklematic 5200! (AH 30, drop I9308); +6 more
-- N622 Goblin Engineer [A 15]: no source has a spawn. Used by Q92911 Harvesting the Harvesters (A 15, drop I4405)
-- N6222 Leprous Technician [A 15]: no source has a spawn. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2951 The Sparklematic 5200! (AH 30, drop I9308); +6 more
-- N6329 Irradiated Pillager [A 15]: no source has a spawn. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2951 The Sparklematic 5200! (AH 30, drop I9308); +6 more
-- N7603 Leprous Assistant [A 15]: no source has a spawn. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q92911 Harvesting the Harvesters (A 15, drop I4405)
-- N7849 Mobile Alert System [A 15]: no source has a spawn. Used by Q92911 Harvesting the Harvesters (A 15, drop I4405)
-- O652227 Dwarven Heirloom [A 15]: no source has a spawn. Used by Q96403 Important Heirlooms (A 15, drop I274289)
-- O652228 Dwarven Heirloom [A 15]: no source has a spawn. Used by Q96403 Important Heirlooms (A 15, drop I274289)
-- N261319 Durgen Dirgehammer [A 16]: no source has a spawn. Used by Q96393 Old Ironforge Incursion (A 16, drop I274286)
-- O103574 Filled Containment Coffer [A 16]: no source has a spawn. Used by Q1920 Investigate the Blue Recluse (A 16, drop I7292); Q1960 Investigate the Alchemist Shop (H 16, drop I7292)
-- N3654 Mutanus the Devourer [AH 17]: no source has a spawn. Used by Q1486 Deviate Hides (AH 17, drop I6443); Q6981 The Glowing Shard (AH 26, drop I10441)
-- O10076 Scrying Bowl [A 17]: no source has a spawn. Used by Q944 The Master's Glaive (A 17, ender); Q949 The Twilight Camp (A 17, giver)
-- N10323 Murkdeep [A 18]: no source has a spawn. Used by Q2098 Gyromast's Retrieval (A 20, drop I7499); Q4740 WANTED: Murkdeep! (A 18, kill)
-- N3257 Ishamuhale [AH 18]: no source has a spawn. Used by Q865 Raptor Horns (AH 18, drop I5055); Q869 Raptor Thieves (H 13, drop I5062); Q882 Ishamuhale (H 19, drop I5101)
-- O177624 Xabraxxis' Demon Bag [A 18]: no source has a spawn. Used by Q4763 The Blackwood Corrupted (A 18, drop I12355)
-- N3694 Sentinel Selarin [A 19]: no source has a spawn. Used by Q990 Trek to Ashenvale (A 19, giver); Q8528 The Alliance Needs Spotted Yellowtail! (AH 60, drop I6887); Q8529 The Alliance Needs More Spotted Yellowtail! (AH 60, drop I6887); Q8613 The Horde Needs Spotted Yellowtail! (AH 60, drop I6887); +1 more
-- N211033 Garion Wendell [AH 20]: no source has a spawn. Used by Q78124 Nar'thalas Almanac (AH 20, giver); Q78124 Nar'thalas Almanac (AH 20, ender); Q78127 The Dalaran Digest (AH 20, giver); Q78127 The Dalaran Digest (AH 20, ender); +69 more
-- N5677 Summoned Succubus [A 20]: no source has a spawn. Used by Q1474 The Binding (H 20, kill); Q1513 The Binding (H 20, kill); Q1739 The Binding (A 20, kill)
-- N6207 Caverndeep Ambusher [A 20]: no source has a spawn. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2951 The Sparklematic 5200! (AH 30, drop I9308); +5 more
-- N6225 Mechano-Tank [A 20]: no source has a spawn. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
-- N6226 Mechano-Flamewalker [A 20]: no source has a spawn. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
-- N6227 Mechano-Frostwalker [A 20]: no source has a spawn. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
-- N6230 Peacekeeper Security Suit [A 20]: no source has a spawn. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
-- N6232 Arcane Nullifier X-21 [A 20]: no source has a spawn. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
-- N6233 Mechanized Sentry [A 20]: no source has a spawn. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
-- N6234 Mechanized Guardian [A 20]: no source has a spawn. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
-- N9676 Tink Sprocketwhistle [A 20]: no source has a spawn. Used by Q174 Look To The Stars (A 25, drop I4371); Q714 Gyro... What? (AH 37, drop I4389); Q2609 The Touch of Zanzil (A 20, drop I4371); Q9268 War at Sea (AH 60, drop I3466)
-- N250660 The Baron [A 21]: no source has a spawn. Used by Q95250 Abominable Creatures (A 21, drop I268518)
-- N3879 Dark Strand Assassin [A 21]: no source has a spawn. Used by Q970 The Tower of Althalaxx (A 21, drop I5366)
-- N211967 Leech Stalker Corpse [A 22]: no source has a spawn. Used by Q98282 Alchemical Hazards (A 22, drop I280319)
-- N250618 Skeleton [A 22]: no source has a spawn. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
-- N250621 Cadaver [A 22]: no source has a spawn. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
-- N250622 Ragged Ghoul [A 22]: no source has a spawn. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
-- N250623 Mangled Cadaver [A 22]: no source has a spawn. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
-- N250624 Skeletal Mage [A 22]: no source has a spawn. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
-- N250626 Skeletal Soldier [A 22]: no source has a spawn. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
-- N250627 Ghoul [A 22]: no source has a spawn. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
-- N250630 Plague Ghoul [A 22]: no source has a spawn. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
-- N250656 Fallen Berserker [A 22]: no source has a spawn. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
-- N250689 Living Monstrosity [A 22]: no source has a spawn. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
-- N255109 Flesh Golem [A 22]: no source has a spawn. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
-- N255964 Fallen Necromancer [A 22]: no source has a spawn. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
-- N4805 Blackfathom Sea Witch [A 22]: no source has a spawn. Used by Q1275 Researching the Corruption (A 24, drop I5952); Q1442 Seeking the Kor Gem (A 22, drop I6995); Q95042 Seeking the Kor Gem (H 25, drop I6995)
-- N639 Edwin VanCleef [A 22]: no source has a spawn. Used by Q166 The Defias Brotherhood (A 22, drop I3637); Q373 The Unsent Letter (A 22, drop I2874)
-- N641 Goblin Woodcarver [A 22]: no source has a spawn. Used by Q1654 The Test of Righteousness (A 22, drop I6994); Q95036 A Moon-Kissed Blade (H 25, drop I6994)
-- N5895 Minor Manifestation of Water [A 23]: no source has a spawn. Used by Q96 Call of Water (H 23, giver); Q100 Call of Water (H 23, ender); Q94503 Call of Water (A 23, ender); Q94505 Call of Water (A 23, giver)
-- O13949 Pitted Iron Chest [A 23]: no source has a spawn. Used by Q971 Knowledge in the Deeps (A 23, drop I5359); Q5064 Grimtotem Spying (H 28, drop I12765); Q5064 Grimtotem Spying (H 28, drop I12766); Q5064 Grimtotem Spying (H 28, drop I12768)
-- N3861 Bleak Worg [A 25]: no source has a spawn. Used by Q90 Seasoned Wolf Kabobs (A 25, drop I1015)
-- N3862 Slavering Worg [A 25]: no source has a spawn. Used by Q90 Seasoned Wolf Kabobs (A 25, drop I1015)
-- N3863 Lupine Horror [A 25]: no source has a spawn. Used by Q90 Seasoned Wolf Kabobs (A 25, drop I1015)
-- N4274 Fenrus the Devourer [A 25]: no source has a spawn. Used by Q90 Seasoned Wolf Kabobs (A 25, drop I1015)
-- N260325 Shadetooth [A 28]: no source has a spawn. Used by Q95697 Changing Tastes (H 31, drop I271100); Q98815 Highland Hides (A 28, drop I284845)
-- N260800 Thicket Lurker [A 28]: no source has a spawn. Used by Q95697 Changing Tastes (H 31, drop I271100); Q98815 Highland Hides (A 28, drop I284845)
-- N260801 Thicket Hunter [A 28]: no source has a spawn. Used by Q95697 Changing Tastes (H 31, drop I271100); Q98815 Highland Hides (A 28, drop I284845)
-- N260802 Thicket Matriarch [A 28]: no source has a spawn. Used by Q98815 Highland Hides (A 28, drop I284845)
-- N6168 Roogug [A 28]: no source has a spawn. Used by Q1701 Fire Hardened Mail (A 28, drop I6841); Q1838 Brutal Armor (H 30, drop I6841)
-- O19021 Rusty Chest [A 28]: no source has a spawn. Used by Q1027 Raene's Cleansing (A 28, drop I5519); Q94233 Craftsman's Writ: Practice Lock (AH 60, drop I6712)
-- O23505 Gizmorium Shipping Crate [A 28]: no source has a spawn. Used by Q70 The Legend of Stalvan (A 28, drop I910)
-- N314 Eliza [A 30]: no source has a spawn. Used by Q253 Bride of the Embalmer (A 30, drop I2382)
-- N6238 Big Will [AH 30]: no source has a spawn. Used by Q1719 The Affray (AH 30, kill)
-- N6268 Summoned Felhunter [AH 30]: no source has a spawn. Used by Q1795 The Binding (AH 30, kill)
-- O167 Abercrombie's Crate [A 30]: no source has a spawn. Used by Q134 Ogre Thieves (A 30, drop I1349)
-- N13599 Stolid Snapjaw [A 31]: no source has a spawn. Used by Q555 Soothing Turtle Bisque (A 31, drop I3712); Q7321 Soothing Turtle Bisque (H 31, drop I3712)
-- N1755 Marzon the Silent Blade [A 31]: no source has a spawn. Used by Q434 The Attack! (A 31, kill)
-- N260326 Relic Guardian [A 31]: no source has a spawn. Used by Q95664 Elder Knowledge (H 31, drop I270866); Q95810 Lost Relic Carry (A 31, drop I270865); Q98824 Prehistoric Prism (A 31, drop I270865)
-- N262465 Daewyn Songblade [A 31]: no source has a spawn. Used by Q95772 Songblade Search (A 31, ender); Q95795 Fallen in the Fen (A 31, giver)
-- N262681 Ardin Grassman [A 31]: no source has a spawn. Used by Q95647 Lost in the Thicket Things (A 31, ender); Q95647 Lost in the Thicket Things (A 31, kill); Q95809 Heartwoven (A 31, giver)
-- N4396 Mudrock Tortoise [A 31]: no source has a spawn. Used by Q555 Soothing Turtle Bisque (A 31, drop I3712); Q1204 Mudrock Soup and Bugs (A 38, drop I5883); Q7321 Soothing Turtle Bisque (H 31, drop I3712)
-- N4398 Mudrock Burrower [A 31]: no source has a spawn. Used by Q555 Soothing Turtle Bisque (A 31, drop I3712); Q1204 Mudrock Soup and Bugs (A 38, drop I5883); Q7321 Soothing Turtle Bisque (H 31, drop I3712)
-- N4399 Mudrock Borer [A 31]: no source has a spawn. Used by Q555 Soothing Turtle Bisque (A 31, drop I3712); Q1204 Mudrock Soup and Bugs (A 38, drop I5883); Q7321 Soothing Turtle Bisque (H 31, drop I3712)
-- N4400 Mudrock Snapjaw [A 31]: no source has a spawn. Used by Q555 Soothing Turtle Bisque (A 31, drop I3712); Q1204 Mudrock Soup and Bugs (A 38, drop I5883); Q7321 Soothing Turtle Bisque (H 31, drop I3712)
-- N4824 Aku'mai Fisher [A 31]: no source has a spawn. Used by Q555 Soothing Turtle Bisque (A 31, drop I3712); Q7321 Soothing Turtle Bisque (H 31, drop I3712)
-- N4825 Aku'mai Snapjaw [A 31]: no source has a spawn. Used by Q555 Soothing Turtle Bisque (A 31, drop I3712); Q7321 Soothing Turtle Bisque (H 31, drop I3712)
-- N4887 Ghamoo-ra [A 31]: no source has a spawn. Used by Q555 Soothing Turtle Bisque (A 31, drop I3712); Q7321 Soothing Turtle Bisque (H 31, drop I3712)
-- N12976 Kolkar Waylayer [A 32]: no source has a spawn. Used by Q1384 Raid on the Kolkar (A 32, drop I6079)
-- N12977 Kolkar Ambusher [A 32]: no source has a spawn. Used by Q1384 Raid on the Kolkar (A 32, drop I6079)
-- N3898 Aligar the Tormentor [A 32]: no source has a spawn. Used by Q1032 Satyr Slaying! (A 32, drop I5481); Q6441 Satyr Horns (H 26, drop I5481)
-- N3899 Balizar the Umbrage [A 32]: no source has a spawn. Used by Q1032 Satyr Slaying! (A 32, drop I5481); Q6441 Satyr Horns (H 26, drop I5481)
-- N3900 Caedakar the Vicious [A 32]: no source has a spawn. Used by Q1032 Satyr Slaying! (A 32, drop I5481); Q6441 Satyr Horns (H 26, drop I5481)
-- N246020 Shade of the Archmage [A 33]: no source has a spawn. Used by Q92458 Heart of Disruption (A 33, drop I251961); Q96984 Heart of Disruption (H 33, drop I251961)
-- N247003 Seeking Remnant [A 33]: no source has a spawn. Used by Q92457 Starving Arcane (A 33, kill)
-- O553757 Fel Plant [A 33]: no source has a spawn. Used by Q92456 A Green Sample (A 33, drop I251983)
-- N11627 Tamed Kodo [AH 34]: no source has a spawn. Used by Q5561 Kodo Roundup (AH 34, kill)
-- N4504 Frostmaw [A 34]: no source has a spawn. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I3720); Q1136 Frostmaw (H 37, drop I5811)
-- O105570 Alliance Strongbox [A 34]: no source has a spawn. Used by Q50 Sweet Amber (A 44, drop I6037); Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q2762 The Great Silver Deceiver (AH 45, drop I6037); Q4083 The Spectral Chalice (AH 55, drop I3577); +9 more
-- O2846 Tattered Chest [AH 34]: no source has a spawn. Used by Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); Q2199 Lore for a Price (A 41, drop I2842); Q2948 Gnome Improvement (A 35, drop I2842); +5 more
-- O2847 Tattered Chest [A 34]: no source has a spawn. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); Q2199 Lore for a Price (A 41, drop I2842); +6 more
-- O3714 Alliance Strongbox [A 34]: no source has a spawn. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); Q2199 Lore for a Price (A 41, drop I2842); +8 more
-- O4095 Alliance Strongbox [A 34]: no source has a spawn. Used by Q50 Sweet Amber (A 44, drop I6037); Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); +8 more
-- O74447 Large Iron Bound Chest [A 34]: no source has a spawn. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8513 The Alliance Needs Medium Leather! (AH 60, drop I2319); Q8514 The Alliance Needs More Medium Leather! (AH 60, drop I2319); +4 more
-- O74448 Large Solid Chest [A 34]: no source has a spawn. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8513 The Alliance Needs Medium Leather! (AH 60, drop I2319); Q8514 The Alliance Needs More Medium Leather! (AH 60, drop I2319); +4 more
-- O75295 Large Iron Bound Chest [A 34]: no source has a spawn. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); +8 more
-- O75296 Large Iron Bound Chest [A 34]: no source has a spawn. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8513 The Alliance Needs Medium Leather! (AH 60, drop I2319); Q8514 The Alliance Needs More Medium Leather! (AH 60, drop I2319); +4 more
-- O75297 Large Iron Bound Chest [A 34]: no source has a spawn. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8513 The Alliance Needs Medium Leather! (AH 60, drop I2319); Q8514 The Alliance Needs More Medium Leather! (AH 60, drop I2319); +4 more
-- O75298 Large Solid Chest [A 34]: no source has a spawn. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); +8 more
-- O75299 Large Solid Chest [A 34]: no source has a spawn. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8513 The Alliance Needs Medium Leather! (AH 60, drop I2319); Q8514 The Alliance Needs More Medium Leather! (AH 60, drop I2319); +4 more
-- O75300 Large Solid Chest [A 34]: no source has a spawn. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8513 The Alliance Needs Medium Leather! (AH 60, drop I2319); Q8514 The Alliance Needs More Medium Leather! (AH 60, drop I2319); +4 more
-- N4377 Darkmist Lurker [AH 35]: no source has a spawn. Used by Q1206 Jarl Needs Eyes (AH 35, drop I5884)
-- O2844 Battered Chest [A 35]: no source has a spawn. Used by Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); Q2199 Lore for a Price (A 41, drop I2842); Q2948 Gnome Improvement (A 35, drop I2842); +3 more
-- O2845 Tattered Chest [A 35]: no source has a spawn. Used by Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); Q2199 Lore for a Price (A 41, drop I2842); Q2948 Gnome Improvement (A 35, drop I2842); +3 more
-- N4358 Mirefin Puddlejumper [AH 36]: no source has a spawn. Used by Q1177 Hungry! (AH 36, drop I5847)
-- N4360 Mirefin Warrior [AH 36]: no source has a spawn. Used by Q1177 Hungry! (AH 36, drop I5847)
-- N4847 Shadowforge Relic Hunter [AH 36]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833); Q2418 Power Stones (AH 36, drop I8009); Q2418 Power Stones (AH 36, drop I8052)
-- N7030 Shadowforge Geologist [AH 36]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833); Q2418 Power Stones (AH 36, drop I8009); Q2418 Power Stones (AH 36, drop I8052)
-- N7290 Shadowforge Sharpshooter [AH 36]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833); Q2418 Power Stones (AH 36, drop I8009); Q2418 Power Stones (AH 36, drop I8052)
-- N11937 Demon Portal Guardian [AH 37]: no source has a spawn. Used by Q4783 Components for the Enchanted Gold Bloodrobe (AH 37, drop I6990); Q5581 Portals of the Legion (H 38, kill)
-- N2674 Advanced Target Dummy [AH 37]: no source has a spawn. Used by Q714 Gyro... What? (AH 37, drop I4389); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8588 The Horde Needs Heavy Leather! (AH 60, drop I4234); Q8589 The Horde Needs More Heavy Leather! (AH 60, drop I4234); +2 more
-- N12369 Lord Kragaru [AH 38]: no source has a spawn. Used by Q6027 Book of the Ancients (AH 38, drop I15803); Q6142 Clam Bait (H 35, drop I15924)
-- N2434 Shadowy Assassin [A 38]: no source has a spawn. Used by Q522 Assassin's Contract (A 38, drop I3668)
-- N253177 Nerlokh [AH 38]: no source has a spawn. Used by Q93034 Valley of Bones (AH 38, ender); Q93035 Ravaging Ravagers (H 38, giver); Q93035 Ravaging Ravagers (H 38, ender); Q93037 Outing Outcasts (H 40, giver); +11 more
-- O179426 Gri'lek the Wanderer [A 38]: no source has a spawn. Used by Q207 Kurzen's Mystery (A 38, drop I2006); Q629 The Vile Reef (H 37, drop I4094)
-- O587276 Accursed Skull [AH 38]: no source has a spawn. Used by Q93041 Facing the Truth (AH 38, drop I255945)
-- N11560 Magrami Spectre [AH 39]: no source has a spawn. Used by Q6134 Ghost-o-plasm Round Up (AH 39, drop I15849)
-- N2919 Fam'retor Guardian [A 39]: no source has a spawn. Used by Q778 This Is Going to Be Hard (AH 45, drop I4847); Q2258 Badlands Reagent Run (H 39, drop I7848); Q2500 Badlands Reagent Run (A 39, drop I7848)
-- N217996 Aeonas [A 40]: no source has a spawn. Used by Q79946 A Brother In Need (A 40, ender); Q79963 By The Light's Grace (A 40, giver); Q79963 By The Light's Grace (A 40, ender); Q79970 Aeonas the Vindicated (A 40, giver)
-- N218160 Aeonas the Vindicated [A 40]: no source has a spawn. Used by Q79970 Aeonas the Vindicated (A 40, ender); Q81762 Some Good News (A 50, giver)
-- N258792 Risen Sentry [A 40]: no source has a spawn. Used by Q95788 Magics of the Drowned City (A 40, drop I270343)
-- N259979 Saltseer Murderer [AH 40]: no source has a spawn. Used by Q95789 Shady Saltseers (AH 40, drop I270333)
-- N259981 Saltseer Cultist [AH 40]: no source has a spawn. Used by Q95789 Shady Saltseers (AH 40, drop I270333)
-- N259987 Saltseer Manhunter [AH 40]: no source has a spawn. Used by Q95789 Shady Saltseers (AH 40, drop I270333)
-- N260042 Captain Dreadrise [AH 40]: no source has a spawn. Used by Q95791 The Saltseer Captain (AH 40, kill)
-- N260202 Deathless Marrow [A 40]: no source has a spawn. Used by Q96774 Ancient Gurubashi Idol (H 40, drop I276894); Q97130 Ancient Gurubashi Secrets (A 40, drop I276894)
-- N260353 Saltseer Coroner [AH 40]: no source has a spawn. Used by Q95789 Shady Saltseers (AH 40, drop I270333); Q95791 The Saltseer Captain (AH 40, kill)
-- N263196 Profane Necromancer [A 40]: no source has a spawn. Used by Q95788 Magics of the Drowned City (A 40, drop I270343)
-- N263899 Undying Offering [A 40]: no source has a spawn. Used by Q95788 Magics of the Drowned City (A 40, drop I270343)
-- N265756 Genn Fairweather [AH 40]: no source has a spawn. Used by Q97205 Learning to Ride (AH 40, giver); Q97205 Learning to Ride (AH 40, ender); Q97205 Learning to Ride (AH 40, kill); Q99203 Swift as the Wind (AH 60, giver); +1 more
-- N267304 Empyrean Galestrider [AH 40]: no source has a spawn. Used by Q96996 Your First Riding Galestrider (AH 40, kill)
-- N267305 Stormy Galestrider [AH 40]: no source has a spawn. Used by Q96996 Your First Riding Galestrider (AH 40, kill)
-- N267306 Umber Galestrider [AH 40]: no source has a spawn. Used by Q96996 Your First Riding Galestrider (AH 40, kill)
-- N270912 Saltseer Manhunter [AH 40]: no source has a spawn. Used by Q95789 Shady Saltseers (AH 40, drop I270333)
-- N5983 Bonepicker [AH 40]: no source has a spawn. Used by Q703 Barbecued Buzzard Wings (AH 40, drop I3404)
-- N6239 Cyclonian [AH 40]: no source has a spawn. Used by Q1713 The Summoning (AH 40, drop I6894); Q5144 Elemental Leatherworking (A 55, drop I7081); Q5146 Elemental Leatherworking (H 55, drop I7081); Q8410 Elemental Mastery (H 50, drop I7069); +1 more
-- N6549 Demon of the Orb [AH 40]: no source has a spawn. Used by Q1955 The Exorcism (AH 40, kill); Q4961 Cleansing of the Orb of Orahil (AH 40, kill)
-- N6550 Mana Surge [AH 40]: no source has a spawn. Used by Q1957 Mana Surges (AH 40, kill)
-- N7023 Obsidian Sentinel [AH 40]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833); Q1956 Power in Uldaman (AH 40, drop I8053)
-- O103662 Bolt Charged Bramble [AH 40]: no source has a spawn. Used by Q1948 Items of Power (AH 40, drop I7272)
-- O642943 The First Tablet of I'lalai [A 40]: no source has a spawn. Used by Q95775 The Drowned City (H 40, drop I270308); Q95787 Take Two With Water (A 40, drop I270308)
-- O642944 The Second Tablet of I'lalai [A 40]: no source has a spawn. Used by Q95775 The Drowned City (H 40, drop I270309); Q95787 Take Two With Water (A 40, drop I270309)
-- O642945 The Third Tablet of I'lalai [A 40]: no source has a spawn. Used by Q95775 The Drowned City (H 40, drop I270310); Q95787 Take Two With Water (A 40, drop I270310)
-- O642946 The Fourth Tablet of I'lalai [A 40]: no source has a spawn. Used by Q95775 The Drowned City (H 40, drop I270311); Q95787 Take Two With Water (A 40, drop I270311)
-- N11373 Razzashi Cobra [A 41]: no source has a spawn. Used by Q2847 Wild Leather Armor (A 45, drop I4304); Q2854 Wild Leather Armor (H 45, drop I4304); Q8515 The Alliance Needs Thick Leather! (AH 60, drop I4304); Q8516 The Alliance Needs More Thick Leather! (AH 60, drop I4304); +4 more
-- N253471 Mordent Evenshade [AH 41]: no source has a spawn. Used by Q92914 Strange Pylons (AH 43, ender); Q93394 Meeting the Magister (AH 43, giver); Q96010 Fragments of the Pylons (AH 41, giver); Q96010 Fragments of the Pylons (AH 41, ender); +2 more
-- N4852 Stonevault Oracle [A 41]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833); Q2198 The Shattered Necklace (A 41, drop I7666); Q2283 Necklace Recovery (H 41, drop I7666)
-- O131978 Large Mithril Bound Chest [A 41]: no source has a spawn. Used by Q2847 Wild Leather Armor (A 45, drop I4304); Q2854 Wild Leather Armor (H 45, drop I4304); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8515 The Alliance Needs Thick Leather! (AH 60, drop I4304); +9 more
-- O131979 Large Darkwood Chest [A 41]: no source has a spawn. Used by Q2847 Wild Leather Armor (A 45, drop I4304); Q2854 Wild Leather Armor (H 45, drop I4304); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8515 The Alliance Needs Thick Leather! (AH 60, drop I4304); +9 more
-- O181800 Heavy Fel Iron Chest [A 41]: no source has a spawn. Used by Q50 Sweet Amber (A 44, drop I6037); Q2762 The Great Silver Deceiver (AH 45, drop I6037); Q2847 Wild Leather Armor (A 45, drop I4304); Q2854 Wild Leather Armor (H 45, drop I4304); +17 more
-- O181802 Adamantite Bound Chest [A 41]: no source has a spawn. Used by Q50 Sweet Amber (A 44, drop I6037); Q2762 The Great Silver Deceiver (AH 45, drop I6037); Q2847 Wild Leather Armor (A 45, drop I4304); Q2854 Wild Leather Armor (H 45, drop I4304); +17 more
-- O181804 Felsteel Chest [A 41]: no source has a spawn. Used by Q50 Sweet Amber (A 44, drop I6037); Q2762 The Great Silver Deceiver (AH 45, drop I6037); Q2847 Wild Leather Armor (A 45, drop I4304); Q2854 Wild Leather Armor (H 45, drop I4304); +26 more
-- N253431 Gelkis Captive [AH 42]: no source has a spawn. Used by Q92893 No Mercy for the Weak (H 42, kill); Q93058 Saving Our Own (AH 42, kill)
-- N254717 Vindael [AH 42]: no source has a spawn. Used by Q93450 Phantasmal Problems (AH 42, giver); Q93450 Phantasmal Problems (AH 42, ender); Q93546 Spectral Iron Ore (AH 42, giver); Q93546 Spectral Iron Ore (AH 42, ender); +2 more
-- N258042 Twilight Grunt [A 42]: no source has a spawn. Used by Q94975 A Token of Vengeance (H 42, drop I267091); Q94983 Twilight Mementos (A 42, drop I267234)
-- N258100 Twilight Warlock [A 42]: no source has a spawn. Used by Q94975 A Token of Vengeance (H 42, drop I267091); Q94983 Twilight Mementos (A 42, drop I267234)
-- N258102 Twilight Outrider [A 42]: no source has a spawn. Used by Q94975 A Token of Vengeance (H 42, drop I267091); Q94983 Twilight Mementos (A 42, drop I267234)
-- N258104 Twilight Lieutenant [A 42]: no source has a spawn. Used by Q94975 A Token of Vengeance (H 42, drop I267091); Q94983 Twilight Mementos (A 42, drop I267234)
-- N258972 Twilight Commander Zarmok [A 42]: no source has a spawn. Used by Q94975 A Token of Vengeance (H 42, drop I267091); Q94983 Twilight Mementos (A 42, drop I267234)
-- N268423 Zalfan Moonshadow [A 42]: no source has a spawn. Used by Q94975 A Token of Vengeance (H 42, drop I267091); Q94983 Twilight Mementos (A 42, drop I267234); Q96771 Vengeance of the Highborne (A 45, kill)
-- N4850 Stonevault Cave Lurker [AH 42]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833)
-- N4860 Stone Steward [AH 42]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833)
-- N4861 Shrike Bat [AH 42]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833)
-- N4863 Jadespine Basilisk [AH 42]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8588 The Horde Needs Heavy Leather! (AH 60, drop I4234); Q8589 The Horde Needs More Heavy Leather! (AH 60, drop I4234); +2 more
-- N5402 Khan Hratha [AH 42]: no source has a spawn. Used by Q1380 Khan Hratha (AH 42, drop I6077); Q1381 Khan Hratha (AH 42, drop I6077); Q96222 Khan Hratha (AH 42, drop I6077)
-- N7011 Earthen Rocksmasher [AH 42]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833)
-- N7012 Earthen Sculptor [AH 42]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833)
-- N7022 Venomlash Scorpid [AH 42]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833)
-- N7078 Cleft Scorpid [AH 42]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833)
-- N7175 Stonevault Ambusher [AH 42]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833)
-- N7320 Stonevault Mauler [AH 42]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833)
-- N7321 Stonevault Flameweaver [AH 42]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833)
-- O19903 Indurium Mineral Vein [AH 42]: no source has a spawn. Used by Q1192 Indurium Ore (AH 42, drop I5833)
-- O613761 Spectral Iron Deposit [AH 42]: no source has a spawn. Used by Q93546 Spectral Iron Ore (AH 42, drop I259226)
-- O613764 Spectral Iron Deposit [AH 42]: no source has a spawn. Used by Q93546 Spectral Iron Ore (AH 42, drop I259226)
-- N252711 Decrepit Pylon Protector [AH 43]: no source has a spawn. Used by Q99257 A Heart of Crystal (AH 43, drop I286647)
-- N254283 Outcast Scout [AH 43]: no source has a spawn. Used by Q93072 Long-Term Solutions (AH 43, kill)
-- N254284 Outcast Marauder [AH 43]: no source has a spawn. Used by Q93072 Long-Term Solutions (AH 43, kill)
-- N254566 Rowdy Rose [AH 43]: no source has a spawn. Used by Q93362 What They've Done to My Peonies (AH 43, kill)
-- N254567 Terrible Tulip [AH 43]: no source has a spawn. Used by Q93362 What They've Done to My Peonies (AH 43, kill)
-- N254572 Malevolent Marigold [AH 43]: no source has a spawn. Used by Q93362 What They've Done to My Peonies (AH 43, kill)
-- N254578 Mithera [AH 43]: no source has a spawn. Used by Q93341 Forlorn Gardens (AH 43, giver); Q93341 Forlorn Gardens (AH 43, ender); Q93362 What They've Done to My Peonies (AH 43, giver); Q93362 What They've Done to My Peonies (AH 43, ender); +2 more
-- N254656 Magister Kirandis [AH 43]: no source has a spawn. Used by Q93394 Meeting the Magister (AH 43, ender)
-- N254674 Woodwyrd [AH 43]: no source has a spawn. Used by Q93404 Rot and Regret (AH 49, giver); Q93404 Rot and Regret (AH 49, ender); Q93404 Rot and Regret (AH 49, kill); Q93594 Word of the Woods (AH 43, ender)
-- N255486 Historian Biraxas [AH 43]: no source has a spawn. Used by Q99257 A Heart of Crystal (AH 43, giver); Q99257 A Heart of Crystal (AH 43, ender); Q99258 Mana Mania (AH 43, giver); Q99258 Mana Mania (AH 43, ender)
-- N276401 Nascent Pylon Protector [AH 43]: no source has a spawn. Used by Q99258 Mana Mania (AH 43, kill)
-- O577959 Shen'dralar Pylon [AH 43]: no source has a spawn. Used by Q92914 Strange Pylons (AH 43, giver); Q92914 Strange Pylons (AH 43, object); Q96018 Powering the Pylons (AH 43, object)
-- O577960 Shen'dralar Pylon [AH 43]: no source has a spawn. Used by Q92914 Strange Pylons (AH 43, object); Q96018 Powering the Pylons (AH 43, object)
-- O584729 Mana Sieve [AH 43]: no source has a spawn. Used by Q96018 Powering the Pylons (AH 43, drop I255662)
-- O602101 Centaur Supplies [AH 43]: no source has a spawn. Used by Q93129 Threat of Starvation (AH 43, drop I256892)
-- N2937 Dagun the Ravenous [A 44]: no source has a spawn. Used by Q735 The Star, the Hand and the Heart (A 44, drop I4641); Q736 The Star, the Hand and the Heart (H 44, drop I4641)
-- N7805 Wastewander Scofflaw [AH 44]: no source has a spawn. Used by Q379 Slake That Thirst (H 46, drop I8483); Q841 Another Power Source? (H 46, drop I8483); Q1707 Water Pouch Bounty (AH 44, drop I8483); Q1878 Water Pouch Bounty (AH 44, drop I8483)
-- N8612 Screecher Spirit [AH 44]: no source has a spawn. Used by Q3520 Screecher Spirits (AH 44, kill)
-- O181798 Fel Iron Chest [A 44]: no source has a spawn. Used by Q50 Sweet Amber (A 44, drop I6037); Q2762 The Great Silver Deceiver (AH 45, drop I6037); Q4083 The Spectral Chalice (AH 55, drop I6037); Q7646 The Divination Scryer (A 60, drop I12800); +4 more
-- N1511 Enraged Silverback Gorilla [AH 45]: no source has a spawn. Used by Q349 Stranglethorn Fever (AH 45, drop I2799)
-- N1514 Mokk the Savage [AH 45]: no source has a spawn. Used by Q348 Stranglethorn Fever (AH 45, drop I2797)
-- N253394 Corpsefeeder [AH 45]: no source has a spawn. Used by Q93574 Corpsefeeder's Carapace (AH 45, drop I259893)
-- N253527 Kog'thug the Brave [AH 45]: no source has a spawn. Used by Q93574 Corpsefeeder's Carapace (AH 45, ender); Q93604 Agamaggan's Blood (AH 45, giver); Q93604 Agamaggan's Blood (AH 45, ender); Q93606 Not on Squealing Terms (AH 45, giver)
-- N255678 Quolga the Wise [AH 45]: no source has a spawn. Used by Q93606 Not on Squealing Terms (AH 45, ender)
-- N6908 Olaf [A 45]: no source has a spawn. Used by Q2848 Wild Leather Shoulders (A 45, drop I8173); Q2855 Wild Leather Shoulders (H 45, drop I8173); Q8780 Armor Kits for the Field (A 60, drop I4265); Q8787 Armor Kits for the Field (H 60, drop I4265)
-- N7286 Zul'Farrak Zombie [AH 45]: no source has a spawn. Used by Q3042 Troll Temper (AH 45, drop I9523); Q82084 A Lesson in Literacy (AH 45, drop I221360)
-- N7899 Treasure Hunting Pirate [AH 45]: no source has a spawn. Used by Q2882 Cuergo's Gold (AH 45, drop I9275)
-- N7901 Treasure Hunting Swashbuckler [AH 45]: no source has a spawn. Used by Q2882 Cuergo's Gold (AH 45, drop I9275)
-- N7902 Treasure Hunting Buccaneer [AH 45]: no source has a spawn. Used by Q2882 Cuergo's Gold (AH 45, drop I9275)
-- O128308 Shallow Grave [AH 45]: no source has a spawn. Used by Q82084 A Lesson in Literacy (AH 45, drop I221360)
-- O128403 Shallow Grave [AH 45]: no source has a spawn. Used by Q82084 A Lesson in Literacy (AH 45, drop I221360)
-- O142194 Pirate's Treasure! [AH 45]: no source has a spawn. Used by Q2882 Cuergo's Gold (AH 45, ender)
-- N7848 Lurking Feral Scar [A 46]: no source has a spawn. Used by Q2821 The Mark of Quality (A 46, drop I8973); Q2822 The Mark of Quality (H 46, drop I8973); Q7733 Improved Quality (A 48, drop I18947); Q7734 Improved Quality (H 48, drop I18947); +2 more
-- N13696 Noxxious Scion [A 47]: no source has a spawn. Used by Q5144 Elemental Leatherworking (A 55, drop I7079); Q5146 Elemental Leatherworking (H 55, drop I7079); Q7029 Vyletongue Corruption (H 47, kill); Q7041 Vyletongue Corruption (A 47, kill); +3 more
-- O131474 The Discs of Norgannon [AH 47]: no source has a spawn. Used by Q2278 The Platinum Discs (AH 47, giver); Q2278 The Platinum Discs (AH 47, ender); Q2279 The Platinum Discs (A 47, giver); Q2280 The Platinum Discs (H 47, giver)
-- N14603 Zapped Shore Strider [AH 48]: no source has a spawn. Used by Q7003 Zapped Giants (AH 48, drop I18956); Q7725 Again With the Zapped Giants (AH 55, drop I18956)
-- N14604 Zapped Land Walker [AH 48]: no source has a spawn. Used by Q3128 Natural Materials (H 50, drop I9589); Q3128 Natural Materials (H 50, drop I9592); Q7003 Zapped Giants (AH 48, drop I18956); Q7725 Again With the Zapped Giants (AH 55, drop I18956)
-- N14638 Zapped Wave Strider [AH 48]: no source has a spawn. Used by Q7003 Zapped Giants (AH 48, drop I18956); Q7725 Again With the Zapped Giants (AH 55, drop I18956)
-- N14639 Zapped Deep Strider [AH 48]: no source has a spawn. Used by Q7003 Zapped Giants (AH 48, drop I18956); Q7725 Again With the Zapped Giants (AH 55, drop I18956)
-- N14640 Zapped Cliff Giant [AH 48]: no source has a spawn. Used by Q3128 Natural Materials (H 50, drop I9589); Q3128 Natural Materials (H 50, drop I9592); Q7003 Zapped Giants (AH 48, drop I18956); Q7725 Again With the Zapped Giants (AH 55, drop I18956)
-- N8337 Dark Iron Steelshifter [AH 48]: no source has a spawn. Used by Q3443 Forging the Shaft (AH 48, drop I10551)
-- N10414 Patchwork Horror [AH 50]: no source has a spawn. Used by Q5063 Cap of the Scarlet Savant (AH 60, drop I12735); Q5067 Leggings of Arcana (AH 50, drop I12735); Q5068 Breastplate of Bloodthirst (AH 60, drop I12735); Q5166 Breastplate of the Chromatic Flight (AH 60, drop I12735); +7 more
-- N10416 Bile Spewer [AH 50]: no source has a spawn. Used by Q5063 Cap of the Scarlet Savant (AH 60, drop I12735); Q5067 Leggings of Arcana (AH 50, drop I12735); Q5068 Breastplate of Bloodthirst (AH 60, drop I12735); Q5166 Breastplate of the Chromatic Flight (AH 60, drop I12735); +11 more
-- N10417 Venom Belcher [AH 50]: no source has a spawn. Used by Q5063 Cap of the Scarlet Savant (AH 60, drop I12735); Q5067 Leggings of Arcana (AH 50, drop I12735); Q5068 Breastplate of Bloodthirst (AH 60, drop I12735); Q5166 Breastplate of the Chromatic Flight (AH 60, drop I12735); +11 more
-- N10439 Ramstein the Gorger [AH 50]: no source has a spawn. Used by Q5063 Cap of the Scarlet Savant (AH 60, drop I12735); Q5067 Leggings of Arcana (AH 50, drop I12735); Q5068 Breastplate of Bloodthirst (AH 60, drop I12735); Q5166 Breastplate of the Chromatic Flight (AH 60, drop I12735); +8 more
-- N1494 Negolash [AH 50]: no source has a spawn. Used by Q618 Facing Negolash (AH 50, drop I3935); Q8554 Facing Negolash (AH 50, drop I3935)
-- N2755 Myzrael [AH 50]: no source has a spawn. Used by Q656 Summoning the Princess (AH 50, drop I4473)
-- N2757 Blacklash [A 50]: no source has a spawn. Used by Q717 Tremors of the Earth (A 50, drop I4615); Q793 Broken Alliances (H 50, drop I4615)
-- N2759 Hematus [A 50]: no source has a spawn. Used by Q717 Tremors of the Earth (A 50, drop I4645); Q793 Broken Alliances (H 50, drop I4645)
-- N7918 Stone Watcher of Norgannon [AH 50]: no source has a spawn. Used by Q2954 The Stone Watcher (AH 50, giver)
-- O175965 Frostwhisper's Embalming Fluid [AH 50]: no source has a spawn. Used by Q5067 Leggings of Arcana (AH 50, drop I12736)
-- O433596 Spellbound War Chest [AH 50]: no source has a spawn. Used by Q80411 The Talisman of Kazdor (AH 50, drop I217609)
-- N10040 Gorishi Hive Guard [AH 52]: no source has a spawn. Used by Q4496 Bungle in the Jungle (AH 53, drop I11837); Q9052 Bloodpetal Poison (AH 52, drop I22435)
-- N10041 Gorishi Hive Queen [AH 52]: no source has a spawn. Used by Q4507 Pawn Captures Queen (AH 54, drop I11835); Q9052 Bloodpetal Poison (AH 52, drop I22435)
-- N14322 Stomper Kreeg [AH 52]: no source has a spawn. Used by Q619 Enticing Negolash (AH 52, drop I4595); Q5528 The Gordok Taste Test (AH 60, giver); Q5528 The Gordok Taste Test (AH 60, ender)
-- N252865 Skyborne Test [A 52]: no source has a spawn. Used by Q91497 Seals of the Sin'dorei (H 53, drop I246722); Q96609 A Taste of Home (A 52, drop I274966)
-- N5226 Murk Worm [A 52]: no source has a spawn. Used by Q4143 Haze of Evil (A 52, drop I11318); Q4146 Zapper Fuel (H 52, drop I11318)
-- N5228 Saturated Ooze [A 52]: no source has a spawn. Used by Q4143 Haze of Evil (A 52, drop I11318); Q4146 Zapper Fuel (H 52, drop I11318)
-- N8384 Deep Lurker [A 52]: no source has a spawn. Used by Q4143 Haze of Evil (A 52, drop I11318); Q4146 Zapper Fuel (H 52, drop I11318)
-- N8391 Lathoric the Black [A 52]: no source has a spawn. Used by Q3566 Rise, Obsidion! (A 52, drop I10447)
-- N8392 Pilot Xiggs Fuselighter [A 52]: no source has a spawn. Used by Q3449 Arcane Runes (A 52, ender); Q3461 Return to Tymor (A 52, giver)
-- N8581 Blood Elf Defender [A 52]: no source has a spawn. Used by Q96609 A Taste of Home (A 52, drop I274966)
-- O175264 Broodling Essence [AH 52]: no source has a spawn. Used by Q4726 Broodling Essence (AH 52, drop I12283)
-- N11075 Cauldron Lord Bilemaw [A 53]: no source has a spawn. Used by Q5216 Target: Felstone Field (A 53, drop I13194); Q5221 Dalson's Tears Cauldron (AH 55, drop I13356); Q5224 Writhing Haunt Cauldron (AH 55, drop I13356); Q5229 Target: Felstone Field (H 53, drop I13194)
-- N11076 Cauldron Lord Razarch [AH 53]: no source has a spawn. Used by Q5218 Felstone Field Cauldron (AH 53, drop I13357); Q5222 Target: Writhing Haunt (A 55, drop I13197); Q5233 Target: Writhing Haunt (H 55, drop I13197)
-- N11077 Cauldron Lord Malvinious [AH 53]: no source has a spawn. Used by Q5218 Felstone Field Cauldron (AH 53, drop I13357); Q5219 Target: Dalson's Tears (A 55, drop I13195); Q5231 Target: Dalson's Tears (H 55, drop I13195)
-- N13378 Frostwolf Shredder Unit [AH 53]: no source has a spawn. Used by Q4244 Chasing A-Me 01 (AH 53, drop I10561); Q91564 Itching for a Fixing (A 57, drop I10561)
-- N13416 Stormpike Shredder Unit [AH 53]: no source has a spawn. Used by Q4244 Chasing A-Me 01 (AH 53, drop I10561); Q8586 Dirge's Kickin' Chimaerok Chops (AH 60, drop I9061); Q8778 The Ironforge Brigade Needs Explosives! (A 60, drop I9061); Q91564 Itching for a Fixing (A 57, drop I10561); +1 more
-- N244129 Legashi Rogue [AH 53]: no source has a spawn. Used by Q86925 Toil and Trouble (AH 53, drop I235645)
-- N255702 Blazeroar [A 53]: no source has a spawn. Used by Q95262 The Secret Prison (A 53, kill); Q95454 The Honor of the Kor'kron (H 53, kill); Q96772 The Dragon's Journal (A 53, drop I276890)
-- N264770 Mason Connery [A 53]: no source has a spawn. Used by Q95262 The Secret Prison (A 53, kill); Q96337 More Valuable Than Gold (AH 53, giver)
-- N264845 Mason Connery [AH 53]: no source has a spawn. Used by Q96337 More Valuable Than Gold (AH 53, giver)
-- N9683 Lar'korwi Mate [AH 53]: no source has a spawn. Used by Q4291 The Scent of Lar'korwi (AH 53, drop I11509); Q4300 Bone-Bladed Weapons (H 52, drop I11477)
-- O249 Crate of Foodstuffs [AH 53]: no source has a spawn. Used by Q3881 Expedition Salvation (AH 53, drop I11113)
-- O251 Research Equipment [AH 53]: no source has a spawn. Used by Q3881 Expedition Salvation (AH 53, drop I11113)
-- O441222 Grave Mound [A 53]: no source has a spawn. Used by Q81790 Materials of Significance (A 53, drop I220167)
-- O630604 Perfumed Note [A 53]: no source has a spawn. Used by Q95262 The Secret Prison (A 53, ender); Q95263 Somber News (A 53, giver); Q95454 The Honor of the Kor'kron (H 53, ender); Q95454 The Honor of the Kor'kron (H 53, object); +1 more
-- N9461 Frenzied Black Drake [AH 54]: no source has a spawn. Used by Q4022 A Taste of Flame (AH 54, drop I10575); Q4023 A Taste of Flame (AH 54, drop I10575)
-- N10836 Farmer Dalson [AH 55]: no source has a spawn. Used by Q5060 Locked Away (AH 55, drop I12739); Q5221 Dalson's Tears Cauldron (AH 55, drop I13356); Q5224 Writhing Haunt Cauldron (AH 55, drop I13356)
-- N11064 Darrowshire Spirit [AH 55]: no source has a spawn. Used by Q5211 Defenders of Darrowshire (AH 55, kill)
-- N13160 Carrion Swarmer [A 55]: no source has a spawn. Used by Q5144 Elemental Leatherworking (A 55, drop I7079); Q5146 Elemental Leatherworking (H 55, drop I7079); Q8497 Desert Survival Kits (A 60, drop I7079); Q8804 Desert Survival Kits (H 60, drop I7079); +1 more
-- N13279 Discordant Surge [A 55]: no source has a spawn. Used by Q5144 Elemental Leatherworking (A 55, drop I7079); Q5146 Elemental Leatherworking (H 55, drop I7079); Q6804 Poisoned Water (AH 56, drop I17309); Q8497 Desert Survival Kits (A 60, drop I7079); +16 more
-- N13280 Hydrospawn [A 55]: no source has a spawn. Used by Q5144 Elemental Leatherworking (A 55, drop I7079); Q5146 Elemental Leatherworking (H 55, drop I7079); Q7463 Arcane Refreshment (AH 60, drop I18299); Q8497 Desert Survival Kits (A 60, drop I7079); +16 more
-- N15204 High Marshal Whirlaxis [A 55]: no source has a spawn. Used by Q5144 Elemental Leatherworking (A 55, drop I7081); Q5146 Elemental Leatherworking (H 55, drop I7081); Q8352 Scepter of the Council (AH 60, drop I20515); Q8364 Abyssal Scepters (AH 60, drop I20515); +3 more
-- N15207 The Duke of Fathoms [A 55]: no source has a spawn. Used by Q5144 Elemental Leatherworking (A 55, drop I7079); Q5146 Elemental Leatherworking (H 55, drop I7079); Q8341 Lords of the Council (AH 60, drop I20514); Q8342 Twilight Ring of Lordship (AH 60, drop I20514); +20 more
-- N15211 Azure Templar [A 55]: no source has a spawn. Used by Q5144 Elemental Leatherworking (A 55, drop I7079); Q5146 Elemental Leatherworking (H 55, drop I7079); Q8332 Dukes of the Council (AH 60, drop I20513); Q8333 Medallion of Station (AH 60, drop I20513); +20 more
-- N15212 Hoary Templar [A 55]: no source has a spawn. Used by Q5144 Elemental Leatherworking (A 55, drop I7081); Q5146 Elemental Leatherworking (H 55, drop I7081); Q8332 Dukes of the Council (AH 60, drop I20513); Q8333 Medallion of Station (AH 60, drop I20513); +5 more
-- N15220 The Duke of Zephyrs [A 55]: no source has a spawn. Used by Q5144 Elemental Leatherworking (A 55, drop I7081); Q5146 Elemental Leatherworking (H 55, drop I7081); Q8341 Lords of the Council (AH 60, drop I20514); Q8342 Twilight Ring of Lordship (AH 60, drop I20514); +5 more
-- N15305 Lord Skwol [A 55]: no source has a spawn. Used by Q5144 Elemental Leatherworking (A 55, drop I7079); Q5146 Elemental Leatherworking (H 55, drop I7079); Q8352 Scepter of the Council (AH 60, drop I20515); Q8364 Abyssal Scepters (AH 60, drop I20515); +18 more
-- N247206 Impaan the Imprisoner [AH 55]: no source has a spawn. Used by Q92070 A Lost Memento (AH 55, drop I249698)
-- N247234 Varrox Bleakhoof [AH 55]: no source has a spawn. Used by Q92065 Blackmaw Reclamation (AH 60, drop I249692); Q92070 A Lost Memento (AH 55, drop I249698); Q96088 In Demand - Titan Relics (AH 0, drop I272027)
-- N247235 Legashi Subjugator [AH 55]: no source has a spawn. Used by Q92070 A Lost Memento (AH 55, drop I249698)
-- N247248 Legashi Summoner [AH 55]: no source has a spawn. Used by Q92070 A Lost Memento (AH 55, drop I249698)
-- N247249 Felfire Imp [AH 55]: no source has a spawn. Used by Q92070 A Lost Memento (AH 55, drop I249698)
-- N258668 Legashi Ritualist [AH 55]: no source has a spawn. Used by Q92070 A Lost Memento (AH 55, drop I249698)
-- N268864 Legashi Plaguebringer [AH 55]: no source has a spawn. Used by Q92070 A Lost Memento (AH 55, drop I249698)
-- N280426 Legashi Slayer [AH 55]: no source has a spawn. Used by Q92070 A Lost Memento (AH 55, drop I249698)
-- N5709 Shade of Eranikus [AH 55]: no source has a spawn. Used by Q3373 The Essence of Eranikus (AH 55, drop I10454); Q96088 In Demand - Titan Relics (AH 0, drop I272026)
-- O160845 Dark Coffer [AH 55]: no source has a spawn. Used by Q4463 Libram of Rumination (AH 55, drop I11752); Q4482 Libram of Tenacity (AH 55, drop I11753); Q4483 Libram of Resilience (AH 55, drop I11751)
-- O179697 Arena Treasure Chest [AH 55]: no source has a spawn. Used by Q7838 Arena Grandmaster (AH 55, drop I18706)
-- O181108 Truesilver Deposit [A 55]: no source has a spawn. Used by Q4104 Salve via Mining (A 55, drop I11513); Q4109 Salve via Mining (H 55, drop I11513); Q5883 Salve via Mining (A 55, drop I11513); Q5888 Salve via Mining (H 55, drop I11513)
-- O181109 Gold Vein [A 55]: no source has a spawn. Used by Q4104 Salve via Mining (A 55, drop I11513); Q4109 Salve via Mining (H 55, drop I11513); Q5883 Salve via Mining (A 55, drop I11513); Q5888 Salve via Mining (H 55, drop I11513)
-- O570888 Totem of Ursol [AH 55]: no source has a spawn. Used by Q92066 The Twin Bears (AH 55, drop I249693)
-- O570890 Totem of Ursoc [AH 55]: no source has a spawn. Used by Q92066 The Twin Bears (AH 55, drop I249694)
-- O571511 Nordrassil Root Cap [A 55]: no source has a spawn. Used by Q92343 Get to the Roots of It (H 55, drop I250773); Q92344 Get to the Roots of It (A 55, drop I250773)
-- N10717 Temporal Parasite [AH 56]: no source has a spawn. Used by Q4971 A Matter of Time (AH 56, kill)
-- N9684 Lar'korwi [AH 56]: no source has a spawn. Used by Q4292 The Bait for Lar'korwi (AH 56, drop I11510); Q4300 Bone-Bladed Weapons (H 52, drop I11477)
-- O176150 Musty Tome [AH 56]: no source has a spawn. Used by Q5154 The Annals of Darrowshire (AH 56, drop I12900)
-- N11886 Mercutio Filthgorger [AH 57]: no source has a spawn. Used by Q5781 Of Forgotten Memories (AH 57, drop I14613)
-- N13301 Hive'Ashi Ambusher [AH 57]: no source has a spawn. Used by Q1126 Hive in the Tower (AH 57, drop I17346); Q6844 Umber, Archivist (AH 57, drop I17346); Q8301 The Path of the Righteous (AH 60, drop I20384); Q8302 The Hand of the Righteous (AH 60, drop I20384); +2 more
-- N270191 Fallen Skyborne [AH 57]: no source has a spawn. Used by Q7790 River Ends (AH 57, giver)
-- N7750 Corporal Thund Splithoof [AH 57]: no source has a spawn. Used by Q2701 Heroes of Old (AH 57, giver); Q2702 Heroes of Old (AH 57, ender)
-- O668183 Argent Wayfinder [AH 57]: no source has a spawn. Used by Q7790 River Ends (AH 57, ender)
-- N10411 Eye of Naxxramas [AH 58]: no source has a spawn. Used by Q5227 Gahrron's Withering Cauldron (AH 58, drop I13354)
-- N11078 Cauldron Lord Soulwrath [A 58]: no source has a spawn. Used by Q5225 Target: Gahrron's Withering (A 58, drop I13196); Q5227 Gahrron's Withering Cauldron (AH 58, drop I13354); Q5235 Target: Gahrron's Withering (H 58, drop I13196)
-- N1800 Cold Wraith [AH 58]: no source has a spawn. Used by Q5227 Gahrron's Withering Cauldron (AH 58, drop I13354)
-- N1801 Blood Wraith [AH 58]: no source has a spawn. Used by Q5227 Gahrron's Withering Cauldron (AH 58, drop I13354)
-- N4476 Screaming Haunt [AH 58]: no source has a spawn. Used by Q5227 Gahrron's Withering Cauldron (AH 58, drop I13354)
-- N7729 Spirit of Kirith [AH 58]: no source has a spawn. Used by Q2721 Kirith (AH 58, ender); Q2743 The Cover of Darkness (AH 60, giver)
-- N10438 Maleki the Pallid [AH 59]: no source has a spawn. Used by Q8955 Anthion's Parting Words (A 60, drop I16691); Q9019 Anthion's Parting Words (H 60, drop I16691); Q84183 Anthion's Parting Words (A 60, drop I16691); Q84190 Anthion's Parting Words (H 60, drop I16691); +1 more
-- N247209 Elder Shaman Bloodmane [A 59]: no source has a spawn. Used by Q97173 Blackmaw Magic (A 59, drop I276893); Q97198 Blackmaw Magic (H 59, drop I276893); Q99187 The Reliquary of Tyr (H 58, drop I286415)
-- N9019 Emperor Dagran Thaurissan [A 59]: no source has a spawn. Used by Q4003 The Royal Rescue (H 59, kill); Q4362 The Fate of the Kingdom (A 59, kill); Q96075 In Demand - Blackrock Legal Records (A 60, drop I272019)
-- N10083 Rage Talon Flamescale [AH 60]: no source has a spawn. Used by Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416); Q8942 Just Compensation (H 60, drop I16673); Q84176 Just Compensation (H 60, drop I16673); +1 more
-- N10184 Onyxia [A 60]: no source has a spawn. Used by Q7490 Victory for the Horde (H 60, drop I18422); Q7495 Victory for the Alliance (A 60, drop I18423); Q7635 A Proper String (AH 60, drop I18705)
-- N10264 Solakar Flamewreath [A 60]: no source has a spawn. Used by Q6569 Oculus Illusions (H 60, drop I16786); Q8955 Anthion's Parting Words (A 60, drop I16695); Q9019 Anthion's Parting Words (H 60, drop I16695); Q84183 Anthion's Parting Words (A 60, drop I16695); +1 more
-- N10268 Gizrul the Slavener [A 60]: no source has a spawn. Used by Q8951 Anthion's Parting Words (A 60, drop I16718); Q9016 Anthion's Parting Words (H 60, drop I16718); Q84179 Anthion's Parting Words (A 60, drop I16718); Q84187 Anthion's Parting Words (H 60, drop I16718)
-- N10318 Blackhand Assassin [A 60]: no source has a spawn. Used by Q8935 Just Compensation (A 60, drop I16713); Q8941 Just Compensation (H 60, drop I16713); Q84168 Just Compensation (A 60, drop I16713); Q84175 Just Compensation (H 60, drop I16713)
-- N10339 Gyth [AH 60]: no source has a spawn. Used by Q5166 Breastplate of the Chromatic Flight (AH 60, drop I12871); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12871); Q8957 Anthion's Parting Words (H 60, drop I16669); Q84192 Anthion's Parting Words (H 60, drop I16669); +1 more
-- N10363 General Drakkisath [A 60]: no source has a spawn. Used by Q5102 General Drakkisath's Demise (A 60, kill); Q6502 Drakefire Amulet (A 60, drop I16663); Q6602 Blood of the Black Dragon Champion (H 60, drop I16663); Q8999 Saving the Best for Last (A 60, drop I16706); +34 more
-- N10366 Rage Talon Dragon Guard [AH 60]: no source has a spawn. Used by Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416); Q8931 Just Compensation (A 60, drop I16680); Q8938 Just Compensation (H 60, drop I16680); +2 more
-- N10371 Rage Talon Captain [AH 60]: no source has a spawn. Used by Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416)
-- N10372 Rage Talon Fire Tongue [AH 60]: no source has a spawn. Used by Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416); Q8907 An Earnest Proposition (A 60, drop I16683); Q8915 An Earnest Proposition (H 60, drop I16683); +2 more
-- N10390 Skeletal Guardian [AH 60]: no source has a spawn. Used by Q94260 Craftsman's Writ: Catseye Draught (AH 60, drop I10592)
-- N10400 Thuzadin Necromancer [A 60]: no source has a spawn. Used by Q8909 An Earnest Proposition (A 60, drop I16697); Q8916 An Earnest Proposition (H 60, drop I16697); Q8932 Just Compensation (A 60, drop I16685); Q8936 Just Compensation (A 60, drop I16702); +8 more
-- N10405 Plague Ghoul [AH 60]: no source has a spawn. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8910 An Earnest Proposition (A 60, drop I16710); Q8917 An Earnest Proposition (H 60, drop I16710); Q84152 An Earnest Proposition (A 60, drop I16710); +1 more
-- N10406 Ghoul Ravener [AH 60]: no source has a spawn. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8906 An Earnest Proposition (A 60, drop I16681); Q8914 An Earnest Proposition (H 60, drop I16681); Q84148 An Earnest Proposition (A 60, drop I16681); +1 more
-- N10407 Fleshflayer Ghoul [AH 60]: no source has a spawn. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8906 An Earnest Proposition (A 60, drop I16681); Q8914 An Earnest Proposition (H 60, drop I16681); Q84148 An Earnest Proposition (A 60, drop I16681); +1 more
-- N10408 Rockwing Gargoyle [A 60]: no source has a spawn. Used by Q8908 An Earnest Proposition (A 60, drop I16722); Q8933 Just Compensation (A 60, drop I16723); Q84150 An Earnest Proposition (A 60, drop I16722); Q84166 Just Compensation (A 60, drop I16723); +2 more
-- N10409 Rockwing Screecher [A 60]: no source has a spawn. Used by Q8908 An Earnest Proposition (A 60, drop I16722); Q8933 Just Compensation (A 60, drop I16723); Q84150 An Earnest Proposition (A 60, drop I16722); Q84166 Just Compensation (A 60, drop I16723); +2 more
-- N10412 Crypt Crawler [AH 60]: no source has a spawn. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8918 An Earnest Proposition (H 60, drop I16671); Q9124 Cryptstalker Armor Doesn't Make Itself... (AH 60, drop I22525); Q9125 Crypt Fiend Parts (AH 60, drop I22525); +2 more
-- N10413 Crypt Beast [AH 60]: no source has a spawn. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8918 An Earnest Proposition (H 60, drop I16671); Q9124 Cryptstalker Armor Doesn't Make Itself... (AH 60, drop I22525); Q9125 Crypt Fiend Parts (AH 60, drop I22525); +2 more
-- N10418 Crimson Guardsman [A 60]: no source has a spawn. Used by Q8933 Just Compensation (A 60, drop I16723); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84166 Just Compensation (A 60, drop I16723); Q97412 Just Compensation (H 60, drop I16723)
-- N10419 Crimson Conjuror [A 60]: no source has a spawn. Used by Q8909 An Earnest Proposition (A 60, drop I16697); Q8916 An Earnest Proposition (H 60, drop I16697); Q8932 Just Compensation (A 60, drop I16685); Q8936 Just Compensation (A 60, drop I16702); +11 more
-- N10420 Crimson Initiate [A 60]: no source has a spawn. Used by Q8909 An Earnest Proposition (A 60, drop I16697); Q8916 An Earnest Proposition (H 60, drop I16697); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84151 An Earnest Proposition (A 60, drop I16697); +1 more
-- N10421 Crimson Defender [A 60]: no source has a spawn. Used by Q8906 An Earnest Proposition (A 60, drop I16681); Q8914 An Earnest Proposition (H 60, drop I16681); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84148 An Earnest Proposition (A 60, drop I16681); +1 more
-- N10422 Crimson Sorcerer [A 60]: no source has a spawn. Used by Q8932 Just Compensation (A 60, drop I16685); Q8936 Just Compensation (A 60, drop I16702); Q8939 Just Compensation (H 60, drop I16685); Q8943 Just Compensation (H 60, drop I16702); +5 more
-- N10423 Crimson Priest [A 60]: no source has a spawn. Used by Q8909 An Earnest Proposition (A 60, drop I16697); Q8916 An Earnest Proposition (H 60, drop I16697); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84151 An Earnest Proposition (A 60, drop I16697); +1 more
-- N10424 Crimson Gallant [A 60]: no source has a spawn. Used by Q8933 Just Compensation (A 60, drop I16723); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84166 Just Compensation (A 60, drop I16723); Q97412 Just Compensation (H 60, drop I16723)
-- N10425 Crimson Battle Mage [A 60]: no source has a spawn. Used by Q8932 Just Compensation (A 60, drop I16685); Q8939 Just Compensation (H 60, drop I16685); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84165 Just Compensation (A 60, drop I16685); +1 more
-- N10426 Crimson Inquisitor [A 60]: no source has a spawn. Used by Q8905 An Earnest Proposition (A 60, drop I16714); Q8913 An Earnest Proposition (H 60, drop I16714); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84147 An Earnest Proposition (A 60, drop I16714); +1 more
-- N10429 Warchief Rend Blackhand [A 60]: no source has a spawn. Used by Q4974 For The Horde! (H 60, drop I12630); Q8959 Anthion's Parting Words (A 60, drop I16733); Q9022 Anthion's Parting Words (H 60, drop I16733); Q84186 Anthion's Parting Words (A 60, drop I16733); +1 more
-- N10430 The Beast [A 60]: no source has a spawn. Used by Q8954 Anthion's Parting Words (A 60, drop I16729); Q84182 Anthion's Parting Words (A 60, drop I16729); Q97413 Anthion's Parting Words (H 60, drop I16729)
-- N10436 Baroness Anastari [AH 60]: no source has a spawn. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8958 Anthion's Parting Words (A 60, drop I16704); Q9021 Anthion's Parting Words (H 60, drop I16704); Q84185 Anthion's Parting Words (A 60, drop I16704); +1 more
-- N10437 Nerub'enkan [AH 60]: no source has a spawn. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8952 Anthion's Parting Words (A 60, drop I16675); Q9017 Anthion's Parting Words (H 60, drop I16675); Q9124 Cryptstalker Armor Doesn't Make Itself... (AH 60, drop I22525); +3 more
-- N10440 Baron Rivendare [AH 60]: no source has a spawn. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q5263 Above and Beyond (AH 60, drop I13251); Q8951 Anthion's Parting Words (A 60, drop I16719); Q8952 Anthion's Parting Words (A 60, drop I16678); +32 more
-- N10442 Chromatic Whelp [AH 60]: no source has a spawn. Used by Q5166 Breastplate of the Chromatic Flight (AH 60, drop I12607); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12607); Q7628 Doomsday Candle (AH 60, drop I15416)
-- N10447 Chromatic Dragonspawn [AH 60]: no source has a spawn. Used by Q5166 Breastplate of the Chromatic Flight (AH 60, drop I12607); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12607); Q7628 Doomsday Candle (AH 60, drop I15416)
-- N10463 Shrieking Banshee [AH 60]: no source has a spawn. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8905 An Earnest Proposition (A 60, drop I16714); Q8913 An Earnest Proposition (H 60, drop I16714); Q84147 An Earnest Proposition (A 60, drop I16714); +1 more
-- N10464 Wailing Banshee [A 60]: no source has a spawn. Used by Q8905 An Earnest Proposition (A 60, drop I16714); Q8913 An Earnest Proposition (H 60, drop I16714); Q84147 An Earnest Proposition (A 60, drop I16714); Q84155 An Earnest Proposition (H 60, drop I16714)
-- N10469 Scholomance Adept [A 60]: no source has a spawn. Used by Q8932 Just Compensation (A 60, drop I16685); Q8932 Just Compensation (A 60, drop I16684); Q8939 Just Compensation (H 60, drop I16685); Q8939 Just Compensation (H 60, drop I16684); +5 more
-- N10472 Scholomance Occultist [A 60]: no source has a spawn. Used by Q8910 An Earnest Proposition (A 60, drop I16710); Q8917 An Earnest Proposition (H 60, drop I16710); Q84152 An Earnest Proposition (A 60, drop I16710); Q84159 An Earnest Proposition (H 60, drop I16710)
-- N10477 Scholomance Necromancer [A 60]: no source has a spawn. Used by Q8936 Just Compensation (A 60, drop I16702); Q8936 Just Compensation (A 60, drop I16705); Q8943 Just Compensation (H 60, drop I16702); Q8943 Just Compensation (H 60, drop I16705); +5 more
-- N10478 Splintered Skeleton [A 60]: no source has a spawn. Used by Q8918 An Earnest Proposition (H 60, drop I16671); Q84160 An Earnest Proposition (H 60, drop I16671); Q97447 An Earnest Proposition (A 60, drop I16671)
-- N10486 Risen Warrior [A 60]: no source has a spawn. Used by Q8908 An Earnest Proposition (A 60, drop I16722); Q84150 An Earnest Proposition (A 60, drop I16722); Q97411 An Earnest Proposition (H 60, drop I16722)
-- N10487 Risen Protector [A 60]: no source has a spawn. Used by Q8908 An Earnest Proposition (A 60, drop I16722); Q84150 An Earnest Proposition (A 60, drop I16722); Q97411 An Earnest Proposition (H 60, drop I16722)
-- N10488 Risen Construct [AH 60]: no source has a spawn. Used by Q5068 Breastplate of Bloodthirst (AH 60, drop I12753); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12753); Q7484 Libram of Focus (AH 60, drop I12753); Q7644 Blessed Arcanite Barding (A 60, drop I18792); +7 more
-- N10491 Risen Bonewarder [AH 60]: no source has a spawn. Used by Q5068 Breastplate of Bloodthirst (AH 60, drop I12753); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12753); Q7484 Libram of Focus (AH 60, drop I12753); Q8829 The Ultimate Deception (AH 60, drop I12753)
-- N10495 Diseased Ghoul [A 60]: no source has a spawn. Used by Q8905 An Earnest Proposition (A 60, drop I16714); Q8913 An Earnest Proposition (H 60, drop I16714); Q84147 An Earnest Proposition (A 60, drop I16714); Q84155 An Earnest Proposition (H 60, drop I16714)
-- N10499 Spectral Researcher [A 60]: no source has a spawn. Used by Q8926 Just Compensation (A 60, drop I16716); Q8927 Just Compensation (H 60, drop I16716); Q84163 Just Compensation (A 60, drop I16716); Q84171 Just Compensation (H 60, drop I16716)
-- N10500 Spectral Teacher [A 60]: no source has a spawn. Used by Q8926 Just Compensation (A 60, drop I16716); Q8927 Just Compensation (H 60, drop I16716); Q84163 Just Compensation (A 60, drop I16716); Q84171 Just Compensation (H 60, drop I16716)
-- N10502 Lady Illucia Barov [AH 60]: no source has a spawn. Used by Q5068 Breastplate of Bloodthirst (AH 60, drop I12753); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12753); Q7484 Libram of Focus (AH 60, drop I12753); Q8829 The Ultimate Deception (AH 60, drop I12753); +1 more
-- N10503 Jandice Barov [AH 60]: no source has a spawn. Used by Q5515 Krastinov's Bag of Horrors (AH 60, drop I13725); Q8958 Anthion's Parting Words (A 60, drop I16701); Q9021 Anthion's Parting Words (H 60, drop I16701); Q84185 Anthion's Parting Words (A 60, drop I16701); +1 more
-- N10504 Lord Alexei Barov [A 60]: no source has a spawn. Used by Q8908 An Earnest Proposition (A 60, drop I16722); Q84150 An Earnest Proposition (A 60, drop I16722); Q97411 An Earnest Proposition (H 60, drop I16722)
-- N10505 Instructor Malicia [AH 60]: no source has a spawn. Used by Q5068 Breastplate of Bloodthirst (AH 60, drop I12753); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12753); Q7484 Libram of Focus (AH 60, drop I12753); Q8829 The Ultimate Deception (AH 60, drop I12753); +5 more
-- N10506 Kirtonos the Herald [AH 60]: no source has a spawn. Used by Q5384 Kirtonos the Herald (AH 60, kill); Q8959 Anthion's Parting Words (A 60, drop I16734); Q9022 Anthion's Parting Words (H 60, drop I16734); Q84186 Anthion's Parting Words (A 60, drop I16734); +1 more
-- N10507 The Ravenian [AH 60]: no source has a spawn. Used by Q5068 Breastplate of Bloodthirst (AH 60, drop I12753); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12753); Q7484 Libram of Focus (AH 60, drop I12753); Q8829 The Ultimate Deception (AH 60, drop I12753); +5 more
-- N10516 The Unforgiven [AH 60]: no source has a spawn. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8926 Just Compensation (A 60, drop I16717); Q8927 Just Compensation (H 60, drop I16717); Q84163 Just Compensation (A 60, drop I16717); +1 more
-- N10558 Hearthsinger Forresten [AH 60]: no source has a spawn. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8953 Anthion's Parting Words (A 60, drop I16682); Q9018 Anthion's Parting Words (H 60, drop I16682); Q84181 Anthion's Parting Words (A 60, drop I16682); +1 more
-- N10596 Mother Smolderweb [A 60]: no source has a spawn. Used by Q8951 Anthion's Parting Words (A 60, drop I16715); Q9016 Anthion's Parting Words (H 60, drop I16715); Q84179 Anthion's Parting Words (A 60, drop I16715); Q84187 Anthion's Parting Words (H 60, drop I16715)
-- N10680 Summoned Blackhand Dreadweaver [A 60]: no source has a spawn. Used by Q8911 An Earnest Proposition (A 60, drop I16703); Q8919 An Earnest Proposition (H 60, drop I16703); Q84153 An Earnest Proposition (A 60, drop I16703); Q84161 An Earnest Proposition (H 60, drop I16703)
-- N10683 Rookery Hatcher [AH 60]: no source has a spawn. Used by Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416)
-- N10808 Timmy the Cruel [AH 60]: no source has a spawn. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8933 Just Compensation (A 60, drop I16724); Q84166 Just Compensation (A 60, drop I16724); Q97412 Just Compensation (H 60, drop I16724)
-- N10811 Archivist Galford [AH 60]: no source has a spawn. Used by Q5251 The Archivist (AH 60, kill); Q8934 Just Compensation (A 60, drop I16692); Q8940 Just Compensation (H 60, drop I16692); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); +2 more
-- N10813 Balnazzar [AH 60]: no source has a spawn. Used by Q5262 The Truth Comes Crashing Down (AH 60, drop I13250); Q8954 Anthion's Parting Words (A 60, drop I16725); Q84182 Anthion's Parting Words (A 60, drop I16725); Q97413 Anthion's Parting Words (H 60, drop I16725)
-- N10814 Chromatic Elite Guard [AH 60]: no source has a spawn. Used by Q5166 Breastplate of the Chromatic Flight (AH 60, drop I12607); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12607); Q7628 Doomsday Candle (AH 60, drop I15416)
-- N10901 Lorekeeper Polkelt [AH 60]: no source has a spawn. Used by Q5068 Breastplate of Bloodthirst (AH 60, drop I12753); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12753); Q7484 Libram of Focus (AH 60, drop I12753); Q8829 The Ultimate Deception (AH 60, drop I12753); +5 more
-- N10987 Irondeep Trogg [AH 60]: no source has a spawn. Used by Q8249 Junkboxes Needed (AH 60, drop I16885)
-- N10997 Cannon Master Willey [A 60]: no source has a spawn. Used by Q8956 Anthion's Parting Words (A 60, drop I16708); Q9020 Anthion's Parting Words (H 60, drop I16708); Q84184 Anthion's Parting Words (A 60, drop I16708); Q84191 Anthion's Parting Words (H 60, drop I16708)
-- N11043 Crimson Monk [AH 60]: no source has a spawn. Used by Q8918 An Earnest Proposition (H 60, drop I16671); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84160 An Earnest Proposition (H 60, drop I16671); Q97447 An Earnest Proposition (A 60, drop I16671)
-- N11120 Crimson Hammersmith [AH 60]: no source has a spawn. Used by Q5305 Sweet Serenity (AH 60, drop I13351); Q8869 Sweet Serenity (AH 60, drop I13351); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811)
-- N11257 Scholomance Handler [A 60]: no source has a spawn. Used by Q8926 Just Compensation (A 60, drop I16716); Q8927 Just Compensation (H 60, drop I16716); Q84163 Just Compensation (A 60, drop I16716); Q84171 Just Compensation (H 60, drop I16716)
-- N11261 Doctor Theolen Krastinov [AH 60]: no source has a spawn. Used by Q5382 Doctor Theolen Krastinov, the Butcher (AH 60, kill); Q8932 Just Compensation (A 60, drop I16684); Q8939 Just Compensation (H 60, drop I16684); Q84165 Just Compensation (A 60, drop I16684); +1 more
-- N11284 Dark Shade [A 60]: no source has a spawn. Used by Q8910 An Earnest Proposition (A 60, drop I16710); Q8917 An Earnest Proposition (H 60, drop I16710); Q84152 An Earnest Proposition (A 60, drop I16710); Q84159 An Earnest Proposition (H 60, drop I16710)
-- N11458 Petrified Treant [A 60]: no source has a spawn. Used by Q7644 Blessed Arcanite Barding (A 60, drop I18792); Q7647 Judgment and Redemption (A 60, drop I18792); Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529); +1 more
-- N11486 Prince Tortheldrin [AH 60]: no source has a spawn. Used by Q7461 The Madness Within (AH 60, kill); Q96076 In Demand - Ancient Elven Curiosities (AH 60, drop I272021)
-- N11492 Alzzin the Wildshaper [AH 60]: no source has a spawn. Used by Q96076 In Demand - Ancient Elven Curiosities (AH 60, drop I272020)
-- N11501 King Gordok [AH 60]: no source has a spawn. Used by Q8949 Falrin's Vendetta (AH 60, drop I21982); Q96076 In Demand - Ancient Elven Curiosities (AH 60, drop I272022)
-- N11583 Nefarian [A 60]: no source has a spawn. Used by Q7781 The Lord of Blackrock (A 60, drop I19003); Q7783 The Lord of Blackrock (H 60, drop I19002); Q8730 Nefarius's Corruption (AH 60, drop I21138)
-- N11602 Irondeep Skullthumper [AH 60]: no source has a spawn. Used by Q8249 Junkboxes Needed (AH 60, drop I16885)
-- N11622 Rattlegore [A 60]: no source has a spawn. Used by Q8956 Anthion's Parting Words (A 60, drop I16711); Q9020 Anthion's Parting Words (H 60, drop I16711); Q84184 Anthion's Parting Words (A 60, drop I16711); Q84191 Anthion's Parting Words (H 60, drop I16711)
-- N11659 Molten Destroyer [AH 60]: no source has a spawn. Used by Q6643 Favor Amongst the Brotherhood, Fiery Core (AH 60, drop I17010); Q6644 Favor Amongst the Brotherhood, Lava Core (AH 60, drop I17011); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951); +3 more
-- N11677 Taskmaster Snivvle [AH 60]: no source has a spawn. Used by Q8249 Junkboxes Needed (AH 60, drop I16885)
-- N12076 Lava Elemental [AH 60]: no source has a spawn. Used by Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q6644 Favor Amongst the Brotherhood, Lava Core (AH 60, drop I17011); Q7627 Wheel of the Black March (AH 60, drop I11370); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N12126 Lord Tirion Fordring [AH 60]: no source has a spawn. Used by Q5944 In Dreams (AH 60, ender)
-- N12128 Crimson Elite [A 60]: no source has a spawn. Used by Q8933 Just Compensation (A 60, drop I16723); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84166 Just Compensation (A 60, drop I16723); Q97412 Just Compensation (H 60, drop I16723)
-- N12258 Razorlash [AH 60]: no source has a spawn. Used by Q771 Rite of Vision (H 7, drop I4808); Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
-- N12460 Death Talon Wyrmguard [AH 60]: no source has a spawn. Used by Q7628 Doomsday Candle (AH 60, drop I15416)
-- N12461 Death Talon Overseer [AH 60]: no source has a spawn. Used by Q7628 Doomsday Candle (AH 60, drop I15416)
-- N12464 Death Talon Seether [AH 60]: no source has a spawn. Used by Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416)
-- N12467 Death Talon Captain [AH 60]: no source has a spawn. Used by Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416)
-- N12468 Death Talon Hatcher [AH 60]: no source has a spawn. Used by Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416)
-- N12739 Onyxia's Elite Guard [AH 60]: no source has a spawn. Used by Q7628 Doomsday Candle (AH 60, drop I15416)
-- N13136 Hive'Ashi Drone [AH 60]: no source has a spawn. Used by Q8301 The Path of the Righteous (AH 60, drop I20384); Q8302 The Hand of the Righteous (AH 60, drop I20384); Q8308 Brann Bronzebeard's Lost Letter (AH 60, drop I20461); Q8310 Breaking the Code (AH 60, drop I20457); +3 more
-- N14435 Prince Thunderaan [AH 60]: no source has a spawn. Used by Q7787 Rise, Thunderfury! (AH 60, drop I19018)
-- N14524 Vartrus the Ancient [AH 60]: no source has a spawn. Used by Q7632 The Ancient Leaf (AH 60, ender); Q7633 An Introduction (AH 60, giver); Q7633 An Introduction (AH 60, ender); Q7636 Stave of the Ancients (AH 60, giver); +1 more
-- N14530 Solenor the Slayer [AH 60]: no source has a spawn. Used by Q7636 Stave of the Ancients (AH 60, drop I18954)
-- N14533 Simone the Seductress [AH 60]: no source has a spawn. Used by Q7636 Stave of the Ancients (AH 60, drop I18952)
-- N14534 Klinfran the Crazed [AH 60]: no source has a spawn. Used by Q7636 Stave of the Ancients (AH 60, drop I18953)
-- N14535 Artorius the Doombringer [AH 60]: no source has a spawn. Used by Q7636 Stave of the Ancients (AH 60, drop I18955)
-- N14564 Terrordale Spirit [A 60]: no source has a spawn. Used by Q7640 Exorcising Terrordale (A 60, kill); Q97176 Exorcising Terrordale (H 60, kill)
-- N14566 Ancient Equine Spirit [A 60]: no source has a spawn. Used by Q7643 Ancient Equine Spirit (A 60, ender); Q7644 Blessed Arcanite Barding (A 60, giver)
-- N14834 Hakkar [AH 60]: no source has a spawn. Used by Q8183 The Heart of Hakkar (AH 60, drop I19802)
-- N15206 The Duke of Cynders [AH 60]: no source has a spawn. Used by Q8341 Lords of the Council (AH 60, drop I20514); Q8342 Twilight Ring of Lordship (AH 60, drop I20514); Q8348 Signet of the Dukes (AH 60, drop I20514); Q8363 Abyssal Signets (AH 60, drop I20514); +2 more
-- N15208 The Duke of Shards [AH 60]: no source has a spawn. Used by Q8341 Lords of the Council (AH 60, drop I20514); Q8342 Twilight Ring of Lordship (AH 60, drop I20514); Q8348 Signet of the Dukes (AH 60, drop I20514); Q8363 Abyssal Signets (AH 60, drop I20514); +1 more
-- N15209 Crimson Templar [AH 60]: no source has a spawn. Used by Q8332 Dukes of the Council (AH 60, drop I20513); Q8333 Medallion of Station (AH 60, drop I20513); Q8361 Abyssal Contacts (AH 60, drop I20513); Q8362 Abyssal Crests (AH 60, drop I20513); +1 more
-- N15215 Mistress Natalia Mar'alith [AH 60]: no source has a spawn. Used by Q8306 Into The Maw of Madness (AH 60, kill)
-- N15307 Earthen Templar [AH 60]: no source has a spawn. Used by Q8332 Dukes of the Council (AH 60, drop I20513); Q8333 Medallion of Station (AH 60, drop I20513); Q8361 Abyssal Contacts (AH 60, drop I20513); Q8362 Abyssal Crests (AH 60, drop I20513); +1 more
-- N15355 Anubisath Guardian [A 60]: no source has a spawn. Used by Q7646 The Divination Scryer (A 60, drop I12800); Q7667 Material Assistance (H 60, drop I12800); Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); +28 more
-- N15440 Captain Blackanvil [A 60]: no source has a spawn. Used by Q8508 Field Duty Papers (A 60, giver); Q8508 Field Duty Papers (A 60, ender)
-- N16031 Ysida Harmon [AH 60]: no source has a spawn. Used by Q8945 Dead Man's Plea (AH 60, ender); Q8945 Dead Man's Plea (AH 60, kill); Q8946 Proof of Life (AH 60, giver)
-- N16073 Spirit of Lord Valthalak [AH 60]: no source has a spawn. Used by Q8995 Mea Culpa, Lord Valthalak (AH 60, ender); Q8996 Return to Bodley (AH 60, giver)
-- N16479 Polymorph Clone [AH 60]: no source has a spawn. Used by Q9364 Fragmented Magic (AH 60, kill)
-- N1853 Darkmaster Gandling [A 60]: no source has a spawn. Used by Q8999 Saving the Best for Last (A 60, drop I16720); Q9000 Saving the Best for Last (A 60, drop I16677); Q9001 Saving the Best for Last (A 60, drop I16686); Q9002 Saving the Best for Last (A 60, drop I16727); +30 more
-- N218571 Shade of Eranikus [AH 60]: no source has a spawn. Used by Q96088 In Demand - Titan Relics (AH 0, drop I272026)
-- N253214 Ravasaur Hunter [A 60]: no source has a spawn. Used by Q95790 Digestible Research (A 60, drop I271972)
-- N253215 Ravasaur Matriarch [A 60]: no source has a spawn. Used by Q95790 Digestible Research (A 60, drop I271972); Q95924 Panic at the Digsite (A 60, kill)
-- N261023 Bonzo "The Brain" Greasepit [AH 60]: no source has a spawn. Used by Q84211 Poacher's Den (AH 60, drop I226698); Q84211 Poacher's Den (AH 60, drop I226699)
-- N261027 Liu the Lookout [AH 60]: no source has a spawn. Used by Q84211 Poacher's Den (AH 60, drop I226698); Q84211 Poacher's Den (AH 60, drop I226699)
-- N261028 Cadrya Balen [AH 60]: no source has a spawn. Used by Q84211 Poacher's Den (AH 60, drop I226698); Q84211 Poacher's Den (AH 60, drop I226699)
-- N261365 Brimstone Bellman [AH 60]: no source has a spawn. Used by Q84211 Poacher's Den (AH 60, drop I226698); Q84211 Poacher's Den (AH 60, drop I226699)
-- N261531 Gaznik Gearsnaps [AH 60]: no source has a spawn. Used by Q84211 Poacher's Den (AH 60, drop I226698); Q84211 Poacher's Den (AH 60, drop I226699)
-- N261786 Ironhide Ravasaur [A 60]: no source has a spawn. Used by Q95790 Digestible Research (A 60, drop I271972); Q95924 Panic at the Digsite (A 60, kill)
-- N261809 Nanaya [AH 60]: no source has a spawn. Used by Q96088 In Demand - Titan Relics (AH 0, drop I272028)
-- N261813 Venomridge [A 60]: no source has a spawn. Used by Q95924 Panic at the Digsite (A 60, kill)
-- N262685 Ravasaur Trapper [A 60]: no source has a spawn. Used by Q95790 Digestible Research (A 60, drop I271972)
-- N262696 Ravasaur Juvenile [A 60]: no source has a spawn. Used by Q95790 Digestible Research (A 60, drop I271972)
-- N262697 Ravasaur Trapper [A 60]: no source has a spawn. Used by Q95790 Digestible Research (A 60, drop I271972)
-- N263277 [DNT] Kill Credit: Drained Crystal [A 60]: no source has a spawn. Used by Q95925 Mapping the Way Forward (A 60, kill)
-- N263458 [DNT] Kill Credit: Pillar of Assimilation [A 60]: no source has a spawn. Used by Q95925 Mapping the Way Forward (A 60, kill)
-- N263460 [DNT] Kill Credit:Regrowth Vestibule [A 60]: no source has a spawn. Used by Q95925 Mapping the Way Forward (A 60, kill)
-- N263461 [DNT] Kill Credit: The Doors [A 60]: no source has a spawn. Used by Q95925 Mapping the Way Forward (A 60, kill)
-- N263462 [DNT] Kill Credit: Destroyed Watcher [A 60]: no source has a spawn. Used by Q95925 Mapping the Way Forward (A 60, kill)
-- N265760 Swift Umber Galestrider [AH 60]: no source has a spawn. Used by Q99216 An Epic Ride (AH 60, kill)
-- N265761 Swift Stormy Galestrider [AH 60]: no source has a spawn. Used by Q99216 An Epic Ride (AH 60, kill)
-- N265762 Swift Empyrean Galestrider [AH 60]: no source has a spawn. Used by Q99216 An Epic Ride (AH 60, kill)
-- N7664 Razelikh the Defiler [AH 60]: no source has a spawn. Used by Q3628 You Are Rakh'likh, Demon (AH 60, drop I10759)
-- N8891 Anvilrage Guardsman [AH 60]: no source has a spawn. Used by Q4081 KILL ON SIGHT: Dark Iron Dwarves (H 52, kill); Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q7627 Wheel of the Black March (AH 60, drop I11370)
-- N8905 Warbringer Construct [AH 60]: no source has a spawn. Used by Q4063 The Rise of the Machines (H 58, drop I11269); Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q7201 The Last Element (H 54, drop I11129); +1 more
-- N8906 Ragereaver Golem [AH 60]: no source has a spawn. Used by Q4063 The Rise of the Machines (H 58, drop I11269); Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q7201 The Last Element (H 54, drop I11129); Q7627 Wheel of the Black March (AH 60, drop I11370)
-- N8907 Wrath Hammer Construct [AH 60]: no source has a spawn. Used by Q4063 The Rise of the Machines (H 58, drop I11269); Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q7627 Wheel of the Black March (AH 60, drop I11370)
-- N8908 Molten War Golem [AH 60]: no source has a spawn. Used by Q4063 The Rise of the Machines (H 58, drop I11269); Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q7201 The Last Element (H 54, drop I11129); Q7627 Wheel of the Black March (AH 60, drop I11370)
-- N8911 Fireguard Destroyer [AH 60]: no source has a spawn. Used by Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q7201 The Last Element (H 54, drop I11129); Q7627 Wheel of the Black March (AH 60, drop I11370)
-- N8912 Twilight's Hammer Torturer [AH 60]: no source has a spawn. Used by Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q94316 Craftsman's Writ: Potion of Demonslaying (AH 60, drop I9224)
-- N8921 Bloodhound [AH 60]: no source has a spawn. Used by Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q7627 Wheel of the Black March (AH 60, drop I11370)
-- N8923 Panzor the Invincible [AH 60]: no source has a spawn. Used by Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q7201 The Last Element (H 54, drop I11129); Q7627 Wheel of the Black March (AH 60, drop I11370)
-- N9097 Scarshield Legionnaire [A 60]: no source has a spawn. Used by Q8912 An Earnest Proposition (A 60, drop I16735); Q8920 An Earnest Proposition (H 60, drop I16735); Q8935 Just Compensation (A 60, drop I16713); Q8941 Just Compensation (H 60, drop I16713); +4 more
-- N9098 Scarshield Spellbinder [A 60]: no source has a spawn. Used by Q8907 An Earnest Proposition (A 60, drop I16683); Q8915 An Earnest Proposition (H 60, drop I16683); Q8934 Just Compensation (A 60, drop I16696); Q8940 Just Compensation (H 60, drop I16696); +4 more
-- N9196 Highlord Omokk [AH 60]: no source has a spawn. Used by Q4742 Seal of Ascension (AH 60, drop I12336); Q4903 Warlord's Command (H 60, kill); Q5081 Maxwell's Mission (A 60, kill); Q8949 Falrin's Vendetta (AH 60, drop I21982); +3 more
-- N9201 Spirestone Ogre Magus [AH 60]: no source has a spawn. Used by Q4903 Warlord's Command (H 60, drop I12562); Q8586 Dirge's Kickin' Chimaerok Chops (AH 60, drop I9061); Q8778 The Ironforge Brigade Needs Explosives! (A 60, drop I9061); Q8949 Falrin's Vendetta (AH 60, drop I21982); +1 more
-- N9236 Shadow Hunter Vosh'gajin [AH 60]: no source has a spawn. Used by Q5306 Snakestone of the Shadow Huntress (AH 60, drop I13352); Q8935 Just Compensation (A 60, drop I16712); Q8941 Just Compensation (H 60, drop I16712); Q84168 Just Compensation (A 60, drop I16712); +1 more
-- N9237 War Master Voone [AH 60]: no source has a spawn. Used by Q4742 Seal of Ascension (AH 60, drop I12335); Q4903 Warlord's Command (H 60, kill); Q5081 Maxwell's Mission (A 60, kill); Q8931 Just Compensation (A 60, drop I16676); +3 more
-- N9239 Smolderthorn Mystic [A 60]: no source has a spawn. Used by Q8932 Just Compensation (A 60, drop I16685); Q8939 Just Compensation (H 60, drop I16685); Q84165 Just Compensation (A 60, drop I16685); Q84173 Just Compensation (H 60, drop I16685)
-- N9240 Smolderthorn Shadow Priest [A 60]: no source has a spawn. Used by Q8934 Just Compensation (A 60, drop I16696); Q8940 Just Compensation (H 60, drop I16696); Q84167 Just Compensation (A 60, drop I16696); Q84174 Just Compensation (H 60, drop I16696); +3 more
-- N9241 Smolderthorn Headhunter [A 60]: no source has a spawn. Used by Q8931 Just Compensation (A 60, drop I16680); Q8938 Just Compensation (H 60, drop I16680); Q84164 Just Compensation (A 60, drop I16680); Q84172 Just Compensation (H 60, drop I16680)
-- N9257 Scarshield Warlock [A 60]: no source has a spawn. Used by Q8911 An Earnest Proposition (A 60, drop I16703); Q8919 An Earnest Proposition (H 60, drop I16703); Q8942 Just Compensation (H 60, drop I16673); Q84153 An Earnest Proposition (A 60, drop I16703); +3 more
-- N9258 Scarshield Raider [A 60]: no source has a spawn. Used by Q8926 Just Compensation (A 60, drop I16716); Q8926 Just Compensation (A 60, drop I16717); Q8927 Just Compensation (H 60, drop I16716); Q8927 Just Compensation (H 60, drop I16717); +8 more
-- N9259 Firebrand Grunt [A 60]: no source has a spawn. Used by Q8912 An Earnest Proposition (A 60, drop I16735); Q8920 An Earnest Proposition (H 60, drop I16735); Q8931 Just Compensation (A 60, drop I16680); Q8935 Just Compensation (A 60, drop I16713); +8 more
-- N9260 Firebrand Legionnaire [A 60]: no source has a spawn. Used by Q8912 An Earnest Proposition (A 60, drop I16735); Q8920 An Earnest Proposition (H 60, drop I16735); Q8931 Just Compensation (A 60, drop I16680); Q8935 Just Compensation (A 60, drop I16713); +8 more
-- N9261 Firebrand Darkweaver [A 60]: no source has a spawn. Used by Q8911 An Earnest Proposition (A 60, drop I16703); Q8919 An Earnest Proposition (H 60, drop I16703); Q8934 Just Compensation (A 60, drop I16696); Q8940 Just Compensation (H 60, drop I16696); +4 more
-- N9262 Firebrand Invoker [A 60]: no source has a spawn. Used by Q8907 An Earnest Proposition (A 60, drop I16683); Q8915 An Earnest Proposition (H 60, drop I16683); Q8926 Just Compensation (A 60, drop I16717); Q8927 Just Compensation (H 60, drop I16717); +7 more
-- N9263 Firebrand Dreadweaver [A 60]: no source has a spawn. Used by Q8911 An Earnest Proposition (A 60, drop I16703); Q8919 An Earnest Proposition (H 60, drop I16703); Q8934 Just Compensation (A 60, drop I16696); Q8940 Just Compensation (H 60, drop I16696); +4 more
-- N9264 Firebrand Pyromancer [A 60]: no source has a spawn. Used by Q8907 An Earnest Proposition (A 60, drop I16683); Q8915 An Earnest Proposition (H 60, drop I16683); Q8926 Just Compensation (A 60, drop I16717); Q8927 Just Compensation (H 60, drop I16717); +7 more
-- N9265 Smolderthorn Shadow Hunter [A 60]: no source has a spawn. Used by Q8910 An Earnest Proposition (A 60, drop I16710); Q8917 An Earnest Proposition (H 60, drop I16710); Q8935 Just Compensation (A 60, drop I16713); Q8941 Just Compensation (H 60, drop I16713); +4 more
-- N9266 Smolderthorn Witch Doctor [A 60]: no source has a spawn. Used by Q8942 Just Compensation (H 60, drop I16673); Q84176 Just Compensation (H 60, drop I16673); Q97448 Just Compensation (A 60, drop I16673)
-- N9267 Smolderthorn Axe Thrower [A 60]: no source has a spawn. Used by Q8912 An Earnest Proposition (A 60, drop I16735); Q8920 An Earnest Proposition (H 60, drop I16735); Q84154 An Earnest Proposition (A 60, drop I16735); Q84162 An Earnest Proposition (H 60, drop I16735)
-- N9268 Smolderthorn Berserker [A 60]: no source has a spawn. Used by Q4903 Warlord's Command (H 60, drop I12562); Q8926 Just Compensation (A 60, drop I16717); Q8927 Just Compensation (H 60, drop I16717); Q8937 Just Compensation (A 60, drop I16736); +5 more
-- N9269 Smolderthorn Seer [A 60]: no source has a spawn. Used by Q8911 An Earnest Proposition (A 60, drop I16703); Q8919 An Earnest Proposition (H 60, drop I16703); Q8926 Just Compensation (A 60, drop I16717); Q8927 Just Compensation (H 60, drop I16717); +4 more
-- N9502 Phalanx [AH 60]: no source has a spawn. Used by Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q7627 Wheel of the Black March (AH 60, drop I11370)
-- N9568 Overlord Wyrmthalak [AH 60]: no source has a spawn. Used by Q4742 Seal of Ascension (AH 60, drop I12337); Q4903 Warlord's Command (H 60, kill); Q5081 Maxwell's Mission (A 60, kill); Q5089 General Drakkisath's Command (A 60, drop I12780); +6 more
-- N9692 Bloodaxe Raider [A 60]: no source has a spawn. Used by Q8926 Just Compensation (A 60, drop I16716); Q8926 Just Compensation (A 60, drop I16717); Q8927 Just Compensation (H 60, drop I16716); Q8927 Just Compensation (H 60, drop I16717); +8 more
-- N9693 Bloodaxe Evoker [A 60]: no source has a spawn. Used by Q8907 An Earnest Proposition (A 60, drop I16683); Q8915 An Earnest Proposition (H 60, drop I16683); Q8942 Just Compensation (H 60, drop I16673); Q84149 An Earnest Proposition (A 60, drop I16683); +3 more
-- N9716 Bloodaxe Warmonger [A 60]: no source has a spawn. Used by Q8912 An Earnest Proposition (A 60, drop I16735); Q8920 An Earnest Proposition (H 60, drop I16735); Q8935 Just Compensation (A 60, drop I16713); Q8941 Just Compensation (H 60, drop I16713); +4 more
-- N9717 Bloodaxe Summoner [A 60]: no source has a spawn. Used by Q8911 An Earnest Proposition (A 60, drop I16703); Q8919 An Earnest Proposition (H 60, drop I16703); Q8934 Just Compensation (A 60, drop I16696); Q8940 Just Compensation (H 60, drop I16696); +4 more
-- N9816 Pyroguard Emberseer [AH 60]: no source has a spawn. Used by Q6821 Eye of the Emberseer (AH 60, drop I17322); Q8942 Just Compensation (H 60, drop I16672); Q8961 Three Kings of Flame (AH 60, drop I21988); Q84176 Just Compensation (H 60, drop I16672); +1 more
-- N9817 Blackhand Dreadweaver [A 60]: no source has a spawn. Used by Q8911 An Earnest Proposition (A 60, drop I16703); Q8919 An Earnest Proposition (H 60, drop I16703); Q84153 An Earnest Proposition (A 60, drop I16703); Q84161 An Earnest Proposition (H 60, drop I16703)
-- N9818 Blackhand Summoner [A 60]: no source has a spawn. Used by Q8934 Just Compensation (A 60, drop I16696); Q8940 Just Compensation (H 60, drop I16696); Q84167 Just Compensation (A 60, drop I16696); Q84174 Just Compensation (H 60, drop I16696)
-- O175964 Skin of Shadow [AH 60]: no source has a spawn. Used by Q5068 Breastplate of Bloodthirst (AH 60, drop I12753); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12753); Q7484 Libram of Focus (AH 60, drop I12753); Q8829 The Ultimate Deception (AH 60, drop I12753)
-- O175966 Enchanted Scarlet Thread [AH 60]: no source has a spawn. Used by Q5063 Cap of the Scarlet Savant (AH 60, drop I12734)
-- O176089 Unfired Plate Gauntlets [AH 60]: no source has a spawn. Used by Q5124 Fiery Plate Gauntlets (AH 60, drop I12812)
-- O176224 Supply Crate [AH 60]: no source has a spawn. Used by Q5243 Houses of the Holy (AH 60, drop I13180); Q7642 Collection of Goods (A 60, drop I13180); Q97179 Collection of Goods (H 60, drop I13180)
-- O176631 Menethil's Gift [AH 60]: no source has a spawn. Used by Q5463 Menethil's Gift (AH 60, ender); Q5464 Menethil's Gift (AH 60, giver)
-- O177241 Araj's Phylactery [A 60]: no source has a spawn. Used by Q105 Alas, Andorhal (H 60, drop I17114); Q211 Alas, Andorhal (A 60, drop I17114); Q5803 Araj's Scarab (A 60, drop I14610); Q5804 Araj's Scarab (H 60, drop I14610)
-- O179703 Cache of the Firelord [AH 60]: no source has a spawn. Used by Q7632 The Ancient Leaf (AH 60, drop I18703)
-- O180215 Hakkari Thorium Vein [AH 60]: no source has a spawn. Used by Q5063 Cap of the Scarlet Savant (AH 60, drop I12363); Q7646 The Divination Scryer (A 60, drop I12800); Q7667 Material Assistance (H 60, drop I12800); Q8728 The Good News and The Bad News (AH 60, drop I12800); +11 more
-- O180671 Xandivious' Demon Bag [AH 60]: no source has a spawn. Used by Q8481 The Root of All Evil (AH 60, drop I21145)
-- O181068 Small Obsidian Chunk [AH 60]: no source has a spawn. Used by Q5063 Cap of the Scarlet Savant (AH 60, drop I12363); Q7646 The Divination Scryer (A 60, drop I12800); Q7667 Material Assistance (H 60, drop I12800); Q8728 The Good News and The Bad News (AH 60, drop I12800); +11 more
-- O181069 Large Obsidian Chunk [AH 60]: no source has a spawn. Used by Q5063 Cap of the Scarlet Savant (AH 60, drop I12363); Q7646 The Divination Scryer (A 60, drop I12800); Q7667 Material Assistance (H 60, drop I12800); Q8728 The Good News and The Bad News (AH 60, drop I12800); +11 more
-- O181085 Stratholme Supply Crate [AH 60]: no source has a spawn. Used by Q5243 Houses of the Holy (AH 60, drop I13180); Q7642 Collection of Goods (A 60, drop I13180); Q97179 Collection of Goods (H 60, drop I13180)
-- O75293 Large Battered Chest [AH 60]: no source has a spawn. Used by Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); Q8511 The Alliance Needs Light Leather! (AH 60, drop I2318); Q8512 The Alliance Needs Light Leather! (AH 60, drop I2318)
-- N251374 Windshaper Boro [H 2]: no source has a spawn. Used by Q92466 Call of Earth (H 4, giver); Q92466 Call of Earth (H 4, ender); Q92467 Call of Earth (H 4, giver); Q92468 Call of Earth (H 4, ender); +1 more
-- O337 Water Pitcher [H 3]: no source has a spawn. Used by Q753 A Humble Task (H 3, drop I4755)
-- N251166 Minor Manifestation of Earth [H 4]: no source has a spawn. Used by Q92467 Call of Earth (H 4, ender); Q92468 Call of Earth (H 4, giver)
-- N251487 Ventaari Brightwish [H 4]: no source has a spawn. Used by Q92598 The Gift of Skysight (H 4, giver); Q92598 The Gift of Skysight (H 4, ender)
-- N252076 High Priestess Lorthuna [H 4]: no source has a spawn. Used by Q92466 Call of Earth (H 4, drop I251924)
-- N252077 Skypriest Aanders [H 4]: no source has a spawn. Used by Q92466 Call of Earth (H 4, drop I251924)
-- N252157 Al'Aketh Cutthroat [H 4]: no source has a spawn. Used by Q92466 Call of Earth (H 4, drop I251924)
-- N264712 High Priestess Lorthuna [H 4]: no source has a spawn. Used by Q92466 Call of Earth (H 4, drop I251924)
-- O460001 Elemental Convergence [H 4]: no source has a spawn. Used by Q92598 The Gift of Skysight (H 4, object)
-- N251902 Illaya Amberwind [H 6]: no source has a spawn. Used by Q92514 Welcome to Shen'dar Village (H 6, kill); Q92595 The Windshapers (H 6, giver); Q92595 The Windshapers (H 6, ender); Q92595 The Windshapers (H 6, kill); +2 more
-- N257521 High Order Apprentice [H 6]: no source has a spawn. Used by Q94411 Meddlesome Mages (H 6, kill)
-- N254344 Endaria Mistgaze [H 9]: no source has a spawn. Used by Q93736 Unwelcome Spirits (H 9, giver); Q93736 Unwelcome Spirits (H 9, ender)
-- N256083 Riaani Nightwind [H 9]: no source has a spawn. Used by Q93735 The Broken Construct (H 9, ender); Q93737 The Broken Construct (H 9, giver); Q93737 The Broken Construct (H 9, ender); Q93737 The Broken Construct (H 9, kill); +1 more
-- N256247 Belathaan Brightwish [H 9]: no source has a spawn. Used by Q93746 A Firm Response (H 9, kill)
-- O616466 Construct Parts [H 9]: no source has a spawn. Used by Q93737 The Broken Construct (H 9, drop I260883)
-- O616467 Construct Parts [H 9]: no source has a spawn. Used by Q93737 The Broken Construct (H 9, drop I260880)
-- O616468 Construct Parts [H 9]: no source has a spawn. Used by Q93737 The Broken Construct (H 9, drop I260881)
-- N252382 Sessaria Skystride [H 10]: no source has a spawn. Used by Q97243 Call of Fire (H 10, giver); Q97257 Call of Fire (H 10, ender)
-- N254082 Aarnor Galestrike [H 10]: no source has a spawn. Used by Q97243 Call of Fire (H 10, giver); Q97243 Call of Fire (H 10, giver)
-- N268592 Olariaan Swiftburn [H 10]: no source has a spawn. Used by Q97243 Call of Fire (H 10, ender); Q97244 Call of Fire (H 10, giver); Q97244 Call of Fire (H 10, ender); Q97245 Call of Fire (H 10, giver); +2 more
-- N268602 Skypriest Faladiel [H 10]: no source has a spawn. Used by Q97244 Call of Fire (H 10, drop I277267)
-- N268605 Kuramaa [H 10]: no source has a spawn. Used by Q97245 Call of Fire (H 10, drop I277269)
-- N268679 Brazier of Eternal Flame [H 10]: no source has a spawn. Used by Q97257 Call of Fire (H 10, kill)
-- N268762 Brazier of Offering [H 10]: no source has a spawn. Used by Q97257 Call of Fire (H 10, kill)
-- N6390 Ulag the Cleaver [H 10]: no source has a spawn. Used by Q1819 Ulag the Cleaver (H 10, kill)
-- N1946 Lillith Nefara [H 12]: no source has a spawn. Used by Q409 Proving Allegiance (H 12, kill)
-- N250287 Tarnished Exemplar [H 12]: no source has a spawn. Used by Q94440 A Lesson in Divinity (H 12, drop I264693)
-- N12297 Cured Gazelle [H 14]: no source has a spawn. Used by Q6129 Curing the Sick (H 14, kill)
-- N1983 Nightlash [H 14]: no source has a spawn. Used by Q437 The Dead Fields (H 14, drop I3622)
-- N3395 Verog the Dervish [H 14]: no source has a spawn. Used by Q851 Verog the Dervish (H 18, drop I5023); Q855 Centaur Bracers (H 14, drop I5030)
-- N9456 Warlord Krom'zar [H 14]: no source has a spawn. Used by Q855 Centaur Bracers (H 14, drop I5030)
-- N9523 Kolkar Stormseer [H 14]: no source has a spawn. Used by Q855 Centaur Bracers (H 14, drop I5030)
-- N9524 Kolkar Invader [H 14]: no source has a spawn. Used by Q855 Centaur Bracers (H 14, drop I5030)
-- N1892 Moonrage Watcher [H 15]: no source has a spawn. Used by Q99 Arugal's Folly (H 15, drop I3218)
-- N1893 Moonrage Sentry [H 15]: no source has a spawn. Used by Q99 Arugal's Folly (H 15, drop I3218)
-- N1896 Moonrage Elder [H 15]: no source has a spawn. Used by Q99 Arugal's Folly (H 15, drop I3218)
-- N3529 Moonrage Armorer [H 15]: no source has a spawn. Used by Q99 Arugal's Folly (H 15, drop I3218)
-- N3531 Moonrage Tailor [H 15]: no source has a spawn. Used by Q99 Arugal's Folly (H 15, drop I3218)
-- N3533 Moonrage Leatherworker [H 15]: no source has a spawn. Used by Q99 Arugal's Folly (H 15, drop I3218)
-- N7167 Polly [H 18]: no source has a spawn. Used by Q2381 Plundering the Plunderers (H 18, drop I7968)
-- N11920 Goggeroc [H 20]: no source has a spawn. Used by Q6481 Earthen Arise (H 20, kill)
-- O164690 Krom'zar's Banner [H 20]: no source has a spawn. Used by Q4021 Counterattack! (H 20, drop I11227)
-- O181248 Copper Vein [H 20]: no source has a spawn. Used by Q889 Spirit of the Wind (H 20, drop I5075); Q5042 Agamaggan's Strength (H 20, drop I5075); Q5043 Agamaggan's Agility (H 20, drop I5075); Q5044 Wisdom of Agamaggan (H 20, drop I5075); +3 more
-- O181249 Tin Vein [H 20]: no source has a spawn. Used by Q889 Spirit of the Wind (H 20, drop I5075); Q5042 Agamaggan's Strength (H 20, drop I5075); Q5043 Agamaggan's Agility (H 20, drop I5075); Q5044 Wisdom of Agamaggan (H 20, drop I5075); +3 more
-- N250483 Witherfang [H 22]: no source has a spawn. Used by Q95216 The New Plague (H 22, drop I275443)
-- N250657 Rath'mael [H 22]: no source has a spawn. Used by Q92422 The Wrath of Rath'mael (H 22, kill)
-- O629065 Enchanted Silver Ingot [H 25]: no source has a spawn. Used by Q95036 A Moon-Kissed Blade (H 25, drop I267361)
-- N12918 Chief Murgut [H 26]: no source has a spawn. Used by Q6621 King of the Foulweald (H 26, drop I16976)
-- O178227 Murgut's Totem Basket [H 26]: no source has a spawn. Used by Q6621 King of the Foulweald (H 26, drop I16976)
-- N10882 Arikara [H 28]: no source has a spawn. Used by Q5088 Arikara (H 28, drop I12925)
-- O190483 Document Chest [H 28]: no source has a spawn. Used by Q5064 Grimtotem Spying (H 28, drop I12766)
-- O190484 Document Chest [H 28]: no source has a spawn. Used by Q5064 Grimtotem Spying (H 28, drop I12768)
-- N3998 Windshear Vermin [H 30]: no source has a spawn. Used by Q1838 Brutal Armor (H 30, drop I7126)
-- N4001 Windshear Tunnel Rat [H 30]: no source has a spawn. Used by Q1838 Brutal Armor (H 30, drop I7126)
-- N4002 Windshear Stonecutter [H 30]: no source has a spawn. Used by Q1838 Brutal Armor (H 30, drop I7126)
-- N4490 Grenka Bloodscreech [H 30]: no source has a spawn. Used by Q1150 Test of Endurance (H 30, drop I5843)
-- N13155 Deathstalker Agent [H 31]: no source has a spawn. Used by Q95663 Dragonmaw Rumors (H 31, ender); Q95682 Open the Maw (H 31, giver); Q95682 Open the Maw (H 31, ender)
-- N271732 Thicket Stalker [H 31]: no source has a spawn. Used by Q95697 Changing Tastes (H 31, drop I271100)
-- N275044 Dragonmaw Warder [H 31]: no source has a spawn. Used by Q95682 Open the Maw (H 31, kill)
-- N275045 Dragonmaw Saboteur [H 31]: no source has a spawn. Used by Q95682 Open the Maw (H 31, kill)
-- N275046 Dragonmaw Thaumaturgist [H 31]: no source has a spawn. Used by Q95682 Open the Maw (H 31, drop I284844)
-- N246017 Unstable Sentinel [H 33]: no source has a spawn. Used by Q96988 Source of Power (H 33, drop I275997)
-- N246664 Fragmented Sentry [H 33]: no source has a spawn. Used by Q96988 Source of Power (H 33, drop I275997)
-- N247126 Atrexis the Grave Knight [H 33]: no source has a spawn. Used by Q96986 The Grave Knight (H 33, kill)
-- N268743 Rexxie Copperclutch [H 33]: no source has a spawn. Used by Q96987 Opportunistic Education (H 33, giver); Q96987 Opportunistic Education (H 33, ender)
-- N3981 Vorrel Sengutz [H 33]: no source has a spawn. Used by Q1051 Vorrel's Revenge (H 33, giver)
-- O656681 Dalaran Tome [H 33]: no source has a spawn. Used by Q96987 Opportunistic Education (H 33, drop I275996)
-- O708078 Fragmented Sentry [H 33]: no source has a spawn. Used by Q96988 Source of Power (H 33, drop I275997)
-- N4411 Darkfang Lurker [H 37]: no source has a spawn. Used by Q1322 The Black Shield (H 37, drop I5959)
-- N4413 Darkfang Spider [H 37]: no source has a spawn. Used by Q1322 The Black Shield (H 37, drop I5959)
-- N11876 Demon Spirit [H 38]: no source has a spawn. Used by Q5381 Hand of Iruxos (H 38, drop I13542)
-- N258924 Var'Taka [H 38]: no source has a spawn. Used by Q95776 The Only Good Brinescale... (H 38, kill)
-- N253446 Haggard Bones [H 40]: no source has a spawn. Used by Q92894 Bone Raising (H 40, kill); Q93062 Bone Burying (H 42, kill)
-- N4405 Muckshell Razorclaw [H 40]: no source has a spawn. Used by Q1261 Marg Speaks (H 40, drop I5942); Q1262 Report to Zor (H 40, drop I5942)
-- O581734 Valley Bone [H 42]: no source has a spawn. Used by Q92844 Mountain of Bones (H 42, drop I254663)
-- O581737 Valley Bone [H 42]: no source has a spawn. Used by Q92844 Mountain of Bones (H 42, drop I254663)
-- O581738 Valley Bones [H 42]: no source has a spawn. Used by Q92844 Mountain of Bones (H 42, drop I254663)
-- O581739 Valley Bones [H 42]: no source has a spawn. Used by Q92844 Mountain of Bones (H 42, drop I254663)
-- O582187 Petrified Tree [H 42]: no source has a spawn. Used by Q92847 Corrupting Tears (H 42, drop I254841)
-- N253524 Bristleback Nomad [H 43]: no source has a spawn. Used by Q93066 Bristleback Retreat (H 43, kill)
-- N253525 Bristleback Thornweaver [H 43]: no source has a spawn. Used by Q93066 Bristleback Retreat (H 43, kill)
-- N253526 Bristleback Skullcrusher [H 43]: no source has a spawn. Used by Q93066 Bristleback Retreat (H 43, kill)
-- N253851 Hagiak [H 43]: no source has a spawn. Used by Q93066 Bristleback Retreat (H 43, ender)
-- N254040 Rokren [H 43]: no source has a spawn. Used by Q93125 Going Home (H 43, giver)
-- O144064 Gordunni Dirt Mound [H 43]: no source has a spawn. Used by Q2987 Gordunni Cobalt (H 43, drop I9463)
-- N14748 Vilebranch Kidnapper [H 49]: no source has a spawn. Used by Q7840 Lard Lost His Lunch (H 49, drop I19034)
-- N7808 Marauding Owlbeast [H 50]: no source has a spawn. Used by Q3128 Natural Materials (H 50, drop I9591); Q3128 Natural Materials (H 50, drop I9592)
-- N8075 Edana Hatetalon [H 50]: no source has a spawn. Used by Q3062 Dark Heart (H 50, drop I9528)
-- N9136 Sha'ni Proudtusk [H 52]: no source has a spawn. Used by Q3821 Dreadmaul Rock (H 52, ender); Q3822 Krom'Grul (H 53, giver)
-- N255262 Alcaz Chaplain [H 53]: no source has a spawn. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
-- N255271 Defias Truthfinder [H 53]: no source has a spawn. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
-- N255276 Defias Mercenary [H 53]: no source has a spawn. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
-- N255309 Defias Bounty Hunter [H 53]: no source has a spawn. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
-- N255364 Renegade Conjurer [H 53]: no source has a spawn. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
-- N255373 Strashaz Enchantress [H 53]: no source has a spawn. Used by Q96332 A Little Payback (H 53, kill)
-- N255377 Alcaz Jailer [H 53]: no source has a spawn. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
-- N255391 Overseer Wrex [H 53]: no source has a spawn. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
-- N255995 Strashaz Soldier [H 53]: no source has a spawn. Used by Q96332 A Little Payback (H 53, kill)
-- N255997 Tidemistress Ca'zass [H 53]: no source has a spawn. Used by Q96332 A Little Payback (H 53, drop I273883)
-- N256236 The Questioner [H 53]: no source has a spawn. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
-- N257016 Katerina the Cleaner [H 53]: no source has a spawn. Used by Q95309 No Orc Left Behind (H 53, kill); Q96334 Blood Red Bandanas (H 53, drop I274028)
-- N260386 Commander Folkar [H 53]: no source has a spawn. Used by Q95309 No Orc Left Behind (H 53, ender); Q95454 The Honor of the Kor'kron (H 53, giver); Q95483 Thrall Needs to Know (H 53, giver); Q96369 Bad News for Folkar (H 53, ender)
-- N271780 Defias Mercenary [H 53]: no source has a spawn. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
-- N271784 Alcaz Jailer [H 53]: no source has a spawn. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
-- N2707 Shadra [H 55]: no source has a spawn. Used by Q2937 Summoning Shadra (H 55, drop I9324)
-- N8578 Magus Rimtori [H 55]: no source has a spawn. Used by Q3506 Betrayed (H 56, drop I10597); Q3507 Betrayed (H 56, drop I10597); Q91500 An Explosive Gambit (H 55, drop I10597)
-- N9621 Gargantuan Ooze [H 55]: no source has a spawn. Used by Q4642 Melding of Influences (H 55, drop I12291)
-- N10737 Shy-Rotam [H 60]: no source has a spawn. Used by Q5056 Shy-Rotam (H 60, kill)
-- N11701 Mor'vek [H 60]: no source has a spawn. Used by Q94399 Ravasaur Provisions (H 60, giver); Q94399 Ravasaur Provisions (H 60, ender)
-- N262684 Seeping Slime [H 60]: no source has a spawn. Used by Q97049 Essence of Seeping Slimes (H 60, drop I276235)
-- N279811 Young Diemetradon [H 60]: no source has a spawn. Used by Q94399 Ravasaur Provisions (H 60, drop I264360)
-- O648579 Drained Crystal Fragment [H 60]: no source has a spawn. Used by Q95926 The Dark Crystal (H 60, drop I271771)
-- O649097 Charged Crystal Fragment [H 60]: no source has a spawn. Used by Q95928 Crystalline Elements (H 60, drop I271898)
-- O649099 Fiery Crystal Fragment [H 60]: no source has a spawn. Used by Q95928 Crystalline Elements (H 60, drop I271894)
-- O649100 Noxious Crystal Fragment [H 60]: no source has a spawn. Used by Q95928 Crystalline Elements (H 60, drop I271902)
-- O649103 Moist Crystal Fragment [H 60]: no source has a spawn. Used by Q95928 Crystalline Elements (H 60, drop I271912)
+- N250873 Juvenile Vuldren [A 1]: open-world source exists. Used by Q92461 Harmony in Balance (A 1, kill). Fill: Questie Forever ZEPHRAS_ISLE 101 (no map transform)
+- N251361 Rorian the Dayseeker [A 1]: open-world source exists. Used by Q92460 Coming of Age (A 1, ender); Q92461 Harmony in Balance (A 1, giver); Q92461 Harmony in Balance (A 1, ender); Q92464 Elemental Unrest (AH 3, giver); +9 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251362 Ailee Farheart [A 1]: open-world source exists. Used by Q92460 Coming of Age (A 1, giver). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N259012 Ealaane Nimbuswalker [AH 1]: open-world source exists. Used by Q94896 Aid For The Refugees (AH 11, giver); Q94896 Aid For The Refugees (AH 11, ender); Q94897 The Fate of a Loved One (AH 11, giver); Q94897 The Fate of a Loved One (AH 11, ender); +2 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- O618822 Ancient Sword [AH 1]: open-world source exists. Used by Q97029 Eluvi'ana (AH -1, drop I264501). Fill: Questie Forever ZEPHRAS_ISLE 5 (no map transform)
+- N246249 Kobold Laborer [A 2]: no source has a spawn (Questie row has no points). Used by Q91743 Rascally Rodents (A 2, drop I247839)
+- N246252 Kobold Vermin [A 2]: no source has a spawn (Questie row has no points). Used by Q91743 Rascally Rodents (A 2, drop I247839)
+- N246258 Kobold Worker [A 2]: no source has a spawn (Questie row has no points). Used by Q91743 Rascally Rodents (A 2, drop I247839)
+- N251169 Pesky Cirrusfly [A 2]: open-world source exists. Used by Q92462 Infestation Investigation (A 2, kill). Fill: Questie Forever ZEPHRAS_ISLE 60 (no map transform)
+- N251368 Elatrell Featherlight [A 2]: open-world source exists. Used by Q92462 Infestation Investigation (A 2, giver); Q92462 Infestation Investigation (A 2, ender); Q92463 The Cirrusfly Queen (A 3, giver); Q92463 The Cirrusfly Queen (A 3, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251373 Xyton Silverwind [AH 2]: open-world source exists. Used by Q92485 A Student of Nature (AH 2, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251376 Tai'ree Farsight [AH 2]: open-world source exists. Used by Q92482 The Way of the Hunter (AH 2, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251379 Dorii Brightwhisper [A 2]: open-world source exists. Used by Q92481 A Student of the Arcane (A 2, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251389 Akeri Duskblade [AH 2]: open-world source exists. Used by Q92483 At Home in the Shadows (AH 2, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251964 Blademaster Ren [AH 2]: open-world source exists. Used by Q92532 The Warrior's Path (AH 2, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N257554 Halaan Hawk-Eye [AH 2]: open-world source exists. Used by Q94414 The Anchors of Zephras (AH 2, giver); Q94414 The Anchors of Zephras (AH 2, ender); Q94414 The Anchors of Zephras (AH 2, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N263113 Myriaal Mistwake [A 2]: open-world source exists. Used by Q92474 Falling With Style (A 2, giver). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N249363 Yala Windwatcher [AH 3]: open-world source exists. Used by Q92464 Elemental Unrest (AH 3, ender); Q92465 Agitators (AH 3, giver); Q92465 Agitators (AH 3, ender); Q92469 Return to Rorian (AH 4, giver). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251143 Roiling Winds [AH 3]: open-world source exists. Used by Q92465 Agitators (AH 3, kill). Fill: Questie Forever ZEPHRAS_ISLE 42 (no map transform)
+- N251160 Al'Aketh Convert [AH 3]: open-world source exists. Used by Q92465 Agitators (AH 3, kill); Q92466 Call of Earth (H 4, drop I251924). Fill: Questie Forever ZEPHRAS_ISLE 37 (no map transform)
+- N251404 Cirrusfly Queen [A 3]: open-world source exists. Used by Q92463 The Cirrusfly Queen (A 3, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N250926 Scrawny Ursera [AH 4]: open-world source exists. Used by Q92473 Aggressive Encroachment (AH 4, drop I251918). Fill: Questie Forever ZEPHRAS_ISLE 86 (no map transform)
+- N251363 Dalia the Collector [AH 4]: open-world source exists. Used by Q93552 Harvesting Windstones (AH 4, giver); Q93552 Harvesting Windstones (AH 4, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251366 Aetheen of the Gales [AH 4]: open-world source exists. Used by Q92470 Foul Matriarch (AH 5, giver); Q92470 Foul Matriarch (AH 5, ender); Q92471 Aetheen of the Gales (AH 4, ender); Q92472 The Next Step (A 5, giver); +1 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251371 Falorne Fallwind [A 4]: open-world source exists. Used by Q92597 Reading the Leylines (A 4, giver); Q92597 Reading the Leylines (A 4, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N257551 Valreaa Valewind [AH 4]: open-world source exists. Used by Q92473 Aggressive Encroachment (AH 4, giver); Q92473 Aggressive Encroachment (AH 4, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- O460002 Ley Line [A 4]: open-world source exists. Used by Q92597 Reading the Leylines (A 4, object). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- O613286 Raw Windstone [AH 4]: open-world source exists. Used by Q93552 Harvesting Windstones (AH 4, drop I258772). Fill: Questie Forever ZEPHRAS_ISLE 27 (no map transform)
+- N250937 Ursera Scavenger [AH 5]: open-world source exists. Used by Q92470 Foul Matriarch (AH 5, kill). Fill: Questie Forever ZEPHRAS_ISLE 37 (no map transform)
+- N251115 Urs'anah [AH 5]: open-world source exists. Used by Q92470 Foul Matriarch (AH 5, drop I252665). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251145 Al'Aketh Brute [AH 5]: open-world source exists. Used by Q92466 Call of Earth (H 4, drop I251924); Q92544 Al'Aketh Thugs (AH 5, kill). Fill: Questie Forever ZEPHRAS_ISLE 42 (no map transform)
+- N251448 Al'Aketh Neophyte [AH 5]: open-world source exists. Used by Q92466 Call of Earth (H 4, drop I251924); Q92544 Al'Aketh Thugs (AH 5, kill). Fill: Questie Forever ZEPHRAS_ISLE 41 (no map transform)
+- N251523 Constable Aonda [A 5]: open-world source exists. Used by Q92472 The Next Step (A 5, ender); Q92514 Welcome to Shen'dar Village (H 6, giver); Q92514 Welcome to Shen'dar Village (H 6, ender); Q92517 The Criminal Element (A 7, giver); +12 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252095 Hanaa Nightwind [AH 5]: open-world source exists. Used by Q92544 Al'Aketh Thugs (AH 5, giver); Q92544 Al'Aketh Thugs (AH 5, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N256935 Malduko Cloudcrush [AH 5]: open-world source exists. Used by Q92544 Al'Aketh Thugs (AH 5, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251245 Prideclaw [A 6]: open-world source exists. Used by Q92515 The Problem With Prideclaws (A 6, drop I252670). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251684 Strange Hermit [AH 6]: open-world source exists. Used by Q93159 The Strange Hermit (AH 13, giver); Q93159 The Strange Hermit (AH 13, ender); Q93159 The Strange Hermit (AH 13, kill); Q93160 The Forest's Bounty (A 13, giver); +6 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251903 Rathiril Sunlance [A 6]: open-world source exists. Used by Q92596 The High Order (A 6, giver); Q92596 The High Order (A 6, ender); Q92596 The High Order (A 6, kill); Q93461 Welcome to Shen'dar Village (A 6, kill); +2 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251905 Zerril Softbreeze [A 6]: open-world source exists. Used by Q92553 Restocking the Larders (A 6, giver); Q92553 Restocking the Larders (A 6, ender); Q96646 Camping 101: Cooking (AH 6, ender); Q96646 Camping 101: Cooking (AH 6, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251913 Aedi Thriceforged [AH 6]: open-world source exists. Used by Q97964 Camping 101: Blacksmithing (AH 6, ender); Q97964 Camping 101: Blacksmithing (AH 6, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251991 Taleen Shimmerthread [A 6]: open-world source exists. Used by Q93951 A Little Beauty (A 7, giver); Q93951 A Little Beauty (A 7, ender); Q97972 Camping 101: Tailoring (H 6, ender); Q97972 Camping 101: Tailoring (H 6, kill); +2 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251992 Fenn Fairweather [AH 6]: open-world source exists. Used by Q97967 Camping 101: Fishing (AH 6, ender); Q97967 Camping 101: Fishing (AH 6, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251993 Indari Sunseam [A 6]: open-world source exists. Used by Q92515 The Problem With Prideclaws (A 6, giver); Q92515 The Problem With Prideclaws (A 6, ender); Q97969 Camping 101: Leatherworking (AH 6, ender); Q97969 Camping 101: Leatherworking (AH 6, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N254089 Coriella Calmbreeze [A 6]: open-world source exists. Used by Q92514 Welcome to Shen'dar Village (H 6, kill); Q93461 Welcome to Shen'dar Village (A 6, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N254345 Syriel Nightrain [AH 6]: open-world source exists. Used by Q97968 Camping 101: Herbalism (AH 6, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N257018 Naleeia Tattermend [AH 6]: open-world source exists. Used by Q97965 Camping 101: First Aid (AH 6, ender); Q97965 Camping 101: First Aid (AH 6, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N257019 Nyassa Swiftdraught [AH 6]: open-world source exists. Used by Q97963 Camping 101: Alchemy (AH 6, ender); Q97963 Camping 101: Alchemy (AH 6, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N257020 Nasalanna Windsinger [A 6]: open-world source exists. Used by Q98284 Camping 101: Enchanting (H 6, ender); Q98284 Camping 101: Enchanting (H 6, kill); Q98286 Camping 101: Enchanting (A 6, ender); Q98286 Camping 101: Enchanting (A 6, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N257021 Halassa Fernbreeze [AH 6]: open-world source exists. Used by Q97968 Camping 101: Herbalism (AH 6, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N257022 Messana Crestwind [AH 6]: open-world source exists. Used by Q97970 Camping 101: Mining (AH 6, ender); Q97970 Camping 101: Mining (AH 6, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N257024 Mendalass Tattermend [AH 6]: open-world source exists. Used by Q97971 Camping 101: Skinning (AH 6, ender); Q97971 Camping 101: Skinning (AH 6, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N257532 Windshaper Novice Seer [A 6]: open-world source exists. Used by Q94413 A Magical Affront (A 6, kill). Fill: Questie Forever ZEPHRAS_ISLE 48 (no map transform)
+- N263664 Raan Wildwind [AH 6]: open-world source exists. Used by Q96101 The Great Outdoors (AH 6, giver); Q96101 The Great Outdoors (AH 6, ender); Q96638 The Adventurer (AH 6, ender); Q96646 Camping 101: Cooking (AH 6, giver); +12 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251261 Hippogryph Matriarch [A 7]: open-world source exists. Used by Q92516 Hippogryph Harassment (A 7, kill). Fill: Questie Forever ZEPHRAS_ISLE 2 (no map transform)
+- N251284 Hippogryph Protector [A 7]: open-world source exists. Used by Q92516 Hippogryph Harassment (A 7, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251291 Hippogryph Youth [A 7]: open-world source exists. Used by Q92516 Hippogryph Harassment (A 7, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251906 Teeri Wellwind [A 7]: open-world source exists. Used by Q92516 Hippogryph Harassment (A 7, giver); Q92516 Hippogryph Harassment (A 7, ender); Q93319 Pilfered Windstones (AH 7, giver); Q93319 Pilfered Windstones (AH 7, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251918 Highlands Bandit [A 7]: open-world source exists. Used by Q92517 The Criminal Element (A 7, kill); Q93319 Pilfered Windstones (AH 7, drop I257945). Fill: Questie Forever ZEPHRAS_ISLE 48 (no map transform)
+- N255534 "Badwind" Bennic [A 7]: open-world source exists. Used by Q92517 The Criminal Element (A 7, kill); Q93319 Pilfered Windstones (AH 7, drop I257945). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- O617839 Hippogryph Down [A 7]: open-world source exists. Used by Q93951 A Little Beauty (A 7, drop I263493). Fill: Questie Forever ZEPHRAS_ISLE 13 (no map transform)
+- N251662 Living Lightning [A 8]: open-world source exists. Used by Q92550 Havoc in the Highlands (A 8, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251727 Skyhopper [AH 8]: open-world source exists. Used by Q93949 Bugged (AH 8, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251904 Sania Silverstream [AH 8]: open-world source exists. Used by Q92529 Falaath Village (AH 8, giver); Q93036 Infiltrating the Cult (AH 8, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251966 Commander Cyclas [A 8]: open-world source exists. Used by Q92550 Havoc in the Highlands (A 8, drop I252661). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252068 Al'Aketh Stormcaller [A 8]: open-world source exists. Used by Q92550 Havoc in the Highlands (A 8, kill); Q92551 Stolen Supplies (A 8, drop I252760). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252155 Peacekeeper Vaaniel [AH 8]: open-world source exists. Used by Q93926 The Western Watch (AH 8, ender); Q93926 The Western Watch (AH 8, kill); Q93927 A Last Request (AH 8, giver). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252172 Danarii Bellowveil [A 8]: open-world source exists. Used by Q92551 Stolen Supplies (A 8, giver); Q92551 Stolen Supplies (A 8, ender); Q93318 WANTED: Vulgara the Insatiable (AH 9, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252383 Valennia Stormfist [AH 8]: open-world source exists. Used by Q92579 To Valanaar (H 8, ender); Q92640 Desperate Times (AH 11, ender); Q92640 Desperate Times (AH 11, kill); Q92699 The Supreme Magister (A 9, giver); +10 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N254128 Wardrobe [AH 8]: open-world source exists. Used by Q92528 Among the Faithful (AH 8, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N254596 Al'Aketh Healer [A 8]: open-world source exists. Used by Q92551 Stolen Supplies (A 8, drop I252760); Q92642 Disrupting Logistics (AH 11, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N256966 Skypriest Aanders [AH 8]: open-world source exists. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q93740 Blood for Blood (H 11, drop I255658); +1 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N257065 Missionary Jasaan [AH 8]: open-world source exists. Used by Q92528 Among the Faithful (AH 8, giver); Q92529 Falaath Village (AH 8, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N259385 Tel'daeor the Stormspeaker [A 8]: open-world source exists. Used by Q92551 Stolen Supplies (A 8, drop I252760). Fill: Questie Forever ZEPHRAS_ISLE 18 (no map transform)
+- N259398 Galemender Delanea [A 8]: open-world source exists. Used by Q92551 Stolen Supplies (A 8, drop I252760). Fill: Questie Forever ZEPHRAS_ISLE 40 (no map transform)
+- O576179 Supply Cache [A 8]: open-world source exists. Used by Q92551 Stolen Supplies (A 8, drop I252760). Fill: Questie Forever ZEPHRAS_ISLE 6 (no map transform)
+- O617674 Arvensus Shadowsong [AH 8]: open-world source exists. Used by Q93927 A Last Request (AH 8, drop I263418). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- O617675 Raani Windgazer [AH 8]: open-world source exists. Used by Q93927 A Last Request (AH 8, drop I263415). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- O617704 Bloody Note [AH 8]: open-world source exists. Used by Q93927 A Last Request (AH 8, drop I254871). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N250929 Malfunctioning Cyclone Construct [A 9]: open-world source exists. Used by Q92698 What Is My Purpose? (A 9, giver). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251707 Ornery Galestrider [AH 9]: open-world source exists. Used by Q92684 Ornery Ornery Galestriders (AH 9, drop I253597); Q94979 Taming the Beast (AH 10, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252448 Alvarion Windfield [AH 9]: open-world source exists. Used by Q92679 Blood Tithe (AH 9, giver); Q92679 Blood Tithe (AH 9, kill); Q92703 Deliver the News (AH 9, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252475 Elaadrin Evengale [A 9]: open-world source exists. Used by Q92640 Desperate Times (AH 11, kill); Q92699 The Supreme Magister (A 9, ender); Q92709 A Grand Adventure (A 12, giver); Q92709 A Grand Adventure (A 12, ender); +10 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252476 Talaanis Shadowsong [AH 9]: open-world source exists. Used by Q92640 Desperate Times (AH 11, giver); Q92643 The Turncoat (AH 11, giver); Q92644 Unfortunate News (AH 11, ender); Q92881 The High Elder's Request (AH 11, ender); +10 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252800 Aamelia Windfield [AH 9]: open-world source exists. Used by Q92679 Blood Tithe (AH 9, ender); Q92679 Blood Tithe (AH 9, kill); Q92682 Make Yourself Useful (A 9, giver); Q92682 Make Yourself Useful (A 9, ender); +11 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252802 Hungry Bandit [A 9]: open-world source exists. Used by Q92682 Make Yourself Useful (A 9, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252820 Bandit Highwayman [A 9]: open-world source exists. Used by Q92685 The Hills Have Eyes (A 9, drop I253596). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252863 Ferauu the Bludgeon [A 9]: open-world source exists. Used by Q92693 Standing Our Ground (A 9, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N254588 Windsong Crawler [A 9]: open-world source exists. Used by Q93317 Crab Season (A 9, drop I257941); Q94978 Taming the Beast (AH 10, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N254589 Vulgara the Insatiable [AH 9]: open-world source exists. Used by Q93318 WANTED: Vulgara the Insatiable (AH 9, drop I257942). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N257006 Nyalah Brightfire [A 9]: open-world source exists. Used by Q93317 Crab Season (A 9, giver); Q93317 Crab Season (A 9, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- O578937 Ripe Stormapple [A 9]: open-world source exists. Used by Q92682 Make Yourself Useful (A 9, drop I253591). Fill: Questie Forever ZEPHRAS_ISLE 13 (no map transform)
+- O578959 Flutterfly Dust [A 9]: open-world source exists. Used by Q92683 Flutterfly Dust (A 9, drop I253595). Fill: Questie Forever ZEPHRAS_ISLE 38 (no map transform)
+- N250874 Vuldren Alpha [AH 10]: open-world source exists. Used by Q94013 Taming the Beast (AH 10, kill). Fill: Questie Forever ZEPHRAS_ISLE 144 (no map transform)
+- N252359 Lotheluum Starbreeze [AH 10]: open-world source exists. Used by Q94006 The Great Ursera Spirit (AH 10, giver); Q94484 Unnerving Silence (AH 11, giver); Q94491 The Fate of the Den (AH 12, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252373 Anathamaas Aetherwind [A 10]: open-world source exists. Used by Q93791 Speak with Belann (A 10, giver). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252377 Seena Skybreaker [AH 10]: open-world source exists. Used by Q94003 The Skybreaker Bulwark (AH 10, giver); Q94003 The Skybreaker Bulwark (AH 10, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252389 Quel'ana Quickgale [AH 10]: open-world source exists. Used by Q94007 Taming the Beast (AH 10, ender); Q94013 Taming the Beast (AH 10, giver); Q94013 Taming the Beast (AH 10, ender); Q94050 Training the Beast (AH 10, giver); +4 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N253002 Fillion Flamebreeze [A 10]: open-world source exists. Used by Q92849 The Missing Scholar (A 10, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N253204 Dondallion Whisperwind [A 10]: open-world source exists. Used by Q92727 The Missing Scholar (A 10, giver). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N253283 Shriekling Matriarch [A 10]: open-world source exists. Used by Q92850 The Missing Scholar (A 10, drop I257107). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N253284 Fillion Flamebreeze [A 10]: open-world source exists. Used by Q92849 The Missing Scholar (A 10, ender); Q92850 The Missing Scholar (A 10, giver). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N253285 Fillion Flamebreeze [A 10]: open-world source exists. Used by Q92850 The Missing Scholar (A 10, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N254084 Elayaa Easewind [AH 10]: open-world source exists. Used by Q94007 Taming the Beast (AH 10, giver). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N254411 Quel'dora Quickgale [AH 10]: open-world source exists. Used by Q94050 Training the Beast (AH 10, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N255853 Urs'endris [AH 10]: open-world source exists. Used by Q94006 The Great Ursera Spirit (AH 10, ender); Q94638 Strength and Mercy (AH 10, giver); Q94638 Strength and Mercy (AH 10, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N256507 Belann Windwood [A 10]: open-world source exists. Used by Q93791 Speak with Belann (A 10, giver); Q93791 Speak with Belann (A 10, ender); Q93797 Boughs in the Wind (A 10, giver); Q93797 Boughs in the Wind (A 10, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N257196 Zaal Stormshield [AH 10]: open-world source exists. Used by Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q94003 The Skybreaker Bulwark (AH 10, drop I263993). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N258443 Ur'endra [AH 10]: open-world source exists. Used by Q94638 Strength and Mercy (AH 10, kill). Fill: Questie Forever ZEPHRAS_ISLE 8 (no map transform)
+- O581820 Dusty Bedroll [A 10]: open-world source exists. Used by Q92849 The Missing Scholar (A 10, object). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- O581822 Bloodstained Satchel [A 10]: open-world source exists. Used by Q92727 The Missing Scholar (A 10, ender); Q92849 The Missing Scholar (A 10, giver). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- O616860 Wind-Infused Bough [A 10]: open-world source exists. Used by Q93797 Boughs in the Wind (A 10, drop I262668). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251968 Ayessa Dawnsinger [AH 11]: open-world source exists. Used by Q92640 Desperate Times (AH 11, kill); Q92646 Confront Lorthuna (H 12, ender); Q92700 The Grand Skyseer (H 9, ender); Q92708 A Grand Adventure (H 12, giver); +12 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252378 Yorana Windyreed [AH 11]: open-world source exists. Used by Q92642 Disrupting Logistics (AH 11, giver); Q92642 Disrupting Logistics (AH 11, ender); Q92645 Breaking the Breaker (AH 11, giver); Q92645 Breaking the Breaker (AH 11, ender); +2 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252664 Al'Aketh Stormchaser [A 11]: open-world source exists. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q93740 Blood for Blood (H 11, drop I255658); +1 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252665 Al'Aketh Footsoldier [A 11]: open-world source exists. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q93740 Blood for Blood (H 11, drop I255658); +1 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252666 Commander Belguilos [AH 11]: open-world source exists. Used by Q92466 Call of Earth (H 4, drop I251924); Q92645 Breaking the Breaker (AH 11, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252762 Al'Aketh Guardian [A 11]: open-world source exists. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q92947 Making Our Move (A 12, kill); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); +1 more. Fill: Questie Forever ZEPHRAS_ISLE 97 (no map transform)
+- N252763 Al'Aketh Spiritcaller [A 11]: open-world source exists. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q92947 Making Our Move (A 12, kill); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); +1 more. Fill: Questie Forever ZEPHRAS_ISLE 94 (no map transform)
+- N252764 Al'Aketh Skypriest [A 11]: open-world source exists. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q93740 Blood for Blood (H 11, drop I255658). Fill: Questie Forever ZEPHRAS_ISLE 60 (no map transform)
+- N252765 Al'Aketh Blademaster [A 11]: open-world source exists. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q92947 Making Our Move (A 12, kill); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); +1 more. Fill: Questie Forever ZEPHRAS_ISLE 94 (no map transform)
+- N252767 Al'Aketh Honor Guard [A 11]: open-world source exists. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q93740 Blood for Blood (H 11, drop I255658). Fill: Questie Forever ZEPHRAS_ISLE 60 (no map transform)
+- N253195 Al'Aketh Preacher [A 11]: open-world source exists. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q93740 Blood for Blood (H 11, drop I255658). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N253372 Dead Cultist [AH 11]: open-world source exists. Used by Q92643 The Turncoat (AH 11, ender); Q92643 The Turncoat (AH 11, kill); Q92644 Unfortunate News (AH 11, giver). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N253511 Al'Aketh Pillager [A 11]: open-world source exists. Used by Q92834 Avenged Tenfold (A 11, drop I255658); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q93740 Blood for Blood (H 11, drop I255658). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N253622 Commander Haalien [AH 11]: open-world source exists. Used by Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); Q94488 The Ties That Bind (AH 11, drop I265475). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N254626 Al'Aketh Assassin [AH 11]: open-world source exists. Used by Q98512 Al'Aketh Assassins (AH 11, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N255013 DNT KILL CREDIT [AH 11]: open-world source exists. Used by Q92643 The Turncoat (AH 11, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N256092 Shadowgale Shriekling [AH 11]: open-world source exists. Used by Q92741 Unwelcome Visitors (A 13, drop I254378); Q94486 Feathers for Binding (AH 11, drop I265140). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N257944 Elegael Thornpaw [AH 11]: open-world source exists. Used by Q94484 Unnerving Silence (AH 11, ender); Q94485 Tears of the Lady (AH 12, giver); Q94485 Tears of the Lady (AH 12, ender); Q94486 Feathers for Binding (AH 11, giver); +11 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N259013 Resaan Nimbuswalker [AH 11]: open-world source exists. Used by Q94897 The Fate of a Loved One (AH 11, drop I266434). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N270201 Al'Aketh Brawler [AH 11]: open-world source exists. Used by Q92642 Disrupting Logistics (AH 11, kill); Q92834 Avenged Tenfold (A 11, drop I255658); Q93165 Mercy Falls on Deaf Ears (A 13, drop I258771); Q93459 More Al'Aketh Ears (AH 13, drop I258771); +1 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N273017 Fendaal Windstone [AH 11]: open-world source exists. Used by Q98512 Al'Aketh Assassins (AH 11, giver); Q98512 Al'Aketh Assassins (AH 11, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- O623295 Abandoned Belongings [AH 11]: open-world source exists. Used by Q94896 Aid For The Refugees (AH 11, drop I266433). Fill: Questie Forever ZEPHRAS_ISLE 14 (no map transform)
+- O697118 Windstone Formation [A 11]: open-world source exists. Used by Q92840 Catching Wind (A 11, object). Fill: Questie Forever ZEPHRAS_ISLE 7 (no map transform)
+- N13017 Enthralled Deeprun Rat [A 12]: no source has a spawn (Questie row has no points). Used by Q6661 Deeprun Rat Roundup (A 12, kill)
+- N253576 Hyusaa Quickbreeze [A 12]: open-world source exists. Used by Q92947 Making Our Move (A 12, ender); Q92947 Making Our Move (A 12, kill); Q93958 The Inner Sanctum (AH 12, giver). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N253590 Valennia Stormfist [A 12]: open-world source exists. Used by Q92646 Confront Lorthuna (H 12, giver); Q93835 Confront Lorthuna (A 12, giver); Q93958 The Inner Sanctum (AH 12, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N253844 Valennia Stormfist [A 12]: open-world source exists. Used by Q92947 Making Our Move (A 12, giver); Q93065 Prepare for Battle (AH 12, ender); Q93065 Prepare for Battle (AH 12, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N258130 Jorel Windsinger [AH 12]: open-world source exists. Used by Q94489 The Wounds of Betrayal (AH 12, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- O619450 Lady's Tear Moss [AH 12]: open-world source exists. Used by Q94485 Tears of the Lady (AH 12, drop I265105). Fill: Questie Forever ZEPHRAS_ISLE 14 (no map transform)
+- N251247 Shadowgale Manticore [A 13]: no source has a spawn (Questie row has no points). Used by Q92741 Unwelcome Visitors (A 13, drop I254378)
+- N251676 Wind Hollow [AH 13]: open-world source exists. Used by Q93172 Free the Hollows (AH 13, kill); Q93736 Unwelcome Spirits (H 9, drop I262357). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N253004 Iaadaria Bitterwind [A 13]: open-world source exists. Used by Q92741 Unwelcome Visitors (A 13, giver); Q92741 Unwelcome Visitors (A 13, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N254151 Vayn Moongaze [A 13]: open-world source exists. Used by Q93165 Mercy Falls on Deaf Ears (A 13, giver); Q93165 Mercy Falls on Deaf Ears (A 13, ender); Q93459 More Al'Aketh Ears (AH 13, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- O613238 Zephyrseed Cone [A 13]: open-world source exists. Used by Q93160 The Forest's Bounty (A 13, drop I257128). Fill: Questie Forever ZEPHRAS_ISLE 29 (no map transform)
+- N11836 Captured Rabid Thistle Bear [A 14]: no source has a spawn (Questie row has no points). Used by Q2118 Plagued Lands (A 14, kill)
+- N12299 Cured Deer [A 14]: no source has a spawn (Questie row has no points). Used by Q6124 Curing the Sick (A 14, kill)
+- O74731 Noggle's Satchel [A 14]: no source has a spawn (Questie row has no points). Used by Q151 Poor Old Blanchy (A 14, drop I1528)
+- N6180 Defias Raider [A 15]: no source has a spawn (Questie row has no points). Used by Q153 Red Leather Bandanas (A 15, drop I829)
+- N10323 Murkdeep [A 18]: no source has a spawn (Questie row has no points). Used by Q2098 Gyromast's Retrieval (A 20, drop I7499); Q4740 WANTED: Murkdeep! (A 18, kill)
+- N211033 Garion Wendell [AH 20]: open-world source exists. Used by Q78124 Nar'thalas Almanac (AH 20, giver); Q78124 Nar'thalas Almanac (AH 20, ender); Q78127 The Dalaran Digest (AH 20, giver); Q78127 The Dalaran Digest (AH 20, ender); +69 more. Fill: Questie Forever STORMWIND_CITY 1 via nothing yet: a classic quest uses it; only a full build_questdb.lua Questie gap-fill adds it
+- N3879 Dark Strand Assassin [A 21]: no source has a spawn (Questie row has no points). Used by Q970 The Tower of Althalaxx (A 21, drop I5366)
+- N211967 Leech Stalker Corpse [A 22]: no source has a spawn (Questie row has no points). Used by Q98282 Alchemical Hazards (A 22, drop I280319)
+- N250621 Cadaver [A 22]: no source has a spawn (Questie row has no points). Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
+- O23505 Gizmorium Shipping Crate [A 28]: no source has a spawn (Questie row has no points). Used by Q70 The Legend of Stalvan (A 28, drop I910)
+- N6238 Big Will [AH 30]: no source has a spawn (Questie row has no points). Used by Q1719 The Affray (AH 30, kill)
+- O167 Abercrombie's Crate [A 30]: no source has a spawn (Questie row has no points). Used by Q134 Ogre Thieves (A 30, drop I1349)
+- N4398 Mudrock Burrower [A 31]: no source has a spawn (Questie row has no points). Used by Q555 Soothing Turtle Bisque (A 31, drop I3712); Q1204 Mudrock Soup and Bugs (A 38, drop I5883); Q7321 Soothing Turtle Bisque (H 31, drop I3712)
+- N4399 Mudrock Borer [A 31]: no source has a spawn (Questie row has no points). Used by Q555 Soothing Turtle Bisque (A 31, drop I3712); Q1204 Mudrock Soup and Bugs (A 38, drop I5883); Q7321 Soothing Turtle Bisque (H 31, drop I3712)
+- N4400 Mudrock Snapjaw [A 31]: no source has a spawn (Questie row has no points). Used by Q555 Soothing Turtle Bisque (A 31, drop I3712); Q1204 Mudrock Soup and Bugs (A 38, drop I5883); Q7321 Soothing Turtle Bisque (H 31, drop I3712)
+- N3898 Aligar the Tormentor [A 32]: no source has a spawn (Questie row has no points). Used by Q1032 Satyr Slaying! (A 32, drop I5481); Q6441 Satyr Horns (H 26, drop I5481)
+- N3899 Balizar the Umbrage [A 32]: no source has a spawn (Questie row has no points). Used by Q1032 Satyr Slaying! (A 32, drop I5481); Q6441 Satyr Horns (H 26, drop I5481)
+- N3900 Caedakar the Vicious [A 32]: no source has a spawn (Questie row has no points). Used by Q1032 Satyr Slaying! (A 32, drop I5481); Q6441 Satyr Horns (H 26, drop I5481)
+- N11627 Tamed Kodo [AH 34]: no source has a spawn (Questie row has no points). Used by Q5561 Kodo Roundup (AH 34, kill)
+- O105570 Alliance Strongbox [A 34]: no source has a spawn (Questie row has no points). Used by Q50 Sweet Amber (A 44, drop I6037); Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q2762 The Great Silver Deceiver (AH 45, drop I6037); Q4083 The Spectral Chalice (AH 55, drop I3577); +9 more
+- O2846 Tattered Chest [AH 34]: no source has a spawn (Questie row has no points). Used by Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); Q2199 Lore for a Price (A 41, drop I2842); Q2948 Gnome Improvement (A 35, drop I2842); +5 more
+- O2847 Tattered Chest [A 34]: no source has a spawn (Questie row has no points). Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); Q2199 Lore for a Price (A 41, drop I2842); +6 more
+- O3714 Alliance Strongbox [A 34]: no source has a spawn (Questie row has no points). Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); Q2199 Lore for a Price (A 41, drop I2842); +8 more
+- O4095 Alliance Strongbox [A 34]: no source has a spawn (Questie row has no points). Used by Q50 Sweet Amber (A 44, drop I6037); Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); +8 more
+- O2844 Battered Chest [A 35]: no source has a spawn (Questie row has no points). Used by Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); Q2199 Lore for a Price (A 41, drop I2842); Q2948 Gnome Improvement (A 35, drop I2842); +3 more
+- O2845 Tattered Chest [A 35]: no source has a spawn (Questie row has no points). Used by Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); Q2199 Lore for a Price (A 41, drop I2842); Q2948 Gnome Improvement (A 35, drop I2842); +3 more
+- N2434 Shadowy Assassin [A 38]: no source has a spawn (Questie row has no points). Used by Q522 Assassin's Contract (A 38, drop I3668)
+- N253177 Nerlokh [AH 38]: open-world source exists. Used by Q93034 Valley of Bones (AH 38, ender); Q93035 Ravaging Ravagers (H 38, giver); Q93035 Ravaging Ravagers (H 38, ender); Q93037 Outing Outcasts (H 40, giver); +11 more. Fill: Questie Forever SHEN_DRALAS 1 (no map transform)
+- O179426 Gri'lek the Wanderer [A 38]: no source has a spawn (Questie row has no points). Used by Q207 Kurzen's Mystery (A 38, drop I2006); Q629 The Vile Reef (H 37, drop I4094)
+- O587276 Accursed Skull [AH 38]: open-world source exists. Used by Q93041 Facing the Truth (AH 38, drop I255945). Fill: Questie Forever SHEN_DRALAS 1 (no map transform)
+- N11560 Magrami Spectre [AH 39]: no source has a spawn (Questie row has no points). Used by Q6134 Ghost-o-plasm Round Up (AH 39, drop I15849)
+- N275188 Credit [A 39]: no source has a spawn (Questie row has no points). Used by Q98903 The Battle for Darkspear Islands! (A 39, kill); Q98904 The Battle for Darkspear Islands! (A 49, kill); Q98905 The Battle for Darkspear Islands! (A 60, kill); Q98906 The Battle for Darkspear Islands! (H 39, kill); +2 more
+- N218160 Aeonas the Vindicated [A 40]: open-world source exists. Used by Q79970 Aeonas the Vindicated (A 40, ender); Q81762 Some Good News (A 50, giver). Fill: Questie Forever STORMWIND_CITY 1 via nothing yet: a classic quest uses it; only a full build_questdb.lua Questie gap-fill adds it
+- N255900 Murloc Raider [AH 40]: no source has a spawn (Questie row has no points). Used by Q95121 A Taste of the Sea (AH 40, drop I268344)
+- N255903 Murloc Hunter [AH 40]: no source has a spawn (Questie row has no points). Used by Q95121 A Taste of the Sea (AH 40, drop I268344)
+- N255904 Murloc Tidebringer [AH 40]: no source has a spawn (Questie row has no points). Used by Q95121 A Taste of the Sea (AH 40, drop I268344)
+- N265756 Genn Fairweather [AH 40]: open-world source exists. Used by Q97205 Learning to Ride (AH 40, giver); Q97205 Learning to Ride (AH 40, ender); Q97205 Learning to Ride (AH 40, kill); Q99203 Swift as the Wind (AH 60, giver); +1 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N267304 Empyrean Galestrider [AH 40]: open-world source exists. Used by Q96996 Your First Riding Galestrider (AH 40, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N267305 Stormy Galestrider [AH 40]: open-world source exists. Used by Q96996 Your First Riding Galestrider (AH 40, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N267306 Umber Galestrider [AH 40]: open-world source exists. Used by Q96996 Your First Riding Galestrider (AH 40, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N270912 Saltseer Manhunter [AH 40]: no source has a spawn (Questie row has no points). Used by Q95789 Shady Saltseers (AH 40, drop I270333)
+- N5983 Bonepicker [AH 40]: open-world source exists. Used by Q703 Barbecued Buzzard Wings (AH 40, drop I3404). Fill: Questie Forever BLASTED_LANDS 5 via nothing yet: a classic quest uses it; only a full build_questdb.lua Questie gap-fill adds it
+- N6239 Cyclonian [AH 40]: no source has a spawn (Questie row has no points). Used by Q1713 The Summoning (AH 40, drop I6894); Q5144 Elemental Leatherworking (A 55, drop I7081); Q5146 Elemental Leatherworking (H 55, drop I7081); Q8410 Elemental Mastery (H 50, drop I7069); +1 more
+- N253471 Mordent Evenshade [AH 41]: open-world source exists. Used by Q92914 Strange Pylons (AH 43, ender); Q93394 Meeting the Magister (AH 43, giver); Q96010 Fragments of the Pylons (AH 41, giver); Q96010 Fragments of the Pylons (AH 41, ender); +2 more. Fill: Questie Forever SHEN_DRALAS 1 (no map transform)
+- O131979 Large Darkwood Chest [A 41]: no source has a spawn (Questie row has no points). Used by Q2847 Wild Leather Armor (A 45, drop I4304); Q2854 Wild Leather Armor (H 45, drop I4304); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8515 The Alliance Needs Thick Leather! (AH 60, drop I4304); +9 more
+- O181800 Heavy Fel Iron Chest [A 41]: no source has a spawn (Questie row has no points). Used by Q50 Sweet Amber (A 44, drop I6037); Q2762 The Great Silver Deceiver (AH 45, drop I6037); Q2847 Wild Leather Armor (A 45, drop I4304); Q2854 Wild Leather Armor (H 45, drop I4304); +17 more
+- O181802 Adamantite Bound Chest [A 41]: no source has a spawn (Questie row has no points). Used by Q50 Sweet Amber (A 44, drop I6037); Q2762 The Great Silver Deceiver (AH 45, drop I6037); Q2847 Wild Leather Armor (A 45, drop I4304); Q2854 Wild Leather Armor (H 45, drop I4304); +17 more
+- O181804 Felsteel Chest [A 41]: no source has a spawn (Questie row has no points). Used by Q50 Sweet Amber (A 44, drop I6037); Q2762 The Great Silver Deceiver (AH 45, drop I6037); Q2847 Wild Leather Armor (A 45, drop I4304); Q2854 Wild Leather Armor (H 45, drop I4304); +26 more
+- N253431 Gelkis Captive [AH 42]: open-world source exists. Used by Q92893 No Mercy for the Weak (H 42, kill); Q93058 Saving Our Own (AH 42, kill). Fill: Questie Forever SHEN_DRALAS 46 (no map transform)
+- N254717 Vindael [AH 42]: open-world source exists. Used by Q93450 Phantasmal Problems (AH 42, giver); Q93450 Phantasmal Problems (AH 42, ender); Q93546 Spectral Iron Ore (AH 42, giver); Q93546 Spectral Iron Ore (AH 42, ender); +2 more. Fill: Questie Forever SHEN_DRALAS 1 (no map transform)
+- O613761 Spectral Iron Deposit [AH 42]: open-world source exists. Used by Q93546 Spectral Iron Ore (AH 42, drop I259226). Fill: Questie Forever SHEN_DRALAS 36 (no map transform)
+- O613764 Spectral Iron Deposit [AH 42]: open-world source exists. Used by Q93546 Spectral Iron Ore (AH 42, drop I259226). Fill: Questie Forever SHEN_DRALAS 26 (no map transform)
+- N252711 Decrepit Pylon Protector [AH 43]: open-world source exists. Used by Q99257 A Heart of Crystal (AH 43, drop I286647). Fill: Questie Forever SHEN_DRALAS 25 (no map transform)
+- N254283 Outcast Scout [AH 43]: open-world source exists. Used by Q93072 Long-Term Solutions (AH 43, kill). Fill: Questie Forever SHEN_DRALAS 97 (no map transform)
+- N254284 Outcast Marauder [AH 43]: open-world source exists. Used by Q93072 Long-Term Solutions (AH 43, kill). Fill: Questie Forever SHEN_DRALAS 93 (no map transform)
+- N254566 Rowdy Rose [AH 43]: open-world source exists. Used by Q93362 What They've Done to My Peonies (AH 43, kill). Fill: Questie Forever SHEN_DRALAS 58 (no map transform)
+- N254567 Terrible Tulip [AH 43]: open-world source exists. Used by Q93362 What They've Done to My Peonies (AH 43, kill). Fill: Questie Forever SHEN_DRALAS 55 (no map transform)
+- N254572 Malevolent Marigold [AH 43]: open-world source exists. Used by Q93362 What They've Done to My Peonies (AH 43, kill). Fill: Questie Forever SHEN_DRALAS 34 (no map transform)
+- N254578 Mithera [AH 43]: open-world source exists. Used by Q93341 Forlorn Gardens (AH 43, giver); Q93341 Forlorn Gardens (AH 43, ender); Q93362 What They've Done to My Peonies (AH 43, giver); Q93362 What They've Done to My Peonies (AH 43, ender); +2 more. Fill: Questie Forever SHEN_DRALAS 1 (no map transform)
+- N254656 Magister Kirandis [AH 43]: open-world source exists. Used by Q93394 Meeting the Magister (AH 43, ender). Fill: Questie Forever SHEN_DRALAS 1 (no map transform)
+- N254674 Woodwyrd [AH 43]: open-world source exists. Used by Q93404 Rot and Regret (AH 49, giver); Q93404 Rot and Regret (AH 49, ender); Q93404 Rot and Regret (AH 49, kill); Q93594 Word of the Woods (AH 43, ender). Fill: Questie Forever SHEN_DRALAS 1 (no map transform)
+- N255486 Historian Biraxas [AH 43]: open-world source exists. Used by Q99257 A Heart of Crystal (AH 43, giver); Q99257 A Heart of Crystal (AH 43, ender); Q99258 Mana Mania (AH 43, giver); Q99258 Mana Mania (AH 43, ender). Fill: Questie Forever SHEN_DRALAS 1 (no map transform)
+- N276401 Nascent Pylon Protector [AH 43]: open-world source exists. Used by Q99258 Mana Mania (AH 43, kill). Fill: Questie Forever SHEN_DRALAS 46 (no map transform)
+- O577959 Shen'dralar Pylon [AH 43]: open-world source exists. Used by Q92914 Strange Pylons (AH 43, giver); Q92914 Strange Pylons (AH 43, object); Q96018 Powering the Pylons (AH 43, object). Fill: Questie Forever SHEN_DRALAS 1 (no map transform)
+- O577960 Shen'dralar Pylon [AH 43]: open-world source exists. Used by Q92914 Strange Pylons (AH 43, object); Q96018 Powering the Pylons (AH 43, object). Fill: Questie Forever SHEN_DRALAS 1 (no map transform)
+- O584729 Mana Sieve [AH 43]: open-world source exists. Used by Q96018 Powering the Pylons (AH 43, drop I255662). Fill: Questie Forever SHEN_DRALAS 1 (no map transform)
+- O602101 Centaur Supplies [AH 43]: open-world source exists. Used by Q93129 Threat of Starvation (AH 43, drop I256892). Fill: Questie Forever SHEN_DRALAS 23 (no map transform)
+- N7805 Wastewander Scofflaw [AH 44]: no source has a spawn (Questie row has no points). Used by Q379 Slake That Thirst (H 46, drop I8483); Q841 Another Power Source? (H 46, drop I8483); Q1707 Water Pouch Bounty (AH 44, drop I8483); Q1878 Water Pouch Bounty (AH 44, drop I8483)
+- O181798 Fel Iron Chest [A 44]: no source has a spawn (Questie row has no points). Used by Q50 Sweet Amber (A 44, drop I6037); Q2762 The Great Silver Deceiver (AH 45, drop I6037); Q4083 The Spectral Chalice (AH 55, drop I6037); Q7646 The Divination Scryer (A 60, drop I12800); +4 more
+- N253394 Corpsefeeder [AH 45]: open-world source exists. Used by Q93574 Corpsefeeder's Carapace (AH 45, drop I259893). Fill: Questie Forever SHEN_DRALAS 92 (no map transform)
+- N253527 Kog'thug the Brave [AH 45]: open-world source exists. Used by Q93574 Corpsefeeder's Carapace (AH 45, ender); Q93604 Agamaggan's Blood (AH 45, giver); Q93604 Agamaggan's Blood (AH 45, ender); Q93606 Not on Squealing Terms (AH 45, giver). Fill: Questie Forever SHEN_DRALAS 1 (no map transform)
+- N255678 Quolga the Wise [AH 45]: open-world source exists. Used by Q93606 Not on Squealing Terms (AH 45, ender). Fill: Questie Forever SHEN_DRALAS 1 (no map transform)
+- N7848 Lurking Feral Scar [A 46]: no source has a spawn (Questie row has no points). Used by Q2821 The Mark of Quality (A 46, drop I8973); Q2822 The Mark of Quality (H 46, drop I8973); Q7733 Improved Quality (A 48, drop I18947); Q7734 Improved Quality (H 48, drop I18947); +2 more
+- N14603 Zapped Shore Strider [AH 48]: no source has a spawn (Questie row has no points). Used by Q7003 Zapped Giants (AH 48, drop I18956); Q7725 Again With the Zapped Giants (AH 55, drop I18956)
+- N14604 Zapped Land Walker [AH 48]: no source has a spawn (Questie row has no points). Used by Q3128 Natural Materials (H 50, drop I9589); Q3128 Natural Materials (H 50, drop I9592); Q7003 Zapped Giants (AH 48, drop I18956); Q7725 Again With the Zapped Giants (AH 55, drop I18956)
+- N14638 Zapped Wave Strider [AH 48]: no source has a spawn (Questie row has no points). Used by Q7003 Zapped Giants (AH 48, drop I18956); Q7725 Again With the Zapped Giants (AH 55, drop I18956)
+- N14639 Zapped Deep Strider [AH 48]: no source has a spawn (Questie row has no points). Used by Q7003 Zapped Giants (AH 48, drop I18956); Q7725 Again With the Zapped Giants (AH 55, drop I18956)
+- N14640 Zapped Cliff Giant [AH 48]: no source has a spawn (Questie row has no points). Used by Q3128 Natural Materials (H 50, drop I9589); Q3128 Natural Materials (H 50, drop I9592); Q7003 Zapped Giants (AH 48, drop I18956); Q7725 Again With the Zapped Giants (AH 55, drop I18956)
+- N10439 Ramstein the Gorger [AH 50]: no source has a spawn (Questie row has no points). Used by Q5063 Cap of the Scarlet Savant (AH 60, drop I12735); Q5067 Leggings of Arcana (AH 50, drop I12735); Q5068 Breastplate of Bloodthirst (AH 60, drop I12735); Q5166 Breastplate of the Chromatic Flight (AH 60, drop I12735); +8 more
+- N252865 Skyborne Test [A 52]: no source has a spawn (Questie row has no points). Used by Q91497 Seals of the Sin'dorei (H 53, drop I246722); Q96609 A Taste of Home (A 52, drop I274966)
+- N11075 Cauldron Lord Bilemaw [A 53]: no source has a spawn (Questie row has no points). Used by Q5216 Target: Felstone Field (A 53, drop I13194); Q5221 Dalson's Tears Cauldron (AH 55, drop I13356); Q5224 Writhing Haunt Cauldron (AH 55, drop I13356); Q5229 Target: Felstone Field (H 53, drop I13194)
+- N11076 Cauldron Lord Razarch [AH 53]: no source has a spawn (Questie row has no points). Used by Q5218 Felstone Field Cauldron (AH 53, drop I13357); Q5222 Target: Writhing Haunt (A 55, drop I13197); Q5233 Target: Writhing Haunt (H 55, drop I13197)
+- N11077 Cauldron Lord Malvinious [AH 53]: no source has a spawn (Questie row has no points). Used by Q5218 Felstone Field Cauldron (AH 53, drop I13357); Q5219 Target: Dalson's Tears (A 55, drop I13195); Q5231 Target: Dalson's Tears (H 55, drop I13195)
+- N244129 Legashi Rogue [AH 53]: no source has a spawn (Questie row has no points). Used by Q86925 Toil and Trouble (AH 53, drop I235645)
+- N9683 Lar'korwi Mate [AH 53]: no source has a spawn (Questie row has no points). Used by Q4291 The Scent of Lar'korwi (AH 53, drop I11509); Q4300 Bone-Bladed Weapons (H 52, drop I11477)
+- O249 Crate of Foodstuffs [AH 53]: no source has a spawn (Questie row has no points). Used by Q3881 Expedition Salvation (AH 53, drop I11113)
+- O251 Research Equipment [AH 53]: no source has a spawn (Questie row has no points). Used by Q3881 Expedition Salvation (AH 53, drop I11113)
+- N13279 Discordant Surge [A 55]: no source has a spawn (Questie row has no points). Used by Q5144 Elemental Leatherworking (A 55, drop I7079); Q5146 Elemental Leatherworking (H 55, drop I7079); Q6804 Poisoned Water (AH 56, drop I17309); Q8497 Desert Survival Kits (A 60, drop I7079); +16 more
+- N15204 High Marshal Whirlaxis [A 55]: no source has a spawn (Questie row has no points). Used by Q5144 Elemental Leatherworking (A 55, drop I7081); Q5146 Elemental Leatherworking (H 55, drop I7081); Q8352 Scepter of the Council (AH 60, drop I20515); Q8364 Abyssal Scepters (AH 60, drop I20515); +3 more
+- N15207 The Duke of Fathoms [A 55]: no source has a spawn (Questie row has no points). Used by Q5144 Elemental Leatherworking (A 55, drop I7079); Q5146 Elemental Leatherworking (H 55, drop I7079); Q8341 Lords of the Council (AH 60, drop I20514); Q8342 Twilight Ring of Lordship (AH 60, drop I20514); +20 more
+- N15211 Azure Templar [A 55]: no source has a spawn (Questie row has no points). Used by Q5144 Elemental Leatherworking (A 55, drop I7079); Q5146 Elemental Leatherworking (H 55, drop I7079); Q8332 Dukes of the Council (AH 60, drop I20513); Q8333 Medallion of Station (AH 60, drop I20513); +20 more
+- N15212 Hoary Templar [A 55]: no source has a spawn (Questie row has no points). Used by Q5144 Elemental Leatherworking (A 55, drop I7081); Q5146 Elemental Leatherworking (H 55, drop I7081); Q8332 Dukes of the Council (AH 60, drop I20513); Q8333 Medallion of Station (AH 60, drop I20513); +5 more
+- N15220 The Duke of Zephyrs [A 55]: no source has a spawn (Questie row has no points). Used by Q5144 Elemental Leatherworking (A 55, drop I7081); Q5146 Elemental Leatherworking (H 55, drop I7081); Q8341 Lords of the Council (AH 60, drop I20514); Q8342 Twilight Ring of Lordship (AH 60, drop I20514); +5 more
+- N15305 Lord Skwol [A 55]: no source has a spawn (Questie row has no points). Used by Q5144 Elemental Leatherworking (A 55, drop I7079); Q5146 Elemental Leatherworking (H 55, drop I7079); Q8352 Scepter of the Council (AH 60, drop I20515); Q8364 Abyssal Scepters (AH 60, drop I20515); +18 more
+- O181108 Truesilver Deposit [A 55]: no source has a spawn (Questie row has no points). Used by Q4104 Salve via Mining (A 55, drop I11513); Q4109 Salve via Mining (H 55, drop I11513); Q5883 Salve via Mining (A 55, drop I11513); Q5888 Salve via Mining (H 55, drop I11513)
+- O181109 Gold Vein [A 55]: no source has a spawn (Questie row has no points). Used by Q4104 Salve via Mining (A 55, drop I11513); Q4109 Salve via Mining (H 55, drop I11513); Q5883 Salve via Mining (A 55, drop I11513); Q5888 Salve via Mining (H 55, drop I11513)
+- O176150 Musty Tome [AH 56]: open-world source exists. Used by Q5154 The Annals of Darrowshire (AH 56, drop I12900). Fill: cMaNGOS dump 10 pts (Alterac Mountains (1416) 79.7,7.0) via refresh_spawns.lua (dump)
+- N262539 Forlorn Ghost [AH 57]: no source has a spawn (Questie row has no points). Used by Q95380 A Prolific Source (AH 57, drop I273008)
+- N270191 Fallen Skyborne [AH 57]: open-world source exists. Used by Q7790 River Ends (AH 57, giver). Fill: Questie Forever WESTERN_PLAGUELANDS 1, EASTERN_PLAGUELANDS 1 via nothing yet: a classic quest uses it; only a full build_questdb.lua Questie gap-fill adds it
+- O668183 Argent Wayfinder [AH 57]: open-world source exists. Used by Q7790 River Ends (AH 57, ender). Fill: Questie Forever WESTERN_PLAGUELANDS 1, EASTERN_PLAGUELANDS 1 via nothing yet: a classic quest uses it; only a full build_questdb.lua Questie gap-fill adds it
+- N11078 Cauldron Lord Soulwrath [A 58]: no source has a spawn (Questie row has no points). Used by Q5225 Target: Gahrron's Withering (A 58, drop I13196); Q5227 Gahrron's Withering Cauldron (AH 58, drop I13354); Q5235 Target: Gahrron's Withering (H 58, drop I13196)
+- N1800 Cold Wraith [AH 58]: no source has a spawn (Questie row has no points). Used by Q5227 Gahrron's Withering Cauldron (AH 58, drop I13354)
+- N1801 Blood Wraith [AH 58]: no source has a spawn (Questie row has no points). Used by Q5227 Gahrron's Withering Cauldron (AH 58, drop I13354)
+- N4476 Screaming Haunt [AH 58]: no source has a spawn (Questie row has no points). Used by Q5227 Gahrron's Withering Cauldron (AH 58, drop I13354)
+- N263919 Searshrike Wormwing [AH 59]: no source has a spawn (Questie row has no points). Used by Q91883 Spear of the Skylord (AH 59, drop I268998)
+- N10264 Solakar Flamewreath [A 60]: no source has a spawn (Questie row has no points). Used by Q6569 Oculus Illusions (H 60, drop I16786); Q8955 Anthion's Parting Words (A 60, drop I16695); Q9019 Anthion's Parting Words (H 60, drop I16695); Q84183 Anthion's Parting Words (A 60, drop I16695); +1 more
+- N10339 Gyth [AH 60]: no source has a spawn (Questie row has no points). Used by Q5166 Breastplate of the Chromatic Flight (AH 60, drop I12871); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12871); Q8957 Anthion's Parting Words (H 60, drop I16669); Q84192 Anthion's Parting Words (H 60, drop I16669); +1 more
+- N10442 Chromatic Whelp [AH 60]: no source has a spawn (Questie row has no points). Used by Q5166 Breastplate of the Chromatic Flight (AH 60, drop I12607); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12607); Q7628 Doomsday Candle (AH 60, drop I15416)
+- N10447 Chromatic Dragonspawn [AH 60]: no source has a spawn (Questie row has no points). Used by Q5166 Breastplate of the Chromatic Flight (AH 60, drop I12607); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12607); Q7628 Doomsday Candle (AH 60, drop I15416)
+- N10683 Rookery Hatcher [AH 60]: no source has a spawn (Questie row has no points). Used by Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416)
+- N10808 Timmy the Cruel [AH 60]: no source has a spawn (Questie row has no points). Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8933 Just Compensation (A 60, drop I16724); Q84166 Just Compensation (A 60, drop I16724); Q97412 Just Compensation (H 60, drop I16724)
+- N10813 Balnazzar [AH 60]: no source has a spawn (Questie row has no points). Used by Q5262 The Truth Comes Crashing Down (AH 60, drop I13250); Q8954 Anthion's Parting Words (A 60, drop I16725); Q84182 Anthion's Parting Words (A 60, drop I16725); Q97413 Anthion's Parting Words (H 60, drop I16725)
+- N11284 Dark Shade [A 60]: no source has a spawn (Questie row has no points). Used by Q8910 An Earnest Proposition (A 60, drop I16710); Q8917 An Earnest Proposition (H 60, drop I16710); Q84152 An Earnest Proposition (A 60, drop I16710); Q84159 An Earnest Proposition (H 60, drop I16710)
+- N11583 Nefarian [A 60]: no source has a spawn (Questie row has no points). Used by Q7781 The Lord of Blackrock (A 60, drop I19003); Q7783 The Lord of Blackrock (H 60, drop I19002); Q8730 Nefarius's Corruption (AH 60, drop I21138)
+- N11602 Irondeep Skullthumper [AH 60]: no source has a spawn (Questie row has no points). Used by Q8249 Junkboxes Needed (AH 60, drop I16885)
+- N12128 Crimson Elite [A 60]: no source has a spawn (Questie row has no points). Used by Q8933 Just Compensation (A 60, drop I16723); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84166 Just Compensation (A 60, drop I16723); Q97412 Just Compensation (H 60, drop I16723)
+- N12739 Onyxia's Elite Guard [AH 60]: no source has a spawn (Questie row has no points). Used by Q7628 Doomsday Candle (AH 60, drop I15416)
+- N14524 Vartrus the Ancient [AH 60]: no source has a spawn (Questie row has no points). Used by Q7632 The Ancient Leaf (AH 60, ender); Q7633 An Introduction (AH 60, giver); Q7633 An Introduction (AH 60, ender); Q7636 Stave of the Ancients (AH 60, giver); +1 more
+- N14530 Solenor the Slayer [AH 60]: no source has a spawn (Questie row has no points). Used by Q7636 Stave of the Ancients (AH 60, drop I18954)
+- N14533 Simone the Seductress [AH 60]: no source has a spawn (Questie row has no points). Used by Q7636 Stave of the Ancients (AH 60, drop I18952)
+- N14534 Klinfran the Crazed [AH 60]: no source has a spawn (Questie row has no points). Used by Q7636 Stave of the Ancients (AH 60, drop I18953)
+- N14535 Artorius the Doombringer [AH 60]: no source has a spawn (Questie row has no points). Used by Q7636 Stave of the Ancients (AH 60, drop I18955)
+- N15206 The Duke of Cynders [AH 60]: no source has a spawn (Questie row has no points). Used by Q8341 Lords of the Council (AH 60, drop I20514); Q8342 Twilight Ring of Lordship (AH 60, drop I20514); Q8348 Signet of the Dukes (AH 60, drop I20514); Q8363 Abyssal Signets (AH 60, drop I20514); +2 more
+- N15208 The Duke of Shards [AH 60]: no source has a spawn (Questie row has no points). Used by Q8341 Lords of the Council (AH 60, drop I20514); Q8342 Twilight Ring of Lordship (AH 60, drop I20514); Q8348 Signet of the Dukes (AH 60, drop I20514); Q8363 Abyssal Signets (AH 60, drop I20514); +1 more
+- N15209 Crimson Templar [AH 60]: no source has a spawn (Questie row has no points). Used by Q8332 Dukes of the Council (AH 60, drop I20513); Q8333 Medallion of Station (AH 60, drop I20513); Q8361 Abyssal Contacts (AH 60, drop I20513); Q8362 Abyssal Crests (AH 60, drop I20513); +1 more
+- N15215 Mistress Natalia Mar'alith [AH 60]: no source has a spawn (Questie row has no points). Used by Q8306 Into The Maw of Madness (AH 60, kill)
+- N15307 Earthen Templar [AH 60]: no source has a spawn (Questie row has no points). Used by Q8332 Dukes of the Council (AH 60, drop I20513); Q8333 Medallion of Station (AH 60, drop I20513); Q8361 Abyssal Contacts (AH 60, drop I20513); Q8362 Abyssal Crests (AH 60, drop I20513); +1 more
+- N16031 Ysida Harmon [AH 60]: no source has a spawn (Questie row has no points). Used by Q8945 Dead Man's Plea (AH 60, ender); Q8945 Dead Man's Plea (AH 60, kill); Q8946 Proof of Life (AH 60, giver)
+- N1853 Darkmaster Gandling [A 60]: no source has a spawn (Questie row has no points). Used by Q8999 Saving the Best for Last (A 60, drop I16720); Q9000 Saving the Best for Last (A 60, drop I16677); Q9001 Saving the Best for Last (A 60, drop I16686); Q9002 Saving the Best for Last (A 60, drop I16727); +30 more
+- N261023 Bonzo "The Brain" Greasepit [AH 60]: no source has a spawn (Questie row has no points). Used by Q84211 Poacher's Den (AH 60, drop I226698); Q84211 Poacher's Den (AH 60, drop I226699)
+- N261027 Liu the Lookout [AH 60]: no source has a spawn (Questie row has no points). Used by Q84211 Poacher's Den (AH 60, drop I226698); Q84211 Poacher's Den (AH 60, drop I226699)
+- N261028 Cadrya Balen [AH 60]: no source has a spawn (Questie row has no points). Used by Q84211 Poacher's Den (AH 60, drop I226698); Q84211 Poacher's Den (AH 60, drop I226699)
+- N261365 Brimstone Bellman [AH 60]: no source has a spawn (Questie row has no points). Used by Q84211 Poacher's Den (AH 60, drop I226698); Q84211 Poacher's Den (AH 60, drop I226699)
+- N261531 Gaznik Gearsnaps [AH 60]: no source has a spawn (Questie row has no points). Used by Q84211 Poacher's Den (AH 60, drop I226698); Q84211 Poacher's Den (AH 60, drop I226699)
+- N261809 Nanaya [AH 60]: no source has a spawn (Questie row has no points). Used by Q96088 In Demand - Titan Relics (AH 0, drop I272028)
+- N265760 Swift Umber Galestrider [AH 60]: open-world source exists. Used by Q99216 An Epic Ride (AH 60, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N265761 Swift Stormy Galestrider [AH 60]: open-world source exists. Used by Q99216 An Epic Ride (AH 60, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N265762 Swift Empyrean Galestrider [AH 60]: open-world source exists. Used by Q99216 An Epic Ride (AH 60, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- O175964 Skin of Shadow [AH 60]: no source has a spawn (Questie row has no points). Used by Q5068 Breastplate of Bloodthirst (AH 60, drop I12753); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12753); Q7484 Libram of Focus (AH 60, drop I12753); Q8829 The Ultimate Deception (AH 60, drop I12753)
+- N251374 Windshaper Boro [H 2]: open-world source exists. Used by Q92466 Call of Earth (H 4, giver); Q92466 Call of Earth (H 4, ender); Q92467 Call of Earth (H 4, giver); Q92468 Call of Earth (H 4, ender); +1 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- O337 Water Pitcher [H 3]: no source has a spawn (Questie row has no points). Used by Q753 A Humble Task (H 3, drop I4755)
+- N251166 Minor Manifestation of Earth [H 4]: open-world source exists. Used by Q92467 Call of Earth (H 4, ender); Q92468 Call of Earth (H 4, giver). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251487 Ventaari Brightwish [H 4]: open-world source exists. Used by Q92598 The Gift of Skysight (H 4, giver); Q92598 The Gift of Skysight (H 4, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N252076 High Priestess Lorthuna [H 4]: open-world source exists. Used by Q92466 Call of Earth (H 4, drop I251924). Fill: Questie Forever ZEPHRAS_ISLE 2 (no map transform)
+- N252077 Skypriest Aanders [H 4]: open-world source exists. Used by Q92466 Call of Earth (H 4, drop I251924). Fill: Questie Forever ZEPHRAS_ISLE 2 (no map transform)
+- N252157 Al'Aketh Cutthroat [H 4]: no source has a spawn (Questie row has no points). Used by Q92466 Call of Earth (H 4, drop I251924)
+- N264712 High Priestess Lorthuna [H 4]: no source has a spawn (Questie row has no points). Used by Q92466 Call of Earth (H 4, drop I251924)
+- O460001 Elemental Convergence [H 4]: open-world source exists. Used by Q92598 The Gift of Skysight (H 4, object). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N251902 Illaya Amberwind [H 6]: open-world source exists. Used by Q92514 Welcome to Shen'dar Village (H 6, kill); Q92595 The Windshapers (H 6, giver); Q92595 The Windshapers (H 6, ender); Q92595 The Windshapers (H 6, kill); +2 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N257521 High Order Apprentice [H 6]: open-world source exists. Used by Q94411 Meddlesome Mages (H 6, kill). Fill: Questie Forever ZEPHRAS_ISLE 36 (no map transform)
+- N254344 Endaria Mistgaze [H 9]: open-world source exists. Used by Q93736 Unwelcome Spirits (H 9, giver); Q93736 Unwelcome Spirits (H 9, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N256083 Riaani Nightwind [H 9]: open-world source exists. Used by Q93735 The Broken Construct (H 9, ender); Q93737 The Broken Construct (H 9, giver); Q93737 The Broken Construct (H 9, ender); Q93737 The Broken Construct (H 9, kill); +1 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N256247 Belathaan Brightwish [H 9]: open-world source exists. Used by Q93746 A Firm Response (H 9, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- O616466 Construct Parts [H 9]: open-world source exists. Used by Q93737 The Broken Construct (H 9, drop I260883). Fill: Questie Forever ZEPHRAS_ISLE 14 (no map transform)
+- O616467 Construct Parts [H 9]: open-world source exists. Used by Q93737 The Broken Construct (H 9, drop I260880). Fill: Questie Forever ZEPHRAS_ISLE 6 (no map transform)
+- O616468 Construct Parts [H 9]: open-world source exists. Used by Q93737 The Broken Construct (H 9, drop I260881). Fill: Questie Forever ZEPHRAS_ISLE 6 (no map transform)
+- N252382 Sessaria Skystride [H 10]: open-world source exists. Used by Q97243 Call of Fire (H 10, giver); Q97257 Call of Fire (H 10, ender). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N254082 Aarnor Galestrike [H 10]: open-world source exists. Used by Q97243 Call of Fire (H 10, giver); Q97243 Call of Fire (H 10, giver). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N268592 Olariaan Swiftburn [H 10]: open-world source exists. Used by Q97243 Call of Fire (H 10, ender); Q97244 Call of Fire (H 10, giver); Q97244 Call of Fire (H 10, ender); Q97245 Call of Fire (H 10, giver); +2 more. Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N268602 Skypriest Faladiel [H 10]: open-world source exists. Used by Q97244 Call of Fire (H 10, drop I277267). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N268605 Kuramaa [H 10]: open-world source exists. Used by Q97245 Call of Fire (H 10, drop I277269). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N268679 Brazier of Eternal Flame [H 10]: open-world source exists. Used by Q97257 Call of Fire (H 10, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N268762 Brazier of Offering [H 10]: open-world source exists. Used by Q97257 Call of Fire (H 10, kill). Fill: Questie Forever ZEPHRAS_ISLE 1 (no map transform)
+- N6390 Ulag the Cleaver [H 10]: no source has a spawn (Questie row has no points). Used by Q1819 Ulag the Cleaver (H 10, kill)
+- N250287 Tarnished Exemplar [H 12]: no source has a spawn (Questie row has no points). Used by Q94440 A Lesson in Divinity (H 12, drop I264693)
+- N12297 Cured Gazelle [H 14]: no source has a spawn (Questie row has no points). Used by Q6129 Curing the Sick (H 14, kill)
+- N9456 Warlord Krom'zar [H 14]: no source has a spawn (Questie row has no points). Used by Q855 Centaur Bracers (H 14, drop I5030)
+- N9523 Kolkar Stormseer [H 14]: no source has a spawn (Questie row has no points). Used by Q855 Centaur Bracers (H 14, drop I5030)
+- N9524 Kolkar Invader [H 14]: no source has a spawn (Questie row has no points). Used by Q855 Centaur Bracers (H 14, drop I5030)
+- N1892 Moonrage Watcher [H 15]: no source has a spawn (Questie row has no points). Used by Q99 Arugal's Folly (H 15, drop I3218)
+- N1893 Moonrage Sentry [H 15]: no source has a spawn (Questie row has no points). Used by Q99 Arugal's Folly (H 15, drop I3218)
+- N1896 Moonrage Elder [H 15]: no source has a spawn (Questie row has no points). Used by Q99 Arugal's Folly (H 15, drop I3218)
+- N3529 Moonrage Armorer [H 15]: no source has a spawn (Questie row has no points). Used by Q99 Arugal's Folly (H 15, drop I3218)
+- N3531 Moonrage Tailor [H 15]: no source has a spawn (Questie row has no points). Used by Q99 Arugal's Folly (H 15, drop I3218)
+- N3533 Moonrage Leatherworker [H 15]: no source has a spawn (Questie row has no points). Used by Q99 Arugal's Folly (H 15, drop I3218)
+- O181248 Copper Vein [H 20]: no source has a spawn (Questie row has no points). Used by Q889 Spirit of the Wind (H 20, drop I5075); Q5042 Agamaggan's Strength (H 20, drop I5075); Q5043 Agamaggan's Agility (H 20, drop I5075); Q5044 Wisdom of Agamaggan (H 20, drop I5075); +3 more
+- O181249 Tin Vein [H 20]: no source has a spawn (Questie row has no points). Used by Q889 Spirit of the Wind (H 20, drop I5075); Q5042 Agamaggan's Strength (H 20, drop I5075); Q5043 Agamaggan's Agility (H 20, drop I5075); Q5044 Wisdom of Agamaggan (H 20, drop I5075); +3 more
+- O190483 Document Chest [H 28]: no source has a spawn (Questie row has no points). Used by Q5064 Grimtotem Spying (H 28, drop I12766)
+- O190484 Document Chest [H 28]: no source has a spawn (Questie row has no points). Used by Q5064 Grimtotem Spying (H 28, drop I12768)
+- N13155 Deathstalker Agent [H 31]: open-world source exists. Used by Q95663 Dragonmaw Rumors (H 31, ender); Q95682 Open the Maw (H 31, giver); Q95682 Open the Maw (H 31, ender). Fill: Questie Forever WETLANDS 1 via nothing yet: refresh_forever.lua fills objective rows only, this is a giver or ender
+- N253446 Haggard Bones [H 40]: open-world source exists. Used by Q92894 Bone Raising (H 40, kill); Q93062 Bone Burying (H 42, kill). Fill: Questie Forever SHEN_DRALAS 36 (no map transform)
+- N4405 Muckshell Razorclaw [H 40]: no source has a spawn (Questie row has no points). Used by Q1261 Marg Speaks (H 40, drop I5942); Q1262 Report to Zor (H 40, drop I5942)
+- O581734 Valley Bone [H 42]: open-world source exists. Used by Q92844 Mountain of Bones (H 42, drop I254663). Fill: Questie Forever SHEN_DRALAS 62 (no map transform)
+- O581737 Valley Bone [H 42]: open-world source exists. Used by Q92844 Mountain of Bones (H 42, drop I254663). Fill: Questie Forever SHEN_DRALAS 61 (no map transform)
+- O581738 Valley Bones [H 42]: open-world source exists. Used by Q92844 Mountain of Bones (H 42, drop I254663). Fill: Questie Forever SHEN_DRALAS 63 (no map transform)
+- O581739 Valley Bones [H 42]: open-world source exists. Used by Q92844 Mountain of Bones (H 42, drop I254663). Fill: Questie Forever SHEN_DRALAS 67 (no map transform)
+- O582187 Petrified Tree [H 42]: open-world source exists. Used by Q92847 Corrupting Tears (H 42, drop I254841). Fill: Questie Forever SHEN_DRALAS 19 (no map transform)
+- N253524 Bristleback Nomad [H 43]: open-world source exists. Used by Q93066 Bristleback Retreat (H 43, kill). Fill: Questie Forever SHEN_DRALAS 56 (no map transform)
+- N253525 Bristleback Thornweaver [H 43]: open-world source exists. Used by Q93066 Bristleback Retreat (H 43, kill). Fill: Questie Forever SHEN_DRALAS 39 (no map transform)
+- N253526 Bristleback Skullcrusher [H 43]: open-world source exists. Used by Q93066 Bristleback Retreat (H 43, kill). Fill: Questie Forever SHEN_DRALAS 62 (no map transform)
+- N253851 Hagiak [H 43]: open-world source exists. Used by Q93066 Bristleback Retreat (H 43, ender). Fill: Questie Forever SHEN_DRALAS 1 (no map transform)
+- N254040 Rokren [H 43]: open-world source exists. Used by Q93125 Going Home (H 43, giver). Fill: Questie Forever SHEN_DRALAS 1 (no map transform)
+- N260215 Scout Reynolds [H 43]: no source has a spawn (Questie row has no points). Used by Q95882 WANTED: Scoutmaster Vargas (H 43, drop I268581)
+- N7808 Marauding Owlbeast [H 50]: no source has a spawn (Questie row has no points). Used by Q3128 Natural Materials (H 50, drop I9591); Q3128 Natural Materials (H 50, drop I9592)
+- N9621 Gargantuan Ooze [H 55]: no source has a spawn (Questie row has no points). Used by Q4642 Melding of Influences (H 55, drop I12291)
+- N11701 Mor'vek [H 60]: no source has a spawn (Questie row has no points). Used by Q94399 Ravasaur Provisions (H 60, giver); Q94399 Ravasaur Provisions (H 60, ender)
+- N279811 Young Diemetradon [H 60]: no source has a spawn (Questie row has no points). Used by Q94399 Ravasaur Provisions (H 60, drop I264360)
 
 #### (b) Summoned, event or escort
 
-- N10043 Ribbly's Crony [AH 1]: event quest Q7946 (Darkmoon Faire). Used by Q4295 Rocknot's Ale (AH 1, drop I11325); Q7946 Spawn of Jubjub (AH 1, drop I11325)
-- N8895 Anvilrage Officer [AH 1]: event quest Q7946 (Darkmoon Faire). Used by Q4082 KILL ON SIGHT: High Ranking Dark Iron Officials (H 54, kill); Q4295 Rocknot's Ale (AH 1, drop I11325); Q7946 Spawn of Jubjub (AH 1, drop I11325)
-- N9545 Grim Patron [AH 1]: event quest Q7946 (Darkmoon Faire). Used by Q4295 Rocknot's Ale (AH 1, drop I11325); Q7946 Spawn of Jubjub (AH 1, drop I11325)
-- N9547 Guzzling Patron [AH 1]: event quest Q7946 (Darkmoon Faire). Used by Q4295 Rocknot's Ale (AH 1, drop I11325); Q7946 Spawn of Jubjub (AH 1, drop I11325)
-- N9554 Hammered Patron [AH 1]: event quest Q7946 (Darkmoon Faire). Used by Q4295 Rocknot's Ale (AH 1, drop I11325); Q7946 Spawn of Jubjub (AH 1, drop I11325)
-- O165738 Dark Iron Ale Mug [AH 1]: event quest Q7946 (Darkmoon Faire). Used by Q4295 Rocknot's Ale (AH 1, drop I11325); Q7946 Spawn of Jubjub (AH 1, drop I11325)
-- O165739 Grim Guzzler Boar [AH 1]: event quest Q7946 (Darkmoon Faire). Used by Q4295 Rocknot's Ale (AH 1, drop I11325); Q7946 Spawn of Jubjub (AH 1, drop I11325)
-- N4855 Stonevault Brawler [AH 42]: event quest Q7895 (Darkmoon Faire). Used by Q1192 Indurium Ore (AH 42, drop I5833); Q7895 Whirring Bronze Gizmo (AH 60, drop I4375)
-- N14697 Lumbering Horror [A 50]: event quest Q9094 (Scourge Invasion). Used by Q9094 Argent Dawn Gloves (A 60, drop I22484); Q9153 Under the Shadow (AH 60, drop I22484); Q9317 Consecrated Sharpening Stones (A 60, drop I22484); Q9318 Blessed Wizard Oil (A 0, drop I22484); +9 more
-- N16141 Ghoul Berserker [A 50]: event quest Q9094 (Scourge Invasion). Used by Q9094 Argent Dawn Gloves (A 60, drop I22484); Q9153 Under the Shadow (AH 60, drop I22484); Q9317 Consecrated Sharpening Stones (A 60, drop I22484); Q9318 Blessed Wizard Oil (A 0, drop I22484); +9 more
-- N16143 Shadow of Doom [A 50]: event quest Q9085 (Scourge Invasion). Used by Q9085 Shadows of Doom (AH 60, kill); Q9094 Argent Dawn Gloves (A 60, drop I22484); Q9153 Under the Shadow (AH 60, drop I22484); Q9317 Consecrated Sharpening Stones (A 60, drop I22484); +10 more
-- N16298 Spectral Soldier [A 50]: event quest Q9094 (Scourge Invasion). Used by Q9094 Argent Dawn Gloves (A 60, drop I22484); Q9153 Under the Shadow (AH 60, drop I22484); Q9317 Consecrated Sharpening Stones (A 60, drop I22484); Q9318 Blessed Wizard Oil (A 0, drop I22484); +9 more
-- N16299 Skeletal Shocktrooper [A 50]: event quest Q9094 (Scourge Invasion). Used by Q9094 Argent Dawn Gloves (A 60, drop I22484); Q9153 Under the Shadow (AH 60, drop I22484); Q9317 Consecrated Sharpening Stones (A 60, drop I22484); Q9318 Blessed Wizard Oil (A 0, drop I22484); +9 more
-- N16379 Spirit of the Damned [A 50]: event quest Q9094 (Scourge Invasion). Used by Q9094 Argent Dawn Gloves (A 60, drop I22484); Q9153 Under the Shadow (AH 60, drop I22484); Q9317 Consecrated Sharpening Stones (A 60, drop I22484); Q9318 Blessed Wizard Oil (A 0, drop I22484); +9 more
-- N16380 Bone Witch [A 50]: event quest Q9094 (Scourge Invasion). Used by Q9094 Argent Dawn Gloves (A 60, drop I22484); Q9153 Under the Shadow (AH 60, drop I22484); Q9317 Consecrated Sharpening Stones (A 60, drop I22484); Q9318 Blessed Wizard Oil (A 0, drop I22484); +9 more
+- N12138 Lunaclaw [A 6]: server summons it (event). Used by Q92553 Restocking the Larders (A 6, drop I6889)
+- N4263 Deepmoss Hatchling [A 7]: server summons it (spell 6629). Used by Q4161 Recipe of the Kaldorei (A 7, drop I5465)
+- N583 Defias Ambusher [A 9]: server summons it (creature_movement). Used by Q83 Red Linen Goods (A 9, drop I1019)
+- N6866 Defias Bodyguard [A 9]: server summons it (eventai). Used by Q83 Red Linen Goods (A 9, drop I1019)
+- N5676 Summoned Voidwalker [A 10]: server summons it (event). Used by Q1471 The Binding (H 10, kill); Q1504 The Binding (H 11, kill); Q1689 The Binding (A 10, kill)
+- O103574 Filled Containment Coffer [A 16]: server summons it (spell 9010). Used by Q1920 Investigate the Blue Recluse (A 16, drop I7292); Q1960 Investigate the Alchemist Shop (H 16, drop I7292)
+- N3654 Mutanus the Devourer [AH 17]: server summons it (spell 24624). Used by Q1486 Deviate Hides (AH 17, drop I6443); Q6981 The Glowing Shard (AH 26, drop I10441)
+- O10076 Scrying Bowl [A 17]: server summons it (spell 5809). Used by Q944 The Master's Glaive (A 17, ender); Q949 The Twilight Camp (A 17, giver)
+- N3257 Ishamuhale [AH 18]: server summons it (event). Used by Q865 Raptor Horns (AH 18, drop I5055); Q869 Raptor Thieves (H 13, drop I5062); Q882 Ishamuhale (H 19, drop I5101)
+- O177624 Xabraxxis' Demon Bag [A 18]: server summons it (spell 19127). Used by Q4763 The Blackwood Corrupted (A 18, drop I12355)
+- N3694 Sentinel Selarin [A 19]: server summons it (quest_end). Used by Q990 Trek to Ashenvale (A 19, giver); Q8528 The Alliance Needs Spotted Yellowtail! (AH 60, drop I6887); Q8529 The Alliance Needs More Spotted Yellowtail! (AH 60, drop I6887); Q8613 The Horde Needs Spotted Yellowtail! (AH 60, drop I6887); +1 more
+- N5677 Summoned Succubus [A 20]: server summons it (event). Used by Q1474 The Binding (H 20, kill); Q1513 The Binding (H 20, kill); Q1739 The Binding (A 20, kill)
+- N5895 Minor Manifestation of Water [A 23]: server summons it (relay). Used by Q96 Call of Water (H 23, giver); Q100 Call of Water (H 23, ender); Q94503 Call of Water (A 23, ender); Q94505 Call of Water (A 23, giver)
+- O19021 Rusty Chest [A 28]: server summons it (spell 6464). Used by Q1027 Raene's Cleansing (A 28, drop I5519); Q94233 Craftsman's Writ: Practice Lock (AH 60, drop I6712)
+- N314 Eliza [A 30]: server summons it (quest_end). Used by Q253 Bride of the Embalmer (A 30, drop I2382)
+- N6268 Summoned Felhunter [AH 30]: server summons it (event). Used by Q1795 The Binding (AH 30, kill)
+- N1755 Marzon the Silent Blade [A 31]: server summons it (creature_movement). Used by Q434 The Attack! (A 31, kill)
+- N12976 Kolkar Waylayer [A 32]: server summons it (creature_movement). Used by Q1384 Raid on the Kolkar (A 32, drop I6079)
+- N12977 Kolkar Ambusher [A 32]: server summons it (creature_movement). Used by Q1384 Raid on the Kolkar (A 32, drop I6079)
+- N4504 Frostmaw [A 34]: server summons it (event). Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I3720); Q1136 Frostmaw (H 37, drop I5811)
+- N11937 Demon Portal Guardian [AH 37]: server summons it (go_template_use). Used by Q4783 Components for the Enchanted Gold Bloodrobe (AH 37, drop I6990); Q5581 Portals of the Legion (H 38, kill)
+- N2674 Advanced Target Dummy [AH 37]: server summons it (spell 4072). Used by Q714 Gyro... What? (AH 37, drop I4389); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8588 The Horde Needs Heavy Leather! (AH 60, drop I4234); Q8589 The Horde Needs More Heavy Leather! (AH 60, drop I4234); +2 more
+- N12369 Lord Kragaru [AH 38]: server summons it (go_use). Used by Q6027 Book of the Ancients (AH 38, drop I15803); Q6142 Clam Bait (H 35, drop I15924)
+- N2919 Fam'retor Guardian [A 39]: server summons it (quest_start). Used by Q778 This Is Going to Be Hard (AH 45, drop I4847); Q2258 Badlands Reagent Run (H 39, drop I7848); Q2500 Badlands Reagent Run (A 39, drop I7848)
+- N6549 Demon of the Orb [AH 40]: server summons it (spell 9097). Used by Q1955 The Exorcism (AH 40, kill); Q4961 Cleansing of the Orb of Orahil (AH 40, kill)
+- N6550 Mana Surge [AH 40]: server summons it (quest_start). Used by Q1957 Mana Surges (AH 40, kill)
+- O103662 Bolt Charged Bramble [AH 40]: server summons it (spell 9056). Used by Q1948 Items of Power (AH 40, drop I7272)
+- N5402 Khan Hratha [AH 42]: server summons it (event). Used by Q1380 Khan Hratha (AH 42, drop I6077); Q1381 Khan Hratha (AH 42, drop I6077); Q96222 Khan Hratha (AH 42, drop I6077)
+- N2937 Dagun the Ravenous [A 44]: server summons it (event). Used by Q735 The Star, the Hand and the Heart (A 44, drop I4641); Q736 The Star, the Hand and the Heart (H 44, drop I4641)
+- N8612 Screecher Spirit [AH 44]: server summons it (spell 12699). Used by Q3520 Screecher Spirits (AH 44, kill)
+- N1511 Enraged Silverback Gorilla [AH 45]: server summons it (quest_end). Used by Q349 Stranglethorn Fever (AH 45, drop I2799)
+- N1514 Mokk the Savage [AH 45]: server summons it (quest_end). Used by Q348 Stranglethorn Fever (AH 45, drop I2797)
+- N7286 Zul'Farrak Zombie [AH 45]: server summons it (spell 10247). Used by Q3042 Troll Temper (AH 45, drop I9523); Q82084 A Lesson in Literacy (AH 45, drop I221360)
+- N7899 Treasure Hunting Pirate [AH 45]: server summons it (spell 11463). Used by Q2882 Cuergo's Gold (AH 45, drop I9275)
+- N7901 Treasure Hunting Swashbuckler [AH 45]: server summons it (spell 11487). Used by Q2882 Cuergo's Gold (AH 45, drop I9275)
+- N7902 Treasure Hunting Buccaneer [AH 45]: server summons it (spell 11485). Used by Q2882 Cuergo's Gold (AH 45, drop I9275)
+- O142194 Pirate's Treasure! [AH 45]: server summons it (spell 11462). Used by Q2882 Cuergo's Gold (AH 45, ender)
+- N13696 Noxxious Scion [A 47]: server summons it (spell 21883). Used by Q5144 Elemental Leatherworking (A 55, drop I7079); Q5146 Elemental Leatherworking (H 55, drop I7079); Q7029 Vyletongue Corruption (H 47, kill); Q7041 Vyletongue Corruption (A 47, kill); +3 more
+- N8337 Dark Iron Steelshifter [AH 48]: server summons it (creature_movement, spell 12168). Used by Q3443 Forging the Shaft (AH 48, drop I10551)
+- N14697 Lumbering Horror [A 50]: server summons it (spell 28289). Used by Q9094 Argent Dawn Gloves (A 60, drop I22484); Q9153 Under the Shadow (AH 60, drop I22484); Q9317 Consecrated Sharpening Stones (A 60, drop I22484); Q9318 Blessed Wizard Oil (A 0, drop I22484); +9 more
+- N1494 Negolash [AH 50]: server summons it (quest_end). Used by Q618 Facing Negolash (AH 50, drop I3935); Q8554 Facing Negolash (AH 50, drop I3935)
+- N16141 Ghoul Berserker [A 50]: server summons it (spell 28179). Used by Q9094 Argent Dawn Gloves (A 60, drop I22484); Q9153 Under the Shadow (AH 60, drop I22484); Q9317 Consecrated Sharpening Stones (A 60, drop I22484); Q9318 Blessed Wizard Oil (A 0, drop I22484); +9 more
+- N16143 Shadow of Doom [A 50]: server summons it (spell 28250, spell 31315). Used by Q9085 Shadows of Doom (AH 60, kill); Q9094 Argent Dawn Gloves (A 60, drop I22484); Q9153 Under the Shadow (AH 60, drop I22484); Q9317 Consecrated Sharpening Stones (A 60, drop I22484); +10 more
+- N16298 Spectral Soldier [A 50]: server summons it (spell 28175). Used by Q9094 Argent Dawn Gloves (A 60, drop I22484); Q9153 Under the Shadow (AH 60, drop I22484); Q9317 Consecrated Sharpening Stones (A 60, drop I22484); Q9318 Blessed Wizard Oil (A 0, drop I22484); +9 more
+- N16299 Skeletal Shocktrooper [A 50]: server summons it (spell 28177). Used by Q9094 Argent Dawn Gloves (A 60, drop I22484); Q9153 Under the Shadow (AH 60, drop I22484); Q9317 Consecrated Sharpening Stones (A 60, drop I22484); Q9318 Blessed Wizard Oil (A 0, drop I22484); +9 more
+- N16379 Spirit of the Damned [A 50]: server summons it (spell 28290). Used by Q9094 Argent Dawn Gloves (A 60, drop I22484); Q9153 Under the Shadow (AH 60, drop I22484); Q9317 Consecrated Sharpening Stones (A 60, drop I22484); Q9318 Blessed Wizard Oil (A 0, drop I22484); +9 more
+- N16380 Bone Witch [A 50]: server summons it (spell 28291). Used by Q9094 Argent Dawn Gloves (A 60, drop I22484); Q9153 Under the Shadow (AH 60, drop I22484); Q9317 Consecrated Sharpening Stones (A 60, drop I22484); Q9318 Blessed Wizard Oil (A 0, drop I22484); +9 more
 - N16383 Flameshocker [A 50]: event quest Q9094 (Scourge Invasion). Used by Q9094 Argent Dawn Gloves (A 60, drop I22484); Q9153 Under the Shadow (AH 60, drop I22484); Q9317 Consecrated Sharpening Stones (A 60, drop I22484); Q9318 Blessed Wizard Oil (A 0, drop I22484); +9 more
-- N9598 Arei [A 56]: escort quest Q4261. Used by Q4261 Ancient Spirit (A 56, giver)
-- N10319 Blackhand Iron Guard [AH 60]: event quest Q7898 (Darkmoon Faire). Used by Q1193 A Broken Trap (AH 60, drop I15994); Q7898 Thorium Widget (AH 60, drop I15994); Q7942 More Thorium Widgets (AH 60, drop I15994); Q8912 An Earnest Proposition (A 60, drop I16735); +4 more
-- N10398 Thuzadin Shadowcaster [AH 60]: event quest Q7898 (Darkmoon Faire). Used by Q1193 A Broken Trap (AH 60, drop I15994); Q7898 Thorium Widget (AH 60, drop I15994); Q7942 More Thorium Widgets (AH 60, drop I15994); Q8909 An Earnest Proposition (A 60, drop I16697); +12 more
-- N11368 Bloodseeker Bat [AH 60]: event quest Q7903 (Darkmoon Faire). Used by Q7903 Evil Bat Eyes (AH 60, drop I11404); Q7943 More Bat Eyes (AH 60, drop I11404); Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); +3 more
-- N11448 Gordok Warlock [AH 60]: event quest Q7898 (Darkmoon Faire). Used by Q1193 A Broken Trap (AH 60, drop I15994); Q5518 The Gordok Ogre Suit (AH 60, drop I18240); Q5519 The Gordok Ogre Suit (AH 60, drop I18240); Q5525 Free Knot! (AH 60, drop I18250); +5 more
-- N11456 Wildspawn Shadowstalker [AH 60]: event quest Q7898 (Darkmoon Faire). Used by Q1193 A Broken Trap (AH 60, drop I15994); Q7581 The Prison's Bindings (AH 60, drop I18603); Q7898 Thorium Widget (AH 60, drop I15994); Q7942 More Thorium Widgets (AH 60, drop I15994); +1 more
-- N11472 Eldreth Spirit [A 60]: event quest Q8746 (Winter Veil). Used by Q8746 Metzen the Reindeer (H 60, drop I21211); Q8762 Metzen the Reindeer (A 60, drop I21211); Q8950 The Instigator's Enchantment (AH 60, drop I22224)
-- N14750 Gurubashi Bat Rider [AH 60]: event quest Q7903 (Darkmoon Faire). Used by Q7903 Evil Bat Eyes (AH 60, drop I11404); Q7943 More Bat Eyes (AH 60, drop I11404); Q8186 Death's Embrace (AH 60, drop I19814); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +4 more
-- N16431 Cracked Necrotic Crystal [A 60]: event quest Q9292 (Scourge Invasion). Used by Q9292 Cracked Necrotic Crystal (A 60, giver)
-- N3475 Echeyakee [AH 60]: event quest Q7899 (Darkmoon Faire). Used by Q881 Echeyakee (H 16, drop I5100); Q7899 Small Furry Paws (AH 60, drop I5134)
-- N8898 Anvilrage Marshal [AH 60]: event quest Q7898 (Darkmoon Faire). Used by Q1193 A Broken Trap (AH 60, drop I15994); Q7898 Thorium Widget (AH 60, drop I15994); Q7942 More Thorium Widgets (AH 60, drop I15994); Q94340 Craftsman's Writ: Truesilver Transformer (AH 60, drop I18631)
-- N9096 Rage Talon Dragonspawn [AH 60]: event quest Q7898 (Darkmoon Faire). Used by Q1193 A Broken Trap (AH 60, drop I15994); Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416); Q7898 Thorium Widget (AH 60, drop I15994); +10 more
-- N16531 Faint Necrotic Crystal [H 60]: event quest Q9310 (Scourge Invasion). Used by Q9310 Faint Necrotic Crystal (H 60, giver)
+- N2755 Myzrael [AH 50]: server summons it (event). Used by Q656 Summoning the Princess (AH 50, drop I4473)
+- N2757 Blacklash [A 50]: server summons it (quest_end). Used by Q717 Tremors of the Earth (A 50, drop I4615); Q793 Broken Alliances (H 50, drop I4615)
+- N2759 Hematus [A 50]: server summons it (quest_end). Used by Q717 Tremors of the Earth (A 50, drop I4645); Q793 Broken Alliances (H 50, drop I4645)
+- N7918 Stone Watcher of Norgannon [AH 50]: server summons it (quest_end). Used by Q2954 The Stone Watcher (AH 50, giver)
+- N10040 Gorishi Hive Guard [AH 52]: server summons it (event). Used by Q4496 Bungle in the Jungle (AH 53, drop I11837); Q9052 Bloodpetal Poison (AH 52, drop I22435)
+- N10041 Gorishi Hive Queen [AH 52]: server summons it (event). Used by Q4507 Pawn Captures Queen (AH 54, drop I11835); Q9052 Bloodpetal Poison (AH 52, drop I22435)
+- N8391 Lathoric the Black [A 52]: server summons it (gossip, quest_start). Used by Q3566 Rise, Obsidion! (A 52, drop I10447)
+- N8392 Pilot Xiggs Fuselighter [A 52]: server summons it (event). Used by Q3449 Arcane Runes (A 52, ender); Q3461 Return to Tymor (A 52, giver)
+- N8581 Blood Elf Defender [A 52]: server summons it (relay). Used by Q96609 A Taste of Home (A 52, drop I274966)
+- O175264 Broodling Essence [AH 52]: server summons it (spell 16027). Used by Q4726 Broodling Essence (AH 52, drop I12283)
+- N13378 Frostwolf Shredder Unit [AH 53]: server summons it (spell 21544). Used by Q4244 Chasing A-Me 01 (AH 53, drop I10561); Q91564 Itching for a Fixing (A 57, drop I10561)
+- N13416 Stormpike Shredder Unit [AH 53]: server summons it (spell 21565). Used by Q4244 Chasing A-Me 01 (AH 53, drop I10561); Q8586 Dirge's Kickin' Chimaerok Chops (AH 60, drop I9061); Q8778 The Ironforge Brigade Needs Explosives! (A 60, drop I9061); Q91564 Itching for a Fixing (A 57, drop I10561); +1 more
+- N9461 Frenzied Black Drake [AH 54]: server summons it (quest_start). Used by Q4022 A Taste of Flame (AH 54, drop I10575); Q4023 A Taste of Flame (AH 54, drop I10575)
+- N10836 Farmer Dalson [AH 55]: server summons it (quest_end). Used by Q5060 Locked Away (AH 55, drop I12739); Q5221 Dalson's Tears Cauldron (AH 55, drop I13356); Q5224 Writhing Haunt Cauldron (AH 55, drop I13356)
+- N11064 Darrowshire Spirit [AH 55]: server summons it (spell 17310). Used by Q5211 Defenders of Darrowshire (AH 55, kill)
+- O179697 Arena Treasure Chest [AH 55]: server summons it (spell 23176). Used by Q7838 Arena Grandmaster (AH 55, drop I18706)
+- N10717 Temporal Parasite [AH 56]: server summons it (spell 16613, spell 16619, spell 16630). Used by Q4971 A Matter of Time (AH 56, kill)
+- N9598 Arei [A 56]: server summons it (event). Used by Q4261 Ancient Spirit (A 56, giver)
+- N9684 Lar'korwi [AH 56]: server summons it (event). Used by Q4292 The Bait for Lar'korwi (AH 56, drop I11510); Q4300 Bone-Bladed Weapons (H 52, drop I11477)
+- N11886 Mercutio Filthgorger [AH 57]: server summons it (event). Used by Q5781 Of Forgotten Memories (AH 57, drop I14613)
+- N13301 Hive'Ashi Ambusher [AH 57]: server summons it (go_template_use). Used by Q1126 Hive in the Tower (AH 57, drop I17346); Q6844 Umber, Archivist (AH 57, drop I17346); Q8301 The Path of the Righteous (AH 60, drop I20384); Q8302 The Hand of the Righteous (AH 60, drop I20384); +2 more
+- N7750 Corporal Thund Splithoof [AH 57]: server summons it (gossip, quest_start, spell 11024). Used by Q2701 Heroes of Old (AH 57, giver); Q2702 Heroes of Old (AH 57, ender)
+- N7729 Spirit of Kirith [AH 58]: server summons it (spell 10853). Used by Q2721 Kirith (AH 58, ender); Q2743 The Cover of Darkness (AH 60, giver)
+- N10268 Gizrul the Slavener [A 60]: server summons it (eventai). Used by Q8951 Anthion's Parting Words (A 60, drop I16718); Q9016 Anthion's Parting Words (H 60, drop I16718); Q84179 Anthion's Parting Words (A 60, drop I16718); Q84187 Anthion's Parting Words (H 60, drop I16718)
+- N10429 Warchief Rend Blackhand [A 60]: server summons it (spell 16328). Used by Q4974 For The Horde! (H 60, drop I12630); Q8959 Anthion's Parting Words (A 60, drop I16733); Q9022 Anthion's Parting Words (H 60, drop I16733); Q84186 Anthion's Parting Words (A 60, drop I16733); +1 more
+- N10506 Kirtonos the Herald [AH 60]: server summons it (go_use). Used by Q5384 Kirtonos the Herald (AH 60, kill); Q8959 Anthion's Parting Words (A 60, drop I16734); Q9022 Anthion's Parting Words (H 60, drop I16734); Q84186 Anthion's Parting Words (A 60, drop I16734); +1 more
+- N10680 Summoned Blackhand Dreadweaver [A 60]: server summons it (spell 15794). Used by Q8911 An Earnest Proposition (A 60, drop I16703); Q8919 An Earnest Proposition (H 60, drop I16703); Q84153 An Earnest Proposition (A 60, drop I16703); Q84161 An Earnest Proposition (H 60, drop I16703)
+- N11120 Crimson Hammersmith [AH 60]: server summons it (event). Used by Q5305 Sweet Serenity (AH 60, drop I13351); Q8869 Sweet Serenity (AH 60, drop I13351); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811)
+- N12126 Lord Tirion Fordring [AH 60]: server escort path (script_waypoint). Used by Q5944 In Dreams (AH 60, ender)
+- N13136 Hive'Ashi Drone [AH 60]: server summons it (spell 21327). Used by Q8301 The Path of the Righteous (AH 60, drop I20384); Q8302 The Hand of the Righteous (AH 60, drop I20384); Q8308 Brann Bronzebeard's Lost Letter (AH 60, drop I20461); Q8310 Breaking the Code (AH 60, drop I20457); +3 more
+- N14435 Prince Thunderaan [AH 60]: server summons it (quest_end). Used by Q7787 Rise, Thunderfury! (AH 60, drop I19018)
+- N14564 Terrordale Spirit [A 60]: server summons it (spell 23208, spell 23209, spell 23253). Used by Q7640 Exorcising Terrordale (A 60, kill); Q97176 Exorcising Terrordale (H 60, kill)
+- N14566 Ancient Equine Spirit [A 60]: server summons it (creature_death). Used by Q7643 Ancient Equine Spirit (A 60, ender); Q7644 Blessed Arcanite Barding (A 60, giver)
+- N15440 Captain Blackanvil [A 60]: server summons it (gossip). Used by Q8508 Field Duty Papers (A 60, giver); Q8508 Field Duty Papers (A 60, ender)
+- N16073 Spirit of Lord Valthalak [AH 60]: server summons it (spell 27360). Used by Q8995 Mea Culpa, Lord Valthalak (AH 60, ender); Q8996 Return to Bodley (AH 60, giver)
+- N16431 Cracked Necrotic Crystal [A 60]: server summons it (spell 28424). Used by Q9292 Cracked Necrotic Crystal (A 60, giver)
+- N16479 Polymorph Clone [AH 60]: server summons it (spell 28406). Used by Q9364 Fragmented Magic (AH 60, kill)
+- N3475 Echeyakee [AH 60]: server summons it (event). Used by Q881 Echeyakee (H 16, drop I5100); Q7899 Small Furry Paws (AH 60, drop I5134)
+- N7664 Razelikh the Defiler [AH 60]: server summons it (event). Used by Q3628 You Are Rakh'likh, Demon (AH 60, drop I10759)
+- O177241 Araj's Phylactery [A 60]: server summons it (spell 18661). Used by Q105 Alas, Andorhal (H 60, drop I17114); Q211 Alas, Andorhal (A 60, drop I17114); Q5803 Araj's Scarab (A 60, drop I14610); Q5804 Araj's Scarab (H 60, drop I14610)
+- O180671 Xandivious' Demon Bag [AH 60]: server summons it (spell 25791). Used by Q8481 The Root of All Evil (AH 60, drop I21145)
+- O181068 Small Obsidian Chunk [AH 60]: server summons it (spell 27627, spell 27628, spell 27629). Used by Q5063 Cap of the Scarlet Savant (AH 60, drop I12363); Q7646 The Divination Scryer (A 60, drop I12800); Q7667 Material Assistance (H 60, drop I12800); Q8728 The Good News and The Bad News (AH 60, drop I12800); +11 more
+- O181069 Large Obsidian Chunk [AH 60]: server summons it (spell 27630, spell 27631). Used by Q5063 Cap of the Scarlet Savant (AH 60, drop I12363); Q7646 The Divination Scryer (A 60, drop I12800); Q7667 Material Assistance (H 60, drop I12800); Q8728 The Good News and The Bad News (AH 60, drop I12800); +11 more
+- N1946 Lillith Nefara [H 12]: server summons it (quest_end). Used by Q409 Proving Allegiance (H 12, kill)
+- N1983 Nightlash [H 14]: server summons it (relay). Used by Q437 The Dead Fields (H 14, drop I3622)
+- N3395 Verog the Dervish [H 14]: server summons it (relay). Used by Q851 Verog the Dervish (H 18, drop I5023); Q855 Centaur Bracers (H 14, drop I5030)
+- N7167 Polly [H 18]: server summons it (event). Used by Q2381 Plundering the Plunderers (H 18, drop I7968)
+- N11920 Goggeroc [H 20]: server summons it (go_template_use). Used by Q6481 Earthen Arise (H 20, kill)
+- O164690 Krom'zar's Banner [H 20]: server summons it (spell 13965). Used by Q4021 Counterattack! (H 20, drop I11227)
+- N12918 Chief Murgut [H 26]: server summons it (event). Used by Q6621 King of the Foulweald (H 26, drop I16976)
+- O178227 Murgut's Totem Basket [H 26]: server summons it (spell 20818). Used by Q6621 King of the Foulweald (H 26, drop I16976)
+- N10882 Arikara [H 28]: server summons it (go_template_use). Used by Q5088 Arikara (H 28, drop I12925)
+- N3998 Windshear Vermin [H 30]: server summons it (quest_start). Used by Q1838 Brutal Armor (H 30, drop I7126)
+- N4001 Windshear Tunnel Rat [H 30]: server summons it (quest_start). Used by Q1838 Brutal Armor (H 30, drop I7126)
+- N4002 Windshear Stonecutter [H 30]: server summons it (quest_start). Used by Q1838 Brutal Armor (H 30, drop I7126)
+- N4490 Grenka Bloodscreech [H 30]: server summons it (event). Used by Q1150 Test of Endurance (H 30, drop I5843)
+- N11876 Demon Spirit [H 38]: server summons it (go_template_use). Used by Q5381 Hand of Iruxos (H 38, drop I13542)
+- O144064 Gordunni Dirt Mound [H 43]: server summons it (spell 11756). Used by Q2987 Gordunni Cobalt (H 43, drop I9463)
+- N14748 Vilebranch Kidnapper [H 49]: server summons it (event). Used by Q7840 Lard Lost His Lunch (H 49, drop I19034)
+- N8075 Edana Hatetalon [H 50]: server summons it (event). Used by Q3062 Dark Heart (H 50, drop I9528)
+- N9136 Sha'ni Proudtusk [H 52]: server summons it (go_use, gossip). Used by Q3821 Dreadmaul Rock (H 52, ender); Q3822 Krom'Grul (H 53, giver)
+- N2707 Shadra [H 55]: server summons it (event). Used by Q2937 Summoning Shadra (H 55, drop I9324)
+- N8578 Magus Rimtori [H 55]: server summons it (relay). Used by Q3506 Betrayed (H 56, drop I10597); Q3507 Betrayed (H 56, drop I10597); Q91500 An Explosive Gambit (H 55, drop I10597)
+- N10737 Shy-Rotam [H 60]: server summons it (event). Used by Q5056 Shy-Rotam (H 60, kill)
+- N16531 Faint Necrotic Crystal [H 60]: server summons it (spell 28699). Used by Q9310 Faint Necrotic Crystal (H 60, giver)
 
 #### (a) Instance-only
 
-- N9503 Private Rocknot [AH 1]: every quest using it: dungeon flag. Used by Q4295 Rocknot's Ale (AH 1, giver); Q4295 Rocknot's Ale (AH 1, ender)
-- N1729 Defias Evoker [A 17]: every quest using it: dungeon flag. Used by Q214 Red Silk Bandanas (A 17, drop I915)
-- N1732 Defias Squallshaper [A 17]: every quest using it: dungeon flag. Used by Q214 Red Silk Bandanas (A 17, drop I915)
-- N3636 Deviate Ravager [AH 17]: every quest using it: dungeon flag. Used by Q1486 Deviate Hides (AH 17, drop I6443); Q1487 Deviate Eradication (AH 21, kill)
-- N3637 Deviate Guardian [AH 17]: every quest using it: dungeon flag. Used by Q1486 Deviate Hides (AH 17, drop I6443)
-- N3653 Kresh [AH 17]: every quest using it: dungeon flag. Used by Q1486 Deviate Hides (AH 17, drop I6443)
-- N3674 Skum [AH 17]: every quest using it: dungeon flag. Used by Q1486 Deviate Hides (AH 17, drop I6443)
-- N4416 Defias Strip Miner [A 17]: every quest using it: dungeon flag. Used by Q214 Red Silk Bandanas (A 17, drop I915)
-- N4417 Defias Taskmaster [A 17]: every quest using it: dungeon flag. Used by Q214 Red Silk Bandanas (A 17, drop I915)
-- N5048 Deviate Adder [AH 17]: every quest using it: dungeon flag. Used by Q1486 Deviate Hides (AH 17, drop I6443)
-- N5056 Deviate Dreadfang [AH 17]: every quest using it: dungeon flag. Used by Q1486 Deviate Hides (AH 17, drop I6443); Q1487 Deviate Eradication (AH 21, kill)
-- N5755 Deviate Viper [AH 17]: every quest using it: dungeon flag. Used by Q1486 Deviate Hides (AH 17, drop I6443); Q1487 Deviate Eradication (AH 21, kill)
-- N5756 Deviate Venomwing [AH 17]: every quest using it: dungeon flag. Used by Q1486 Deviate Hides (AH 17, drop I6443)
-- N5761 Deviate Shambler [AH 17]: every quest using it: dungeon flag. Used by Q1486 Deviate Hides (AH 17, drop I6443); Q1487 Deviate Eradication (AH 21, kill)
+- N10043 Ribbly's Crony [AH 1]: server spawns only in map 230. Used by Q4295 Rocknot's Ale (AH 1, drop I11325); Q7946 Spawn of Jubjub (AH 1, drop I11325)
+- N8895 Anvilrage Officer [AH 1]: server spawns only in map 230. Used by Q4082 KILL ON SIGHT: High Ranking Dark Iron Officials (H 54, kill); Q4295 Rocknot's Ale (AH 1, drop I11325); Q7946 Spawn of Jubjub (AH 1, drop I11325)
+- N9503 Private Rocknot [AH 1]: server spawns only in map 230. Used by Q4295 Rocknot's Ale (AH 1, giver); Q4295 Rocknot's Ale (AH 1, ender)
+- N9545 Grim Patron [AH 1]: server spawns only in map 230. Used by Q4295 Rocknot's Ale (AH 1, drop I11325); Q7946 Spawn of Jubjub (AH 1, drop I11325)
+- N9547 Guzzling Patron [AH 1]: server spawns only in map 230. Used by Q4295 Rocknot's Ale (AH 1, drop I11325); Q7946 Spawn of Jubjub (AH 1, drop I11325)
+- N9554 Hammered Patron [AH 1]: server spawns only in map 230. Used by Q4295 Rocknot's Ale (AH 1, drop I11325); Q7946 Spawn of Jubjub (AH 1, drop I11325)
+- O165738 Dark Iron Ale Mug [AH 1]: server spawns only in map 230. Used by Q4295 Rocknot's Ale (AH 1, drop I11325); Q7946 Spawn of Jubjub (AH 1, drop I11325)
+- O165739 Grim Guzzler Boar [AH 1]: server spawns only in map 230. Used by Q4295 Rocknot's Ale (AH 1, drop I11325); Q7946 Spawn of Jubjub (AH 1, drop I11325)
+- N4422 Agathelos the Raging [A 11]: server spawns only in map 47. Used by Q418 Thelsamar Blood Sausages (A 11, drop I3172)
+- N4511 Agam'ar [A 11]: server spawns only in map 47. Used by Q418 Thelsamar Blood Sausages (A 11, drop I3172)
+- N4512 Rotting Agam'ar [A 11]: server spawns only in map 47. Used by Q418 Thelsamar Blood Sausages (A 11, drop I3172)
+- N4514 Raging Agam'ar [A 11]: server spawns only in map 47. Used by Q418 Thelsamar Blood Sausages (A 11, drop I3172)
+- N7333 Withered Battle Boar [A 11]: server spawns only in map 129. Used by Q418 Thelsamar Blood Sausages (A 11, drop I3172)
+- N7334 Battle Boar Horror [A 11]: server spawns only in map 129. Used by Q418 Thelsamar Blood Sausages (A 11, drop I3172)
+- N12997 Monty [A 12]: server spawns only in map 369. Used by Q6661 Deeprun Rat Roundup (A 12, giver); Q6661 Deeprun Rat Roundup (A 12, ender); Q6662 Me Brother, Nipsy (A 12, giver)
+- N13018 Nipsy [A 12]: server spawns only in map 369. Used by Q6662 Me Brother, Nipsy (A 12, ender)
+- N1731 Goblin Craftsman [A 15]: server spawns only in map 36. Used by Q103 Keeper of the Flame (AH 16, drop I814); Q92911 Harvesting the Harvesters (A 15, drop I4405)
+- N263389 Enraged Apparition [A 15]: Questie spawns only in instance zones. Used by Q96394 The Restless Dead (A 15, kill)
+- N263390 Tormented Soul [A 15]: Questie spawns only in instance zones. Used by Q96394 The Restless Dead (A 15, kill)
+- N3947 Goblin Shipbuilder [A 15]: server spawns only in map 36. Used by Q92911 Harvesting the Harvesters (A 15, drop I4405)
+- N4418 Defias Wizard [A 15]: server spawns only in map 36. Used by Q214 Red Silk Bandanas (A 17, drop I915); Q92911 Harvesting the Harvesters (A 15, drop I4405)
+- N5053 Deviate Crocolisk [A 15]: server spawns only in map 43. Used by Q385 Crocolisk Hunting (A 15, drop I2924); Q385 Crocolisk Hunting (A 15, drop I2925); Q1486 Deviate Hides (AH 17, drop I6443)
+- N6206 Caverndeep Burrower [A 15]: server spawns only in map 90. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2951 The Sparklematic 5200! (AH 30, drop I9308); +6 more
+- N622 Goblin Engineer [A 15]: server spawns only in map 36. Used by Q92911 Harvesting the Harvesters (A 15, drop I4405)
+- N6222 Leprous Technician [A 15]: server spawns only in map 90. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2951 The Sparklematic 5200! (AH 30, drop I9308); +6 more
+- N6329 Irradiated Pillager [A 15]: server spawns only in map 90. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2951 The Sparklematic 5200! (AH 30, drop I9308); +6 more
+- N7603 Leprous Assistant [A 15]: server spawns only in map 90. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q92911 Harvesting the Harvesters (A 15, drop I4405)
+- N7849 Mobile Alert System [A 15]: server spawns only in map 90. Used by Q92911 Harvesting the Harvesters (A 15, drop I4405)
+- O652227 Dwarven Heirloom [A 15]: Questie spawns only in instance zones. Used by Q96403 Important Heirlooms (A 15, drop I274289)
+- O652228 Dwarven Heirloom [A 15]: Questie spawns only in instance zones. Used by Q96403 Important Heirlooms (A 15, drop I274289)
+- N261319 Durgen Dirgehammer [A 16]: Questie spawns only in instance zones. Used by Q96393 Old Ironforge Incursion (A 16, drop I274286)
+- N1729 Defias Evoker [A 17]: server spawns only in map 36. Used by Q214 Red Silk Bandanas (A 17, drop I915)
+- N1732 Defias Squallshaper [A 17]: server spawns only in map 36. Used by Q214 Red Silk Bandanas (A 17, drop I915)
+- N3636 Deviate Ravager [AH 17]: server spawns only in map 43. Used by Q1486 Deviate Hides (AH 17, drop I6443); Q1487 Deviate Eradication (AH 21, kill)
+- N3637 Deviate Guardian [AH 17]: server spawns only in map 43. Used by Q1486 Deviate Hides (AH 17, drop I6443)
+- N3653 Kresh [AH 17]: server spawns only in map 43. Used by Q1486 Deviate Hides (AH 17, drop I6443)
+- N3674 Skum [AH 17]: server spawns only in map 43. Used by Q1486 Deviate Hides (AH 17, drop I6443)
+- N4416 Defias Strip Miner [A 17]: server spawns only in map 36. Used by Q214 Red Silk Bandanas (A 17, drop I915)
+- N4417 Defias Taskmaster [A 17]: server spawns only in map 36. Used by Q214 Red Silk Bandanas (A 17, drop I915)
+- N5048 Deviate Adder [AH 17]: server spawns only in map 43. Used by Q1486 Deviate Hides (AH 17, drop I6443)
+- N5056 Deviate Dreadfang [AH 17]: server spawns only in map 43. Used by Q1486 Deviate Hides (AH 17, drop I6443); Q1487 Deviate Eradication (AH 21, kill)
+- N5755 Deviate Viper [AH 17]: server spawns only in map 43. Used by Q1486 Deviate Hides (AH 17, drop I6443); Q1487 Deviate Eradication (AH 21, kill)
+- N5756 Deviate Venomwing [AH 17]: server spawns only in map 43. Used by Q1486 Deviate Hides (AH 17, drop I6443)
+- N5761 Deviate Shambler [AH 17]: server spawns only in map 43. Used by Q1486 Deviate Hides (AH 17, drop I6443); Q1487 Deviate Eradication (AH 21, kill)
 - N5762 Deviate Moccasin [AH 17]: every quest using it: dungeon flag. Used by Q1486 Deviate Hides (AH 17, drop I6443)
-- N5775 Verdan the Everliving [AH 17]: every quest using it: dungeon flag. Used by Q1486 Deviate Hides (AH 17, drop I6443)
-- N5912 Deviate Faerie Dragon [AH 17]: every quest using it: dungeon flag. Used by Q1486 Deviate Hides (AH 17, drop I6443)
-- N598 Defias Miner [A 17]: every quest using it: dungeon flag. Used by Q214 Red Silk Bandanas (A 17, drop I915)
-- N634 Defias Overseer [A 17]: every quest using it: dungeon flag. Used by Q214 Red Silk Bandanas (A 17, drop I915)
-- N636 Defias Blackguard [A 17]: every quest using it: dungeon flag. Used by Q214 Red Silk Bandanas (A 17, drop I915)
-- N657 Defias Pirate [A 17]: every quest using it: dungeon flag. Used by Q214 Red Silk Bandanas (A 17, drop I915)
-- N8886 Deviate Python [AH 17]: every quest using it: dungeon flag. Used by Q1486 Deviate Hides (AH 17, drop I6443)
-- N253370 [DNT] Kill Credit: Place Explosives [A 18]: every quest using it: dungeon flag. Used by Q92753 Destruction in Deadmines (A 18, kill)
-- N3640 Evolving Ectoplasm [AH 18]: every quest using it: dungeon flag. Used by Q1491 Smart Drinks (AH 18, drop I6464)
+- N5775 Verdan the Everliving [AH 17]: server spawns only in map 43. Used by Q1486 Deviate Hides (AH 17, drop I6443)
+- N5912 Deviate Faerie Dragon [AH 17]: server spawns only in map 43. Used by Q1486 Deviate Hides (AH 17, drop I6443)
+- N598 Defias Miner [A 17]: server spawns only in map 36. Used by Q214 Red Silk Bandanas (A 17, drop I915)
+- N634 Defias Overseer [A 17]: server spawns only in map 36. Used by Q214 Red Silk Bandanas (A 17, drop I915)
+- N636 Defias Blackguard [A 17]: server spawns only in map 36. Used by Q214 Red Silk Bandanas (A 17, drop I915)
+- N657 Defias Pirate [A 17]: server spawns only in map 36. Used by Q214 Red Silk Bandanas (A 17, drop I915)
+- N8886 Deviate Python [AH 17]: server spawns only in map 43. Used by Q1486 Deviate Hides (AH 17, drop I6443)
+- N253370 [DNT] Kill Credit: Place Explosives [A 18]: Questie spawns only in instance zones. Used by Q92753 Destruction in Deadmines (A 18, kill)
+- N3640 Evolving Ectoplasm [AH 18]: server spawns only in map 43. Used by Q1491 Smart Drinks (AH 18, drop I6464)
 - N5763 Nightmare Ectoplasm [AH 18]: every quest using it: dungeon flag. Used by Q1491 Smart Drinks (AH 18, drop I6464)
-- N642 Sneed's Shredder [A 20]: every quest using it: dungeon flag. Used by Q2040 Underground Assault (A 20, drop I7365)
-- O91138 Jordan's Hammer [A 22]: every quest using it: dungeon flag. Used by Q1654 The Test of Righteousness (A 22, drop I6895)
-- N4787 Argent Guard Thaelrid [A 24]: every quest using it: dungeon flag. Used by Q1198 In Search of Thaelrid (A 24, ender); Q1200 Blackfathom Villainy (A 27, giver); Q6561 Blackfathom Villainy (H 27, giver)
-- N4798 Fallenroot Shadowstalker [A 24]: every quest using it: dungeon flag. Used by Q1275 Researching the Corruption (A 24, drop I5952)
-- N4799 Fallenroot Hellcaller [A 24]: every quest using it: dungeon flag. Used by Q1275 Researching the Corruption (A 24, drop I5952)
-- N4807 Blackfathom Myrmidon [A 24]: every quest using it: dungeon flag. Used by Q1275 Researching the Corruption (A 24, drop I5952)
-- N4831 Lady Sarevess [A 24]: every quest using it: dungeon flag. Used by Q1275 Researching the Corruption (A 24, drop I5952)
-- N1696 Targorr the Dread [A 25]: every quest using it: dungeon flag. Used by Q386 What Comes Around... (A 25, drop I3630)
-- N3855 Shadowfang Darksoul [AH 25]: every quest using it: dungeon flag. Used by Q1740 The Orb of Soran'ruk (AH 25, drop I6915)
-- N4809 Twilight Acolyte [A 25]: every quest using it: dungeon flag. Used by Q1199 Twilight Falls (A 25, drop I5879); Q1740 The Orb of Soran'ruk (AH 25, drop I6914)
-- N4810 Twilight Reaver [A 25]: every quest using it: dungeon flag. Used by Q1199 Twilight Falls (A 25, drop I5879)
-- N4811 Twilight Aquamancer [A 25]: every quest using it: dungeon flag. Used by Q1199 Twilight Falls (A 25, drop I5879)
-- N4812 Twilight Loreseeker [A 25]: every quest using it: dungeon flag. Used by Q1199 Twilight Falls (A 25, drop I5879)
-- N4813 Twilight Shadowmage [A 25]: every quest using it: dungeon flag. Used by Q1199 Twilight Falls (A 25, drop I5879)
-- N4814 Twilight Elementalist [A 25]: every quest using it: dungeon flag. Used by Q1199 Twilight Falls (A 25, drop I5879)
-- N1663 Dextren Ward [A 26]: every quest using it: dungeon flag. Used by Q377 Crime and Punishment (A 26, drop I3628); Q388 The Color of Blood (A 26, drop I2909)
-- N1706 Defias Prisoner [A 26]: every quest using it: dungeon flag. Used by Q387 Quell The Uprising (A 26, kill); Q388 The Color of Blood (A 26, drop I2909)
-- N1707 Defias Captive [A 26]: every quest using it: dungeon flag. Used by Q388 The Color of Blood (A 26, drop I2909)
-- N1708 Defias Inmate [A 26]: every quest using it: dungeon flag. Used by Q388 The Color of Blood (A 26, drop I2909)
-- N1711 Defias Convict [A 26]: every quest using it: dungeon flag. Used by Q387 Quell The Uprising (A 26, kill); Q388 The Color of Blood (A 26, drop I2909)
-- N1715 Defias Insurgent [A 26]: every quest using it: dungeon flag. Used by Q387 Quell The Uprising (A 26, kill); Q388 The Color of Blood (A 26, drop I2909)
-- N1716 Bazil Thredd [A 26]: every quest using it: dungeon flag. Used by Q388 The Color of Blood (A 26, drop I2909); Q391 The Stockade Riots (A 29, drop I2926)
-- N1720 Bruegal Ironknuckle [A 26]: every quest using it: dungeon flag. Used by Q388 The Color of Blood (A 26, drop I2909)
-- O20920 Blueleaf Tuber [AH 26]: every quest using it: dungeon flag. Used by Q1221 Blueleaf Tubers (AH 26, drop I5876)
-- N1666 Kam Deepfury [A 27]: every quest using it: dungeon flag. Used by Q378 The Fury Runs Deep (A 27, drop I3640)
-- N4832 Twilight Lord Kelris [A 27]: every quest using it: dungeon flag. Used by Q1200 Blackfathom Villainy (A 27, drop I5881); Q6561 Blackfathom Villainy (H 27, drop I5881)
-- N4508 Willix the Importer [AH 30]: every quest using it: dungeon flag. Used by Q1144 Willix the Importer (AH 30, giver); Q1144 Willix the Importer (AH 30, ender)
-- N4510 Heralath Fallowbrook [A 30]: every quest using it: dungeon flag. Used by Q1142 Mortality Wanes (A 30, giver)
-- N6211 Caverndeep Reaver [A 30]: every quest using it: dungeon flag. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2951 The Sparklematic 5200! (AH 30, drop I9308); Q2953 More Sparklematic Action (AH 30, drop I9308); Q4601 The Sparklematic 5200! (AH 30, drop I9308); +3 more
-- N6212 Dark Iron Agent [A 30]: every quest using it: dungeon flag. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2945 Grime-Encrusted Ring (AH 34, drop I9326); Q2951 The Sparklematic 5200! (AH 30, drop I9308); Q2953 More Sparklematic Action (AH 30, drop I9308); +4 more
-- N6218 Irradiated Slime [A 30]: every quest using it: dungeon flag. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
-- N6219 Corrosive Lurker [A 30]: every quest using it: dungeon flag. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
-- N6220 Irradiated Horror [A 30]: every quest using it: dungeon flag. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
-- N6223 Leprous Defender [A 30]: every quest using it: dungeon flag. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2951 The Sparklematic 5200! (AH 30, drop I9308); Q2953 More Sparklematic Action (AH 30, drop I9308); Q4601 The Sparklematic 5200! (AH 30, drop I9308); +3 more
-- N6224 Leprous Machinesmith [A 30]: every quest using it: dungeon flag. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2951 The Sparklematic 5200! (AH 30, drop I9308); Q2953 More Sparklematic Action (AH 30, drop I9308); Q4601 The Sparklematic 5200! (AH 30, drop I9308); +3 more
-- N6228 Dark Iron Ambassador [AH 30]: every quest using it: dungeon flag. Used by Q2951 The Sparklematic 5200! (AH 30, drop I9308); Q2953 More Sparklematic Action (AH 30, drop I9308); Q4601 The Sparklematic 5200! (AH 30, drop I9308); Q4602 The Sparklematic 5200! (AH 30, drop I9308); +2 more
-- N6229 Crowd Pummeler 9-60 [A 30]: every quest using it: dungeon flag. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
-- N6235 Electrocutioner 6000 [A 30]: every quest using it: dungeon flag. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
-- N6392 Holdout Medic [AH 30]: every quest using it: dungeon flag. Used by Q2951 The Sparklematic 5200! (AH 30, drop I9308); Q2953 More Sparklematic Action (AH 30, drop I9308); Q4601 The Sparklematic 5200! (AH 30, drop I9308); Q4602 The Sparklematic 5200! (AH 30, drop I9308); +2 more
-- N6407 Holdout Technician [AH 30]: every quest using it: dungeon flag. Used by Q2951 The Sparklematic 5200! (AH 30, drop I9308); Q2953 More Sparklematic Action (AH 30, drop I9308); Q4601 The Sparklematic 5200! (AH 30, drop I9308); Q4602 The Sparklematic 5200! (AH 30, drop I9308); +2 more
+- N6207 Caverndeep Ambusher [A 20]: server spawns only in map 90. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2951 The Sparklematic 5200! (AH 30, drop I9308); +5 more
+- N6225 Mechano-Tank [A 20]: server spawns only in map 90. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
+- N6226 Mechano-Flamewalker [A 20]: server spawns only in map 90. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
+- N6227 Mechano-Frostwalker [A 20]: server spawns only in map 90. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
+- N6230 Peacekeeper Security Suit [A 20]: server spawns only in map 90. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
+- N6232 Arcane Nullifier X-21 [A 20]: server spawns only in map 90. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
+- N6233 Mechanized Sentry [A 20]: server spawns only in map 90. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
+- N6234 Mechanized Guardian [A 20]: server spawns only in map 90. Used by Q174 Look To The Stars (A 25, drop I4371); Q2609 The Touch of Zanzil (A 20, drop I4371); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
+- N642 Sneed's Shredder [A 20]: server spawns only in map 36. Used by Q2040 Underground Assault (A 20, drop I7365)
+- N9676 Tink Sprocketwhistle [A 20]: server spawns only in map 90. Used by Q174 Look To The Stars (A 25, drop I4371); Q714 Gyro... What? (AH 37, drop I4389); Q2609 The Touch of Zanzil (A 20, drop I4371); Q9268 War at Sea (AH 60, drop I3466)
+- N250660 The Baron [A 21]: Questie spawns only in instance zones. Used by Q95250 Abominable Creatures (A 21, drop I268518)
+- N250618 Skeleton [A 22]: Questie spawns only in instance zones. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
+- N250622 Ragged Ghoul [A 22]: Questie spawns only in instance zones. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
+- N250623 Mangled Cadaver [A 22]: Questie spawns only in instance zones. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
+- N250624 Skeletal Mage [A 22]: Questie spawns only in instance zones. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
+- N250626 Skeletal Soldier [A 22]: Questie spawns only in instance zones. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
+- N250627 Ghoul [A 22]: Questie spawns only in instance zones. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
+- N250630 Plague Ghoul [A 22]: Questie spawns only in instance zones. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
+- N250656 Fallen Berserker [A 22]: Questie spawns only in instance zones. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
+- N250689 Living Monstrosity [A 22]: Questie spawns only in instance zones. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
+- N255109 Flesh Golem [A 22]: Questie spawns only in instance zones. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
+- N255964 Fallen Necromancer [A 22]: Questie spawns only in instance zones. Used by Q92421 Light's Justice (H 22, drop I268580); Q95195 Bloodied Insignia (A 22, drop I268540)
+- N4805 Blackfathom Sea Witch [A 22]: server spawns only in map 48. Used by Q1275 Researching the Corruption (A 24, drop I5952); Q1442 Seeking the Kor Gem (A 22, drop I6995); Q95042 Seeking the Kor Gem (H 25, drop I6995)
+- N639 Edwin VanCleef [A 22]: server spawns only in map 36. Used by Q166 The Defias Brotherhood (A 22, drop I3637); Q373 The Unsent Letter (A 22, drop I2874)
+- N641 Goblin Woodcarver [A 22]: server spawns only in map 36. Used by Q1654 The Test of Righteousness (A 22, drop I6994); Q95036 A Moon-Kissed Blade (H 25, drop I6994)
+- O91138 Jordan's Hammer [A 22]: server spawns only in map 33. Used by Q1654 The Test of Righteousness (A 22, drop I6895)
+- O13949 Pitted Iron Chest [A 23]: server spawns only in map 48. Used by Q971 Knowledge in the Deeps (A 23, drop I5359); Q5064 Grimtotem Spying (H 28, drop I12765); Q5064 Grimtotem Spying (H 28, drop I12766); Q5064 Grimtotem Spying (H 28, drop I12768)
+- N4787 Argent Guard Thaelrid [A 24]: server spawns only in map 48. Used by Q1198 In Search of Thaelrid (A 24, ender); Q1200 Blackfathom Villainy (A 27, giver); Q6561 Blackfathom Villainy (H 27, giver)
+- N4798 Fallenroot Shadowstalker [A 24]: server spawns only in map 48. Used by Q1275 Researching the Corruption (A 24, drop I5952)
+- N4799 Fallenroot Hellcaller [A 24]: server spawns only in map 48. Used by Q1275 Researching the Corruption (A 24, drop I5952)
+- N4807 Blackfathom Myrmidon [A 24]: server spawns only in map 48. Used by Q1275 Researching the Corruption (A 24, drop I5952)
+- N4831 Lady Sarevess [A 24]: server spawns only in map 48. Used by Q1275 Researching the Corruption (A 24, drop I5952)
+- N1696 Targorr the Dread [A 25]: server spawns only in map 34. Used by Q386 What Comes Around... (A 25, drop I3630)
+- N3855 Shadowfang Darksoul [AH 25]: server spawns only in map 33. Used by Q1740 The Orb of Soran'ruk (AH 25, drop I6915)
+- N3861 Bleak Worg [A 25]: server spawns only in map 33. Used by Q90 Seasoned Wolf Kabobs (A 25, drop I1015)
+- N3862 Slavering Worg [A 25]: server spawns only in map 33. Used by Q90 Seasoned Wolf Kabobs (A 25, drop I1015)
+- N3863 Lupine Horror [A 25]: server spawns only in map 33. Used by Q90 Seasoned Wolf Kabobs (A 25, drop I1015)
+- N4274 Fenrus the Devourer [A 25]: server spawns only in map 33. Used by Q90 Seasoned Wolf Kabobs (A 25, drop I1015)
+- N4809 Twilight Acolyte [A 25]: server spawns only in map 48. Used by Q1199 Twilight Falls (A 25, drop I5879); Q1740 The Orb of Soran'ruk (AH 25, drop I6914)
+- N4810 Twilight Reaver [A 25]: server spawns only in map 48. Used by Q1199 Twilight Falls (A 25, drop I5879)
+- N4811 Twilight Aquamancer [A 25]: server spawns only in map 48. Used by Q1199 Twilight Falls (A 25, drop I5879)
+- N4812 Twilight Loreseeker [A 25]: server spawns only in map 48. Used by Q1199 Twilight Falls (A 25, drop I5879)
+- N4813 Twilight Shadowmage [A 25]: server spawns only in map 48. Used by Q1199 Twilight Falls (A 25, drop I5879)
+- N4814 Twilight Elementalist [A 25]: server spawns only in map 48. Used by Q1199 Twilight Falls (A 25, drop I5879)
+- N1663 Dextren Ward [A 26]: server spawns only in map 34. Used by Q377 Crime and Punishment (A 26, drop I3628); Q388 The Color of Blood (A 26, drop I2909)
+- N1706 Defias Prisoner [A 26]: server spawns only in map 34. Used by Q387 Quell The Uprising (A 26, kill); Q388 The Color of Blood (A 26, drop I2909)
+- N1707 Defias Captive [A 26]: server spawns only in map 34. Used by Q388 The Color of Blood (A 26, drop I2909)
+- N1708 Defias Inmate [A 26]: server spawns only in map 34. Used by Q388 The Color of Blood (A 26, drop I2909)
+- N1711 Defias Convict [A 26]: server spawns only in map 34. Used by Q387 Quell The Uprising (A 26, kill); Q388 The Color of Blood (A 26, drop I2909)
+- N1715 Defias Insurgent [A 26]: server spawns only in map 34. Used by Q387 Quell The Uprising (A 26, kill); Q388 The Color of Blood (A 26, drop I2909)
+- N1716 Bazil Thredd [A 26]: server spawns only in map 34. Used by Q388 The Color of Blood (A 26, drop I2909); Q391 The Stockade Riots (A 29, drop I2926)
+- N1720 Bruegal Ironknuckle [A 26]: server spawns only in map 34. Used by Q388 The Color of Blood (A 26, drop I2909)
+- O20920 Blueleaf Tuber [AH 26]: server spawns only in map 47. Used by Q1221 Blueleaf Tubers (AH 26, drop I5876)
+- N1666 Kam Deepfury [A 27]: server spawns only in map 34. Used by Q378 The Fury Runs Deep (A 27, drop I3640)
+- N4832 Twilight Lord Kelris [A 27]: server spawns only in map 48. Used by Q1200 Blackfathom Villainy (A 27, drop I5881); Q6561 Blackfathom Villainy (H 27, drop I5881)
+- N260325 Shadetooth [A 28]: Questie spawns only in instance zones. Used by Q95697 Changing Tastes (H 31, drop I271100); Q98815 Highland Hides (A 28, drop I284845)
+- N260800 Thicket Lurker [A 28]: Questie spawns only in instance zones. Used by Q95697 Changing Tastes (H 31, drop I271100); Q98815 Highland Hides (A 28, drop I284845)
+- N260801 Thicket Hunter [A 28]: Questie spawns only in instance zones. Used by Q95697 Changing Tastes (H 31, drop I271100); Q98815 Highland Hides (A 28, drop I284845)
+- N260802 Thicket Matriarch [A 28]: Questie spawns only in instance zones. Used by Q98815 Highland Hides (A 28, drop I284845)
+- N6168 Roogug [A 28]: server spawns only in map 47. Used by Q1701 Fire Hardened Mail (A 28, drop I6841); Q1838 Brutal Armor (H 30, drop I6841)
+- N4508 Willix the Importer [AH 30]: server spawns only in map 47. Used by Q1144 Willix the Importer (AH 30, giver); Q1144 Willix the Importer (AH 30, ender)
+- N4510 Heralath Fallowbrook [A 30]: server spawns only in map 47. Used by Q1142 Mortality Wanes (A 30, giver)
+- N6211 Caverndeep Reaver [A 30]: server spawns only in map 90. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2951 The Sparklematic 5200! (AH 30, drop I9308); Q2953 More Sparklematic Action (AH 30, drop I9308); Q4601 The Sparklematic 5200! (AH 30, drop I9308); +3 more
+- N6212 Dark Iron Agent [A 30]: server spawns only in map 90. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2945 Grime-Encrusted Ring (AH 34, drop I9326); Q2951 The Sparklematic 5200! (AH 30, drop I9308); Q2953 More Sparklematic Action (AH 30, drop I9308); +4 more
+- N6218 Irradiated Slime [A 30]: server spawns only in map 90. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
+- N6219 Corrosive Lurker [A 30]: server spawns only in map 90. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
+- N6220 Irradiated Horror [A 30]: server spawns only in map 90. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
+- N6223 Leprous Defender [A 30]: server spawns only in map 90. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2951 The Sparklematic 5200! (AH 30, drop I9308); Q2953 More Sparklematic Action (AH 30, drop I9308); Q4601 The Sparklematic 5200! (AH 30, drop I9308); +3 more
+- N6224 Leprous Machinesmith [A 30]: server spawns only in map 90. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2951 The Sparklematic 5200! (AH 30, drop I9308); Q2953 More Sparklematic Action (AH 30, drop I9308); Q4601 The Sparklematic 5200! (AH 30, drop I9308); +3 more
+- N6228 Dark Iron Ambassador [AH 30]: server spawns only in map 90. Used by Q2951 The Sparklematic 5200! (AH 30, drop I9308); Q2953 More Sparklematic Action (AH 30, drop I9308); Q4601 The Sparklematic 5200! (AH 30, drop I9308); Q4602 The Sparklematic 5200! (AH 30, drop I9308); +2 more
+- N6229 Crowd Pummeler 9-60 [A 30]: server spawns only in map 90. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
+- N6235 Electrocutioner 6000 [A 30]: server spawns only in map 90. Used by Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309)
+- N6392 Holdout Medic [AH 30]: server spawns only in map 90. Used by Q2951 The Sparklematic 5200! (AH 30, drop I9308); Q2953 More Sparklematic Action (AH 30, drop I9308); Q4601 The Sparklematic 5200! (AH 30, drop I9308); Q4602 The Sparklematic 5200! (AH 30, drop I9308); +2 more
+- N6407 Holdout Technician [AH 30]: server spawns only in map 90. Used by Q2951 The Sparklematic 5200! (AH 30, drop I9308); Q2953 More Sparklematic Action (AH 30, drop I9308); Q4601 The Sparklematic 5200! (AH 30, drop I9308); Q4602 The Sparklematic 5200! (AH 30, drop I9308); +2 more
 - N7361 Grubbis [AH 30]: every quest using it: dungeon flag. Used by Q2951 The Sparklematic 5200! (AH 30, drop I9308); Q2953 More Sparklematic Action (AH 30, drop I9308); Q4601 The Sparklematic 5200! (AH 30, drop I9308); Q4602 The Sparklematic 5200! (AH 30, drop I9308); +2 more
-- N7800 Mekgineer Thermaplugg [A 30]: every quest using it: dungeon flag. Used by Q2841 Rig Wars (H 35, drop I9299); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2929 The Grand Betrayal (A 35, kill)
-- N7850 Kernobee [AH 30]: every quest using it: dungeon flag. Used by Q2904 A Fine Mess (AH 30, giver)
-- O142344 Artificial Extrapolator [A 30]: every quest using it: dungeon flag. Used by Q2924 Essential Artificials (A 30, drop I9278)
-- O142487 The Sparklematic 5200 [AH 30]: every quest using it: dungeon flag. Used by Q2945 Grime-Encrusted Ring (AH 34, ender); Q2947 Return of the Ring (A 34, giver); Q2949 Return of the Ring (H 34, giver); Q2951 The Sparklematic 5200! (AH 30, giver); +5 more
-- N4421 Charlga Razorflank [A 34]: every quest using it: dungeon flag. Used by Q1101 The Crone of the Kraul (A 34, drop I5792); Q1102 A Vengeful Fate (H 34, drop I5793); Q6522 An Unholy Alliance (H 36, drop I17008)
-- N259051 Watcher Fredericks [A 36]: every quest using it: zone 2548 has no map. Used by Q94999 Eyes for the Watchman (A 36, ender)
-- N4848 Shadowforge Darkcaster [AH 36]: every quest using it: dungeon flag. Used by Q2418 Power Stones (AH 36, drop I8009); Q2418 Power Stones (AH 36, drop I8052)
-- N4849 Shadowforge Archaeologist [AH 36]: every quest using it: dungeon flag. Used by Q2418 Power Stones (AH 36, drop I8009); Q2418 Power Stones (AH 36, drop I8052)
+- N7800 Mekgineer Thermaplugg [A 30]: server spawns only in map 90. Used by Q2841 Rig Wars (H 35, drop I9299); Q2928 Gyrodrillmatic Excavationators (A 30, drop I9309); Q2929 The Grand Betrayal (A 35, kill)
+- N7850 Kernobee [AH 30]: server spawns only in map 90. Used by Q2904 A Fine Mess (AH 30, giver)
+- O142344 Artificial Extrapolator [A 30]: server spawns only in map 90. Used by Q2924 Essential Artificials (A 30, drop I9278)
+- O142487 The Sparklematic 5200 [AH 30]: server spawns only in map 90. Used by Q2945 Grime-Encrusted Ring (AH 34, ender); Q2947 Return of the Ring (A 34, giver); Q2949 Return of the Ring (H 34, giver); Q2951 The Sparklematic 5200! (AH 30, giver); +5 more
+- N13599 Stolid Snapjaw [A 31]: server spawns only in map 349. Used by Q555 Soothing Turtle Bisque (A 31, drop I3712); Q7321 Soothing Turtle Bisque (H 31, drop I3712)
+- N260326 Relic Guardian [A 31]: Questie spawns only in instance zones. Used by Q95664 Elder Knowledge (H 31, drop I270866); Q95810 Lost Relic Carry (A 31, drop I270865); Q98824 Prehistoric Prism (A 31, drop I270865)
+- N262465 Daewyn Songblade [A 31]: Questie spawns only in instance zones. Used by Q95772 Songblade Search (A 31, ender); Q95795 Fallen in the Fen (A 31, giver)
+- N262681 Ardin Grassman [A 31]: Questie spawns only in instance zones. Used by Q95647 Lost in the Thicket Things (A 31, ender); Q95647 Lost in the Thicket Things (A 31, kill); Q95809 Heartwoven (A 31, giver)
+- N4824 Aku'mai Fisher [A 31]: server spawns only in map 48. Used by Q555 Soothing Turtle Bisque (A 31, drop I3712); Q7321 Soothing Turtle Bisque (H 31, drop I3712)
+- N4825 Aku'mai Snapjaw [A 31]: server spawns only in map 48. Used by Q555 Soothing Turtle Bisque (A 31, drop I3712); Q7321 Soothing Turtle Bisque (H 31, drop I3712)
+- N4887 Ghamoo-ra [A 31]: server spawns only in map 48. Used by Q555 Soothing Turtle Bisque (A 31, drop I3712); Q7321 Soothing Turtle Bisque (H 31, drop I3712)
+- N246020 Shade of the Archmage [A 33]: Questie spawns only in instance zones. Used by Q92458 Heart of Disruption (A 33, drop I251961); Q96984 Heart of Disruption (H 33, drop I251961)
+- N247003 Seeking Remnant [A 33]: Questie spawns only in instance zones. Used by Q92457 Starving Arcane (A 33, kill)
+- O553757 Fel Plant [A 33]: Questie spawns only in instance zones. Used by Q92456 A Green Sample (A 33, drop I251983)
+- N4421 Charlga Razorflank [A 34]: server spawns only in map 47. Used by Q1101 The Crone of the Kraul (A 34, drop I5792); Q1102 A Vengeful Fate (H 34, drop I5793); Q6522 An Unholy Alliance (H 36, drop I17008)
+- O74447 Large Iron Bound Chest [A 34]: server spawns only in map 47, map 90. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8513 The Alliance Needs Medium Leather! (AH 60, drop I2319); Q8514 The Alliance Needs More Medium Leather! (AH 60, drop I2319); +4 more
+- O74448 Large Solid Chest [A 34]: server spawns only in map 47, map 90. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8513 The Alliance Needs Medium Leather! (AH 60, drop I2319); Q8514 The Alliance Needs More Medium Leather! (AH 60, drop I2319); +4 more
+- O75295 Large Iron Bound Chest [A 34]: server spawns only in map 33, map 34, map 48. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); +8 more
+- O75296 Large Iron Bound Chest [A 34]: server spawns only in map 189. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8513 The Alliance Needs Medium Leather! (AH 60, drop I2319); Q8514 The Alliance Needs More Medium Leather! (AH 60, drop I2319); +4 more
+- O75297 Large Iron Bound Chest [A 34]: server spawns only in map 129, map 189. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8513 The Alliance Needs Medium Leather! (AH 60, drop I2319); Q8514 The Alliance Needs More Medium Leather! (AH 60, drop I2319); +4 more
+- O75298 Large Solid Chest [A 34]: server spawns only in map 33, map 34, map 48. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); +8 more
+- O75299 Large Solid Chest [A 34]: server spawns only in map 189. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8513 The Alliance Needs Medium Leather! (AH 60, drop I2319); Q8514 The Alliance Needs More Medium Leather! (AH 60, drop I2319); +4 more
+- O75300 Large Solid Chest [A 34]: server spawns only in map 129, map 189. Used by Q565 Bartolo's Yeti Fur Cloak (A 34, drop I2997); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8513 The Alliance Needs Medium Leather! (AH 60, drop I2319); Q8514 The Alliance Needs More Medium Leather! (AH 60, drop I2319); +4 more
+- N4847 Shadowforge Relic Hunter [AH 36]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833); Q2418 Power Stones (AH 36, drop I8009); Q2418 Power Stones (AH 36, drop I8052)
+- N4848 Shadowforge Darkcaster [AH 36]: server spawns only in map 70. Used by Q2418 Power Stones (AH 36, drop I8009); Q2418 Power Stones (AH 36, drop I8052)
+- N4849 Shadowforge Archaeologist [AH 36]: server spawns only in map 70. Used by Q2418 Power Stones (AH 36, drop I8009); Q2418 Power Stones (AH 36, drop I8052)
+- N7030 Shadowforge Geologist [AH 36]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833); Q2418 Power Stones (AH 36, drop I8009); Q2418 Power Stones (AH 36, drop I8052)
 - N7091 Shadowforge Ambusher [AH 36]: every quest using it: dungeon flag. Used by Q2418 Power Stones (AH 36, drop I8009); Q2418 Power Stones (AH 36, drop I8052)
-- N8516 Belnistrasz [AH 37]: every quest using it: dungeon flag. Used by Q3523 Scourge of the Downs (AH 37, giver); Q3523 Scourge of the Downs (AH 37, ender); Q3525 Extinguishing the Idol (AH 37, giver); Q3525 Extinguishing the Idol (AH 37, ender)
-- O152097 Belnistrasz's Brazier [AH 37]: every quest using it: dungeon flag. Used by Q3525 Extinguishing the Idol (AH 37, ender)
-- N263316 Picked Carcass [A 38]: every quest using it: zone 2548 has no map. Used by Q95983 A Feast for Buzzards (A 38, giver); Q96103 A Feast for Buzzards (H 38, giver)
-- O19284 Mythology of the Titans [A 38]: every quest using it: dungeon flag. Used by Q1050 Mythology of the Titans (A 38, drop I5536)
-- O650929 The Lost Magic of the Runemasters [A 38]: every quest using it: dungeon flag. Used by Q96800 Past Due (A 38, drop I273169)
-- N275188 Credit [A 39]: every quest using it: zone 2524 has no map. Used by Q98903 The Battle for Darkspear Islands! (A 39, kill); Q98904 The Battle for Darkspear Islands! (A 49, kill); Q98905 The Battle for Darkspear Islands! (A 60, kill); Q98906 The Battle for Darkspear Islands! (H 39, kill); +2 more
-- N275273 Brelinda McFarry [A 39]: every quest using it: zone 2524 has no map. Used by Q98903 The Battle for Darkspear Islands! (A 39, giver); Q98903 The Battle for Darkspear Islands! (A 39, ender); Q98904 The Battle for Darkspear Islands! (A 49, giver); Q98904 The Battle for Darkspear Islands! (A 49, ender); +2 more
-- O630887 Venture Co. Ledger [AH 39]: every quest using it: zone 2548 has no map. Used by Q95325 We've Been Robbed! (AH 40, ender); Q95326 The Big Payback (AH 39, giver)
-- N255900 Murloc Raider [AH 40]: every quest using it: zone 2548 has no map. Used by Q95121 A Taste of the Sea (AH 40, drop I268344)
-- N255903 Murloc Hunter [AH 40]: every quest using it: zone 2548 has no map. Used by Q95121 A Taste of the Sea (AH 40, drop I268344)
-- N255904 Murloc Tidebringer [AH 40]: every quest using it: zone 2548 has no map. Used by Q95121 A Taste of the Sea (AH 40, drop I268344)
-- N258697 Farmer Elbrim [A 40]: every quest using it: zone 2548 has no map. Used by Q94829 What We Lost (A 40, giver); Q94829 What We Lost (A 40, ender); Q94858 All That's Left (A 40, giver); Q94858 All That's Left (A 40, ender)
-- N3974 Houndmaster Loksey [A 40]: every quest using it: dungeon flag. Used by Q1048 Into The Scarlet Monastery (H 42, kill); Q1053 In the Name of the Light (A 40, kill)
-- N3975 Herod [A 40]: every quest using it: dungeon flag. Used by Q1048 Into The Scarlet Monastery (H 42, kill); Q1053 In the Name of the Light (A 40, kill)
-- N3976 Scarlet Commander Mograine [A 40]: every quest using it: dungeon flag. Used by Q1048 Into The Scarlet Monastery (H 42, kill); Q1053 In the Name of the Light (A 40, kill)
-- N3977 High Inquisitor Whitemane [A 40]: every quest using it: dungeon flag. Used by Q1048 Into The Scarlet Monastery (H 42, kill); Q1053 In the Name of the Light (A 40, kill)
-- N6906 Baelog [A 40]: every quest using it: dungeon flag. Used by Q2240 The Hidden Chamber (A 40, giver); Q2398 The Lost Dwarves (A 40, ender)
-- O103664 Rituals of Power [AH 40]: every quest using it: dungeon flag. Used by Q1049 Compendium of the Fallen (H 38, drop I5535); Q1951 Rituals of Power (AH 40, drop I7274)
-- O625582 Fuzzle's Treasure [AH 40]: every quest using it: zone 2548 has no map. Used by Q94963 Biting the Hand (AH 40, ender)
-- O660624 The Coldbringer's Eye [A 41]: every quest using it: dungeon flag. Used by Q96773 The Coldbringer's Eye (A 41, drop I276916); Q97196 The Coldbringer's Eye (H 41, drop I276916)
-- N260390 Captain Bentcoin [AH 42]: every quest using it: zone 2548 has no map. Used by Q95293 Smuggler's Special (AH 42, ender)
-- N260391 Captain Haynes [AH 42]: every quest using it: zone 2548 has no map. Used by Q95294 Smuggler's Bargain (AH 42, giver)
-- N262399 Gelinda Coppergleam [AH 42]: every quest using it: zone 2548 has no map. Used by Q95934 Proof of Profit (AH 42, giver); Q95934 Proof of Profit (AH 42, ender)
-- N6912 Remains of a Paladin [A 42]: every quest using it: dungeon flag. Used by Q2200 Back to Uldaman (A 42, ender); Q2201 Find the Gems (A 43, giver); Q2284 Necklace Recovery, Take 2 (H 41, ender); Q2318 Translating the Journal (H 42, giver)
-- N7358 Amnennar the Coldbringer [A 42]: every quest using it: dungeon flag. Used by Q3341 Bring the End (H 42, drop I10420); Q3636 Bring the Light (A 42, kill)
-- O628948 WANTED! [AH 42]: every quest using it: zone 2548 has no map. Used by Q95120 WANTED: Old Rot-Chum (AH 42, giver); Q95254 WANTED: Trapclaw (AH 42, giver)
-- O645166 WANTED! [A 42]: every quest using it: zone 2548 has no map. Used by Q95991 WANTED: Ghostmaw (A 42, giver)
-- N4854 Grimlok [A 43]: every quest using it: dungeon flag. Used by Q2201 Find the Gems (A 43, drop I7670); Q2339 Find the Gems and Power Source (H 44, drop I7670)
+- N7290 Shadowforge Sharpshooter [AH 36]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833); Q2418 Power Stones (AH 36, drop I8009); Q2418 Power Stones (AH 36, drop I8052)
+- N8516 Belnistrasz [AH 37]: server spawns only in map 129. Used by Q3523 Scourge of the Downs (AH 37, giver); Q3523 Scourge of the Downs (AH 37, ender); Q3525 Extinguishing the Idol (AH 37, giver); Q3525 Extinguishing the Idol (AH 37, ender)
+- O152097 Belnistrasz's Brazier [AH 37]: server spawns only in map 129. Used by Q3525 Extinguishing the Idol (AH 37, ender)
+- O19284 Mythology of the Titans [A 38]: server spawns only in map 189. Used by Q1050 Mythology of the Titans (A 38, drop I5536)
+- O650929 The Lost Magic of the Runemasters [A 38]: Questie spawns only in instance zones. Used by Q96800 Past Due (A 38, drop I273169)
+- N217996 Aeonas [A 40]: Questie zone SCARLET_MONASTERY. Used by Q79946 A Brother In Need (A 40, ender); Q79963 By The Light's Grace (A 40, giver); Q79963 By The Light's Grace (A 40, ender); Q79970 Aeonas the Vindicated (A 40, giver)
+- N258792 Risen Sentry [A 40]: Questie spawns only in instance zones. Used by Q95788 Magics of the Drowned City (A 40, drop I270343)
+- N259979 Saltseer Murderer [AH 40]: Questie spawns only in instance zones. Used by Q95789 Shady Saltseers (AH 40, drop I270333)
+- N259981 Saltseer Cultist [AH 40]: Questie spawns only in instance zones. Used by Q95789 Shady Saltseers (AH 40, drop I270333)
+- N259987 Saltseer Manhunter [AH 40]: Questie spawns only in instance zones. Used by Q95789 Shady Saltseers (AH 40, drop I270333)
+- N260042 Captain Dreadrise [AH 40]: Questie spawns only in instance zones. Used by Q95791 The Saltseer Captain (AH 40, kill)
+- N260202 Deathless Marrow [A 40]: Questie spawns only in instance zones. Used by Q96774 Ancient Gurubashi Idol (H 40, drop I276894); Q97130 Ancient Gurubashi Secrets (A 40, drop I276894)
+- N260353 Saltseer Coroner [AH 40]: Questie spawns only in instance zones. Used by Q95789 Shady Saltseers (AH 40, drop I270333); Q95791 The Saltseer Captain (AH 40, kill)
+- N263196 Profane Necromancer [A 40]: Questie spawns only in instance zones. Used by Q95788 Magics of the Drowned City (A 40, drop I270343)
+- N263899 Undying Offering [A 40]: Questie spawns only in instance zones. Used by Q95788 Magics of the Drowned City (A 40, drop I270343)
+- N3974 Houndmaster Loksey [A 40]: server spawns only in map 189. Used by Q1048 Into The Scarlet Monastery (H 42, kill); Q1053 In the Name of the Light (A 40, kill)
+- N3975 Herod [A 40]: server spawns only in map 189. Used by Q1048 Into The Scarlet Monastery (H 42, kill); Q1053 In the Name of the Light (A 40, kill)
+- N3976 Scarlet Commander Mograine [A 40]: server spawns only in map 189. Used by Q1048 Into The Scarlet Monastery (H 42, kill); Q1053 In the Name of the Light (A 40, kill)
+- N3977 High Inquisitor Whitemane [A 40]: server spawns only in map 189. Used by Q1048 Into The Scarlet Monastery (H 42, kill); Q1053 In the Name of the Light (A 40, kill)
+- N6906 Baelog [A 40]: server spawns only in map 70. Used by Q2240 The Hidden Chamber (A 40, giver); Q2398 The Lost Dwarves (A 40, ender)
+- N7023 Obsidian Sentinel [AH 40]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833); Q1956 Power in Uldaman (AH 40, drop I8053)
+- O103664 Rituals of Power [AH 40]: server spawns only in map 189. Used by Q1049 Compendium of the Fallen (H 38, drop I5535); Q1951 Rituals of Power (AH 40, drop I7274)
+- O642943 The First Tablet of I'lalai [A 40]: Questie spawns only in instance zones. Used by Q95775 The Drowned City (H 40, drop I270308); Q95787 Take Two With Water (A 40, drop I270308)
+- O642944 The Second Tablet of I'lalai [A 40]: Questie spawns only in instance zones. Used by Q95775 The Drowned City (H 40, drop I270309); Q95787 Take Two With Water (A 40, drop I270309)
+- O642945 The Third Tablet of I'lalai [A 40]: Questie spawns only in instance zones. Used by Q95775 The Drowned City (H 40, drop I270310); Q95787 Take Two With Water (A 40, drop I270310)
+- O642946 The Fourth Tablet of I'lalai [A 40]: Questie spawns only in instance zones. Used by Q95775 The Drowned City (H 40, drop I270311); Q95787 Take Two With Water (A 40, drop I270311)
+- N11373 Razzashi Cobra [A 41]: server spawns only in map 309. Used by Q2847 Wild Leather Armor (A 45, drop I4304); Q2854 Wild Leather Armor (H 45, drop I4304); Q8515 The Alliance Needs Thick Leather! (AH 60, drop I4304); Q8516 The Alliance Needs More Thick Leather! (AH 60, drop I4304); +4 more
+- N4852 Stonevault Oracle [A 41]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833); Q2198 The Shattered Necklace (A 41, drop I7666); Q2283 Necklace Recovery (H 41, drop I7666)
+- O131978 Large Mithril Bound Chest [A 41]: server spawns only in map 70. Used by Q2847 Wild Leather Armor (A 45, drop I4304); Q2854 Wild Leather Armor (H 45, drop I4304); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8515 The Alliance Needs Thick Leather! (AH 60, drop I4304); +9 more
+- O660624 The Coldbringer's Eye [A 41]: Questie spawns only in instance zones. Used by Q96773 The Coldbringer's Eye (A 41, drop I276916); Q97196 The Coldbringer's Eye (H 41, drop I276916)
+- N258042 Twilight Grunt [A 42]: Questie spawns only in instance zones. Used by Q94975 A Token of Vengeance (H 42, drop I267091); Q94983 Twilight Mementos (A 42, drop I267234)
+- N258100 Twilight Warlock [A 42]: Questie spawns only in instance zones. Used by Q94975 A Token of Vengeance (H 42, drop I267091); Q94983 Twilight Mementos (A 42, drop I267234)
+- N258102 Twilight Outrider [A 42]: Questie spawns only in instance zones. Used by Q94975 A Token of Vengeance (H 42, drop I267091); Q94983 Twilight Mementos (A 42, drop I267234)
+- N258104 Twilight Lieutenant [A 42]: Questie spawns only in instance zones. Used by Q94975 A Token of Vengeance (H 42, drop I267091); Q94983 Twilight Mementos (A 42, drop I267234)
+- N258972 Twilight Commander Zarmok [A 42]: Questie spawns only in instance zones. Used by Q94975 A Token of Vengeance (H 42, drop I267091); Q94983 Twilight Mementos (A 42, drop I267234)
+- N268423 Zalfan Moonshadow [A 42]: Questie spawns only in instance zones. Used by Q94975 A Token of Vengeance (H 42, drop I267091); Q94983 Twilight Mementos (A 42, drop I267234); Q96771 Vengeance of the Highborne (A 45, kill)
+- N4850 Stonevault Cave Lurker [AH 42]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833)
+- N4855 Stonevault Brawler [AH 42]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833); Q7895 Whirring Bronze Gizmo (AH 60, drop I4375)
+- N4860 Stone Steward [AH 42]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833)
+- N4861 Shrike Bat [AH 42]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833)
+- N4863 Jadespine Basilisk [AH 42]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833); Q8242 Restoring Fiery Flux Supplies via Heavy Leather (AH 60, drop I4234); Q8588 The Horde Needs Heavy Leather! (AH 60, drop I4234); Q8589 The Horde Needs More Heavy Leather! (AH 60, drop I4234); +2 more
+- N6912 Remains of a Paladin [A 42]: server spawns only in map 70. Used by Q2200 Back to Uldaman (A 42, ender); Q2201 Find the Gems (A 43, giver); Q2284 Necklace Recovery, Take 2 (H 41, ender); Q2318 Translating the Journal (H 42, giver)
+- N7011 Earthen Rocksmasher [AH 42]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833)
+- N7012 Earthen Sculptor [AH 42]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833)
+- N7022 Venomlash Scorpid [AH 42]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833)
+- N7078 Cleft Scorpid [AH 42]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833)
+- N7175 Stonevault Ambusher [AH 42]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833)
+- N7320 Stonevault Mauler [AH 42]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833)
+- N7321 Stonevault Flameweaver [AH 42]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833)
+- N7358 Amnennar the Coldbringer [A 42]: server spawns only in map 129. Used by Q3341 Bring the End (H 42, drop I10420); Q3636 Bring the Light (A 42, kill)
+- O19903 Indurium Mineral Vein [AH 42]: server spawns only in map 70. Used by Q1192 Indurium Ore (AH 42, drop I5833)
+- N4854 Grimlok [A 43]: server spawns only in map 70. Used by Q2201 Find the Gems (A 43, drop I7670); Q2339 Find the Gems and Power Source (H 44, drop I7670)
 - O112877 Talvash's Scrying Bowl [A 43]: every quest using it: dungeon flag. Used by Q2201 Find the Gems (A 43, ender); Q2204 Restoring the Necklace (A 44, giver)
-- O113757 Shadowforge Cache [A 43]: every quest using it: dungeon flag. Used by Q2201 Find the Gems (A 43, drop I7669); Q2339 Find the Gems and Power Source (H 44, drop I7669)
-- O125477 Conspicuous Urn [A 43]: every quest using it: dungeon flag. Used by Q2201 Find the Gems (A 43, drop I7671); Q2339 Find the Gems and Power Source (H 44, drop I7671)
-- N258964 Nar'gurk [A 44]: every quest using it: zone 2548 has no map. Used by Q94972 Tome of Twilight (H 44, drop I267104); Q94984 Tome of Twilight (A 44, drop I267104)
-- N2748 Archaedas [A 44]: every quest using it: dungeon flag. Used by Q2204 Restoring the Necklace (A 44, drop I7672); Q2339 Find the Gems and Power Source (H 44, drop I7672)
-- N10080 Sandarr Dunereaver [AH 45]: every quest using it: dungeon flag. Used by Q3042 Troll Temper (AH 45, drop I9523)
-- N10081 Dustwraith [AH 45]: every quest using it: dungeon flag. Used by Q3042 Troll Temper (AH 45, drop I9523)
-- N10082 Zerillis [AH 45]: every quest using it: dungeon flag. Used by Q3042 Troll Temper (AH 45, drop I9523)
-- N258968 Overlord Mugg [A 45]: every quest using it: zone 2548 has no map. Used by Q94968 Eye of Mugg (H 45, drop I267086); Q94982 Eye of Mugg (A 45, drop I267086)
-- N5648 Sandfury Shadowcaster [AH 45]: every quest using it: dungeon flag. Used by Q3042 Troll Temper (AH 45, drop I9523)
-- N5649 Sandfury Blood Drinker [AH 45]: every quest using it: dungeon flag. Used by Q3042 Troll Temper (AH 45, drop I9523)
-- N5650 Sandfury Witch Doctor [AH 45]: every quest using it: dungeon flag. Used by Q3042 Troll Temper (AH 45, drop I9523)
-- N7246 Sandfury Shadowhunter [AH 45]: every quest using it: dungeon flag. Used by Q3042 Troll Temper (AH 45, drop I9523)
-- N7247 Sandfury Soul Eater [AH 45]: every quest using it: dungeon flag. Used by Q3042 Troll Temper (AH 45, drop I9523)
-- N7267 Chief Ukorz Sandscalp [AH 45]: every quest using it: dungeon flag. Used by Q3042 Troll Temper (AH 45, drop I9523)
-- N7269 Scarab [AH 45]: every quest using it: dungeon flag. Used by Q2865 Scarab Shells (AH 45, drop I9238)
-- N7272 Theka the Martyr [AH 45]: every quest using it: dungeon flag. Used by Q3042 Troll Temper (AH 45, drop I9523); Q3527 The Prophecy of Mosh'aru (AH 47, drop I10660)
-- N7274 Sandfury Executioner [AH 45]: every quest using it: dungeon flag. Used by Q3042 Troll Temper (AH 45, drop I9523)
+- O113757 Shadowforge Cache [A 43]: server spawns only in map 70. Used by Q2201 Find the Gems (A 43, drop I7669); Q2339 Find the Gems and Power Source (H 44, drop I7669)
+- O125477 Conspicuous Urn [A 43]: server spawns only in map 70. Used by Q2201 Find the Gems (A 43, drop I7671); Q2339 Find the Gems and Power Source (H 44, drop I7671)
+- N258964 Nar'gurk [A 44]: Questie spawns only in instance zones. Used by Q94972 Tome of Twilight (H 44, drop I267104); Q94984 Tome of Twilight (A 44, drop I267104)
+- N2748 Archaedas [A 44]: server spawns only in map 70. Used by Q2204 Restoring the Necklace (A 44, drop I7672); Q2339 Find the Gems and Power Source (H 44, drop I7672)
+- N10080 Sandarr Dunereaver [AH 45]: server spawns only in map 209. Used by Q3042 Troll Temper (AH 45, drop I9523)
+- N10081 Dustwraith [AH 45]: server spawns only in map 209. Used by Q3042 Troll Temper (AH 45, drop I9523)
+- N10082 Zerillis [AH 45]: server spawns only in map 209. Used by Q3042 Troll Temper (AH 45, drop I9523)
+- N258968 Overlord Mugg [A 45]: Questie spawns only in instance zones. Used by Q94968 Eye of Mugg (H 45, drop I267086); Q94982 Eye of Mugg (A 45, drop I267086)
+- N5648 Sandfury Shadowcaster [AH 45]: server spawns only in map 209. Used by Q3042 Troll Temper (AH 45, drop I9523)
+- N5649 Sandfury Blood Drinker [AH 45]: server spawns only in map 209. Used by Q3042 Troll Temper (AH 45, drop I9523)
+- N5650 Sandfury Witch Doctor [AH 45]: server spawns only in map 209. Used by Q3042 Troll Temper (AH 45, drop I9523)
+- N6908 Olaf [A 45]: server spawns only in map 70. Used by Q2848 Wild Leather Shoulders (A 45, drop I8173); Q2855 Wild Leather Shoulders (H 45, drop I8173); Q8780 Armor Kits for the Field (A 60, drop I4265); Q8787 Armor Kits for the Field (H 60, drop I4265)
+- N7246 Sandfury Shadowhunter [AH 45]: server spawns only in map 209. Used by Q3042 Troll Temper (AH 45, drop I9523)
+- N7247 Sandfury Soul Eater [AH 45]: server spawns only in map 209. Used by Q3042 Troll Temper (AH 45, drop I9523)
+- N7267 Chief Ukorz Sandscalp [AH 45]: server spawns only in map 209. Used by Q3042 Troll Temper (AH 45, drop I9523)
+- N7269 Scarab [AH 45]: server spawns only in map 209. Used by Q2865 Scarab Shells (AH 45, drop I9238)
+- N7272 Theka the Martyr [AH 45]: server spawns only in map 209. Used by Q3042 Troll Temper (AH 45, drop I9523); Q3527 The Prophecy of Mosh'aru (AH 47, drop I10660)
+- N7274 Sandfury Executioner [AH 45]: server spawns only in map 209. Used by Q3042 Troll Temper (AH 45, drop I9523)
 - N7276 Zul'Farrak Dead Hero [AH 45]: every quest using it: dungeon flag. Used by Q3042 Troll Temper (AH 45, drop I9523)
 - N7791 Theka the Martyr Shapeshift [AH 45]: every quest using it: dungeon flag. Used by Q3042 Troll Temper (AH 45, drop I9523); Q3527 The Prophecy of Mosh'aru (AH 47, drop I10660)
 - N7796 Nekrum Gutchewer [AH 45]: every quest using it: dungeon flag. Used by Q2991 Nekrum's Medallion (A 47, drop I9471); Q3042 Troll Temper (AH 45, drop I9523)
-- N7797 Ruuzlu [AH 45]: every quest using it: dungeon flag. Used by Q3042 Troll Temper (AH 45, drop I9523)
-- N8127 Antu'sul [AH 45]: every quest using it: dungeon flag. Used by Q3042 Troll Temper (AH 45, drop I9523)
-- O142088 Tablet of Will [A 45]: every quest using it: dungeon flag. Used by Q1139 The Lost Tablets of Will (A 45, drop I5824)
-- N220076 Witch Doctor Zum'rah [A 46]: every quest using it: dungeon flag. Used by Q96770 The Witch Doctor's Head (A 46, drop I277112); Q96775 Zum'rah's Head (H 46, drop I277112)
-- N7271 Witch Doctor Zum'rah [A 46]: every quest using it: dungeon flag. Used by Q96770 The Witch Doctor's Head (A 46, drop I277112); Q96775 Zum'rah's Head (H 46, drop I277112)
-- N7795 Hydromancer Velratha [AH 46]: every quest using it: dungeon flag. Used by Q2846 Tiara of the Deep (AH 46, drop I9234); Q3527 The Prophecy of Mosh'aru (AH 47, drop I10661)
-- N278088 Abigail Lawson [A 47]: every quest using it: zone 2548 has no map. Used by Q94893 Delivering Closure (A 47, ender)
-- N7604 Sergeant Bly [AH 47]: every quest using it: dungeon flag. Used by Q2768 Divino-matic Rod (AH 47, drop I8548)
-- N12236 Lord Vyletongue [AH 49]: every quest using it: dungeon flag. Used by Q7044 Legends of Maraudon (AH 49, drop I17703)
-- N13282 Noxxion [AH 49]: every quest using it: dungeon flag. Used by Q7044 Legends of Maraudon (AH 49, drop I17702)
+- N7797 Ruuzlu [AH 45]: server spawns only in map 209. Used by Q3042 Troll Temper (AH 45, drop I9523)
+- N8127 Antu'sul [AH 45]: server spawns only in map 209. Used by Q3042 Troll Temper (AH 45, drop I9523)
+- O128308 Shallow Grave [AH 45]: server spawns only in map 209. Used by Q82084 A Lesson in Literacy (AH 45, drop I221360)
+- O128403 Shallow Grave [AH 45]: server spawns only in map 209. Used by Q82084 A Lesson in Literacy (AH 45, drop I221360)
+- O142088 Tablet of Will [A 45]: server spawns only in map 70. Used by Q1139 The Lost Tablets of Will (A 45, drop I5824)
+- N220076 Witch Doctor Zum'rah [A 46]: Questie zone ZUL_FARRAK. Used by Q96770 The Witch Doctor's Head (A 46, drop I277112); Q96775 Zum'rah's Head (H 46, drop I277112)
+- N7271 Witch Doctor Zum'rah [A 46]: server spawns only in map 209. Used by Q96770 The Witch Doctor's Head (A 46, drop I277112); Q96775 Zum'rah's Head (H 46, drop I277112)
+- N7795 Hydromancer Velratha [AH 46]: server spawns only in map 209. Used by Q2846 Tiara of the Deep (AH 46, drop I9234); Q3527 The Prophecy of Mosh'aru (AH 47, drop I10661)
+- N7604 Sergeant Bly [AH 47]: server spawns only in map 209. Used by Q2768 Divino-matic Rod (AH 47, drop I8548)
+- O131474 The Discs of Norgannon [AH 47]: server spawns only in map 70. Used by Q2278 The Platinum Discs (AH 47, giver); Q2278 The Platinum Discs (AH 47, ender); Q2279 The Platinum Discs (A 47, giver); Q2280 The Platinum Discs (H 47, giver)
+- N12236 Lord Vyletongue [AH 49]: server spawns only in map 349. Used by Q7044 Legends of Maraudon (AH 49, drop I17703)
+- N13282 Noxxion [AH 49]: server spawns only in map 349. Used by Q7044 Legends of Maraudon (AH 49, drop I17702)
 - N13716 Celebras the Redeemed [AH 49]: every quest using it: dungeon flag. Used by Q7044 Legends of Maraudon (AH 49, ender); Q7046 The Scepter of Celebras (AH 49, giver); Q7046 The Scepter of Celebras (AH 49, ender)
-- O612179 Earth Song Splash [AH 49]: every quest using it: dungeon flag. Used by Q93404 Rot and Regret (AH 49, drop I258296)
+- O612179 Earth Song Splash [AH 49]: Questie spawns only in instance zones. Used by Q93404 Rot and Regret (AH 49, drop I258296)
+- N10414 Patchwork Horror [AH 50]: server spawns only in map 329. Used by Q5063 Cap of the Scarlet Savant (AH 60, drop I12735); Q5067 Leggings of Arcana (AH 50, drop I12735); Q5068 Breastplate of Bloodthirst (AH 60, drop I12735); Q5166 Breastplate of the Chromatic Flight (AH 60, drop I12735); +7 more
+- N10416 Bile Spewer [AH 50]: server spawns only in map 329. Used by Q5063 Cap of the Scarlet Savant (AH 60, drop I12735); Q5067 Leggings of Arcana (AH 50, drop I12735); Q5068 Breastplate of Bloodthirst (AH 60, drop I12735); Q5166 Breastplate of the Chromatic Flight (AH 60, drop I12735); +11 more
+- N10417 Venom Belcher [AH 50]: server spawns only in map 329. Used by Q5063 Cap of the Scarlet Savant (AH 60, drop I12735); Q5067 Leggings of Arcana (AH 50, drop I12735); Q5068 Breastplate of Bloodthirst (AH 60, drop I12735); Q5166 Breastplate of the Chromatic Flight (AH 60, drop I12735); +11 more
 - N7273 Gahz'rilla [AH 50]: every quest using it: dungeon flag. Used by Q2770 Gahz'rilla (AH 50, drop I8707)
-- N12201 Princess Theradras [A 51]: every quest using it: dungeon flag. Used by Q7064 Corruption of Earth and Seed (H 51, kill); Q7065 Corruption of Earth and Seed (A 51, kill)
+- O175965 Frostwhisper's Embalming Fluid [AH 50]: server spawns only in map 289. Used by Q5067 Leggings of Arcana (AH 50, drop I12736)
+- O433596 Spellbound War Chest [AH 50]: Questie zone ZUL_FARRAK. Used by Q80411 The Talisman of Kazdor (AH 50, drop I217609)
+- N12201 Princess Theradras [A 51]: server spawns only in map 349. Used by Q7064 Corruption of Earth and Seed (H 51, kill); Q7065 Corruption of Earth and Seed (A 51, kill)
 - N12238 Zaetar's Spirit [AH 51]: every quest using it: dungeon flag. Used by Q7066 Seed of Life (AH 51, giver)
-- O148836 Altar of Hakkar [AH 51]: every quest using it: dungeon flag. Used by Q3446 Into the Depths (AH 51, ender)
-- O148838 Idol of Hakkar [AH 51]: every quest using it: dungeon flag. Used by Q3447 Secret of the Circle (AH 51, ender)
-- N5712 Zolo [A 52]: every quest using it: dungeon flag. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181); Q8413 Da Voodoo (H 52, drop I20608); Q8418 Forging the Mightstone (A 52, drop I20608); Q8422 Trolls of a Feather (AH 52, drop I20608); +1 more
-- N5713 Gasher [A 52]: every quest using it: dungeon flag. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181); Q8413 Da Voodoo (H 52, drop I20606); Q8418 Forging the Mightstone (A 52, drop I20606); Q8422 Trolls of a Feather (AH 52, drop I20606); +1 more
-- N5714 Loro [A 52]: every quest using it: dungeon flag. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181); Q8413 Da Voodoo (H 52, drop I20608); Q8418 Forging the Mightstone (A 52, drop I20608); Q8422 Trolls of a Feather (AH 52, drop I20608); +1 more
-- N5715 Hukku [A 52]: every quest using it: dungeon flag. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181); Q8413 Da Voodoo (H 52, drop I20607); Q8418 Forging the Mightstone (A 52, drop I20607); Q8422 Trolls of a Feather (AH 52, drop I20607); +1 more
-- N5716 Zul'Lor [A 52]: every quest using it: dungeon flag. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181); Q8413 Da Voodoo (H 52, drop I20606); Q8418 Forging the Mightstone (A 52, drop I20606); Q8422 Trolls of a Feather (AH 52, drop I20606); +1 more
-- N5717 Mijan [A 52]: every quest using it: dungeon flag. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181); Q8413 Da Voodoo (H 52, drop I20607); Q8418 Forging the Mightstone (A 52, drop I20607); Q8422 Trolls of a Feather (AH 52, drop I20607); +1 more
-- N5719 Morphaz [AH 52]: every quest using it: dungeon flag. Used by Q8232 The Green Drake (AH 52, drop I20019); Q8236 The Azure Key (AH 52, drop I20022); Q8253 Destroy Morphaz (AH 52, drop I20085); Q8257 Blood of Morphaz (AH 52, drop I20025)
+- O148836 Altar of Hakkar [AH 51]: server spawns only in map 109. Used by Q3446 Into the Depths (AH 51, ender)
+- O148838 Idol of Hakkar [AH 51]: server spawns only in map 109. Used by Q3447 Secret of the Circle (AH 51, ender)
+- N14322 Stomper Kreeg [AH 52]: server spawns only in map 429. Used by Q619 Enticing Negolash (AH 52, drop I4595); Q5528 The Gordok Taste Test (AH 60, giver); Q5528 The Gordok Taste Test (AH 60, ender)
+- N5226 Murk Worm [A 52]: server spawns only in map 109. Used by Q4143 Haze of Evil (A 52, drop I11318); Q4146 Zapper Fuel (H 52, drop I11318)
+- N5228 Saturated Ooze [A 52]: server spawns only in map 109. Used by Q4143 Haze of Evil (A 52, drop I11318); Q4146 Zapper Fuel (H 52, drop I11318)
+- N5712 Zolo [A 52]: server spawns only in map 109. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181); Q8413 Da Voodoo (H 52, drop I20608); Q8418 Forging the Mightstone (A 52, drop I20608); Q8422 Trolls of a Feather (AH 52, drop I20608); +1 more
+- N5713 Gasher [A 52]: server spawns only in map 109. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181); Q8413 Da Voodoo (H 52, drop I20606); Q8418 Forging the Mightstone (A 52, drop I20606); Q8422 Trolls of a Feather (AH 52, drop I20606); +1 more
+- N5714 Loro [A 52]: server spawns only in map 109. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181); Q8413 Da Voodoo (H 52, drop I20608); Q8418 Forging the Mightstone (A 52, drop I20608); Q8422 Trolls of a Feather (AH 52, drop I20608); +1 more
+- N5715 Hukku [A 52]: server spawns only in map 109. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181); Q8413 Da Voodoo (H 52, drop I20607); Q8418 Forging the Mightstone (A 52, drop I20607); Q8422 Trolls of a Feather (AH 52, drop I20607); +1 more
+- N5716 Zul'Lor [A 52]: server spawns only in map 109. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181); Q8413 Da Voodoo (H 52, drop I20606); Q8418 Forging the Mightstone (A 52, drop I20606); Q8422 Trolls of a Feather (AH 52, drop I20606); +1 more
+- N5717 Mijan [A 52]: server spawns only in map 109. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181); Q8413 Da Voodoo (H 52, drop I20607); Q8418 Forging the Mightstone (A 52, drop I20607); Q8422 Trolls of a Feather (AH 52, drop I20607); +1 more
+- N5719 Morphaz [AH 52]: server spawns only in map 109. Used by Q8232 The Green Drake (AH 52, drop I20019); Q8236 The Azure Key (AH 52, drop I20022); Q8253 Destroy Morphaz (AH 52, drop I20085); Q8257 Blood of Morphaz (AH 52, drop I20025)
+- N8384 Deep Lurker [A 52]: server spawns only in map 109. Used by Q4143 Haze of Evil (A 52, drop I11318); Q4146 Zapper Fuel (H 52, drop I11318)
 - N8580 Atal'alarion [AH 52]: every quest using it: dungeon flag. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181); Q9053 A Better Ingredient (AH 52, drop I22444)
-- N9056 Fineous Darkvire [AH 52]: every quest using it: dungeon flag. Used by Q3802 Dark Iron Legacy (AH 52, drop I10999)
-- O164689 Monument of Franclorn Forgewright [AH 52]: every quest using it: dungeon flag. Used by Q3802 Dark Iron Legacy (AH 52, ender)
-- N5710 Jammal'an the Prophet [AH 53]: every quest using it: dungeon flag. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181); Q1446 Jammal'an the Prophet (AH 53, drop I6212)
-- N9543 Ribbly Screwspigot [AH 53]: every quest using it: dungeon flag. Used by Q4136 Ribbly Screwspigot (AH 53, drop I11313)
-- N9023 Marshal Windsor [A 54]: every quest using it: dungeon flag. Used by Q4241 Marshal Windsor (A 54, ender); Q4242 Abandoned Hope (A 54, giver); Q4264 A Crumpled Up Note (A 58, ender); Q4282 A Shred of Hope (A 58, giver); +2 more
-- N9500 Mistress Nagmara [AH 54]: every quest using it: dungeon flag. Used by Q4201 The Love Potion (AH 54, giver); Q4201 The Love Potion (AH 54, ender)
+- N9056 Fineous Darkvire [AH 52]: server spawns only in map 230. Used by Q3802 Dark Iron Legacy (AH 52, drop I10999)
+- O164689 Monument of Franclorn Forgewright [AH 52]: server spawns only in map 230. Used by Q3802 Dark Iron Legacy (AH 52, ender)
+- N255702 Blazeroar [A 53]: Questie spawns only in instance zones. Used by Q95262 The Secret Prison (A 53, kill); Q95454 The Honor of the Kor'kron (H 53, kill); Q96772 The Dragon's Journal (A 53, drop I276890)
+- N264770 Mason Connery [A 53]: Questie spawns only in instance zones. Used by Q95262 The Secret Prison (A 53, kill); Q96337 More Valuable Than Gold (AH 53, giver)
+- N264845 Mason Connery [AH 53]: Questie spawns only in instance zones. Used by Q96337 More Valuable Than Gold (AH 53, giver)
+- N5710 Jammal'an the Prophet [AH 53]: server spawns only in map 109. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181); Q1446 Jammal'an the Prophet (AH 53, drop I6212)
+- N9543 Ribbly Screwspigot [AH 53]: server spawns only in map 230. Used by Q4136 Ribbly Screwspigot (AH 53, drop I11313)
+- O441222 Grave Mound [A 53]: Questie zone MARAUDON. Used by Q81790 Materials of Significance (A 53, drop I220167)
+- O630604 Perfumed Note [A 53]: Questie spawns only in instance zones. Used by Q95262 The Secret Prison (A 53, ender); Q95263 Somber News (A 53, giver); Q95454 The Honor of the Kor'kron (H 53, ender); Q95454 The Honor of the Kor'kron (H 53, object); +1 more
+- N9023 Marshal Windsor [A 54]: server spawns only in map 230. Used by Q4241 Marshal Windsor (A 54, ender); Q4242 Abandoned Hope (A 54, giver); Q4264 A Crumpled Up Note (A 58, ender); Q4282 A Shred of Hope (A 58, giver); +2 more
+- N9500 Mistress Nagmara [AH 54]: server spawns only in map 230. Used by Q4201 The Love Potion (AH 54, giver); Q4201 The Love Potion (AH 54, ender)
+- N13160 Carrion Swarmer [A 55]: server spawns only in map 429. Used by Q5144 Elemental Leatherworking (A 55, drop I7079); Q5146 Elemental Leatherworking (H 55, drop I7079); Q8497 Desert Survival Kits (A 60, drop I7079); Q8804 Desert Survival Kits (H 60, drop I7079); +1 more
+- N13280 Hydrospawn [A 55]: server spawns only in map 429. Used by Q5144 Elemental Leatherworking (A 55, drop I7079); Q5146 Elemental Leatherworking (H 55, drop I7079); Q7463 Arcane Refreshment (AH 60, drop I18299); Q8497 Desert Survival Kits (A 60, drop I7079); +16 more
+- N247206 Impaan the Imprisoner [AH 55]: Questie spawns only in instance zones. Used by Q92070 A Lost Memento (AH 55, drop I249698)
+- N247234 Varrox Bleakhoof [AH 55]: Questie spawns only in instance zones. Used by Q92065 Blackmaw Reclamation (AH 60, drop I249692); Q92070 A Lost Memento (AH 55, drop I249698); Q96088 In Demand - Titan Relics (AH 0, drop I272027)
+- N247235 Legashi Subjugator [AH 55]: Questie spawns only in instance zones. Used by Q92070 A Lost Memento (AH 55, drop I249698)
+- N247248 Legashi Summoner [AH 55]: Questie spawns only in instance zones. Used by Q92070 A Lost Memento (AH 55, drop I249698)
+- N247249 Felfire Imp [AH 55]: Questie spawns only in instance zones. Used by Q92070 A Lost Memento (AH 55, drop I249698)
+- N258668 Legashi Ritualist [AH 55]: Questie spawns only in instance zones. Used by Q92070 A Lost Memento (AH 55, drop I249698)
+- N268864 Legashi Plaguebringer [AH 55]: Questie spawns only in instance zones. Used by Q92070 A Lost Memento (AH 55, drop I249698)
+- N280426 Legashi Slayer [AH 55]: Questie spawns only in instance zones. Used by Q92070 A Lost Memento (AH 55, drop I249698)
+- N5709 Shade of Eranikus [AH 55]: server spawns only in map 109. Used by Q3373 The Essence of Eranikus (AH 55, drop I10454); Q96088 In Demand - Titan Relics (AH 0, drop I272026)
 - N9537 Hurley Blackbreath [A 55]: every quest using it: dungeon flag. Used by Q4126 Hurley Blackbreath (A 55, drop I11312); Q4134 Lost Thunderbrew Recipe (H 55, drop I11312)
 - N9541 Blackbreath Crony [A 55]: every quest using it: dungeon flag. Used by Q4126 Hurley Blackbreath (A 55, drop I11312); Q4134 Lost Thunderbrew Recipe (H 55, drop I11312)
-- O148512 Essence Font [AH 55]: every quest using it: dungeon flag. Used by Q3373 The Essence of Eranikus (AH 55, ender)
-- O164869 Spectral Chalice [AH 55]: every quest using it: dungeon flag. Used by Q4083 The Spectral Chalice (AH 55, giver); Q4083 The Spectral Chalice (AH 55, ender)
-- O165554 Heart of the Mountain [AH 55]: every quest using it: dungeon flag. Used by Q4123 The Heart of the Mountain (AH 55, drop I11309)
-- N249235 Kaylaena Springwhisper [AH 56]: every quest using it: zone 2482 has no map. Used by Q92009 Crate Expectations (AH 56, ender); Q92328 Siegecraft (AH 56, giver); Q92328 Siegecraft (AH 56, ender); Q92329 Drum Up Trouble (AH 60, giver); +1 more
-- N9017 Lord Incendius [A 56]: every quest using it: dungeon flag. Used by Q3907 Disharmony of Fire (H 56, kill); Q3907 Disharmony of Fire (H 56, drop I11126); Q4263 Incendius! (A 56, kill); Q7201 The Last Element (H 54, drop I11129); +1 more
-- N14327 Lethtendris [A 57]: every quest using it: dungeon flag. Used by Q7488 Lethtendris's Web (A 57, drop I18426); Q7489 Lethtendris's Web (H 57, drop I18426)
-- N256626 Fennar Mossmane [AH 57]: every quest using it: zone 2482 has no map. Used by Q93828 Herbs of the Hollow (AH 57, giver); Q93828 Herbs of the Hollow (AH 57, ender); Q93830 Water of Hyjal (AH 57, giver); Q95273 Water of Hyjal (AH 59, giver); +1 more
-- N256629 Dala Fairmaw [AH 57]: every quest using it: zone 2482 has no map. Used by Q93834 Burrow Beetles (AH 57, giver); Q93834 Burrow Beetles (AH 57, ender)
-- N256646 Osi Mistpaw [AH 57]: every quest using it: zone 2482 has no map. Used by Q91697 Meet the Elders (AH 57, giver)
-- N260661 Suma Mossmane [AH 57]: every quest using it: zone 2482 has no map. Used by Q93825 Barkbound Blessings (AH 57, giver); Q93825 Barkbound Blessings (AH 57, ender)
-- N262539 Forlorn Ghost [AH 57]: every quest using it: zone 2482 has no map. Used by Q95380 A Prolific Source (AH 57, drop I273008)
-- N10678 Plagued Hatchling [AH 58]: every quest using it: dungeon flag. Used by Q5529 Plagued Hatchlings (AH 58, kill); Q5582 Healthy Dragon Scale (AH 58, drop I13920)
-- N14354 Pusillin [AH 58]: every quest using it: dungeon flag. Used by Q7441 Pusillin and the Elder Azj'Tordin (AH 58, drop I18261)
-- N255009 Veteran of the Third War [AH 58]: every quest using it: zone 2482 has no map. Used by Q92100 Anywhere But Here (AH 58, giver)
-- N255038 Veteran of the Third War [AH 58]: every quest using it: zone 2482 has no map. Used by Q92101 Lifted by Legacy (AH 58, giver); Q93510 Wake Memories (AH 58, giver); Q96550 Battle Recall (AH 58, ender)
-- N255191 Veteran of the Third War [AH 58]: every quest using it: zone 2482 has no map. Used by Q92102 Praise (AH 58, giver)
-- N255305 Veteran of the Third War [AH 58]: every quest using it: zone 2482 has no map. Used by Q93551 Praise (AH 58, giver)
-- N8983 Golem Lord Argelmach [A 58]: every quest using it: dungeon flag. Used by Q4063 The Rise of the Machines (H 58, drop I11268); Q4282 A Shred of Hope (A 58, drop I11465)
-- N9033 General Angerforge [A 58]: every quest using it: dungeon flag. Used by Q4132 Operation: Death to Angerforge (H 58, kill); Q4282 A Shred of Hope (A 58, drop I11464)
-- O175949 Fifth Mosh'aru Tablet [AH 58]: every quest using it: dungeon flag. Used by Q4788 The Final Tablets (AH 58, drop I12740)
-- O175950 Sixth Mosh'aru Tablet [AH 58]: every quest using it: dungeon flag. Used by Q4788 The Final Tablets (AH 58, drop I12741)
-- O651262 Unmarked Grave [A 58]: every quest using it: zone 2482 has no map. Used by Q90702 Disturbed Grave (A 58, giver)
-- O652438 Carving [AH 58]: every quest using it: zone 2482 has no map. Used by Q92101 Lifted by Legacy (AH 58, ender)
-- O654121 Embroidered Scabbard [AH 58]: every quest using it: zone 2482 has no map. Used by Q92100 Anywhere But Here (AH 58, ender); Q96550 Battle Recall (AH 58, giver)
-- O654126 Weathered Anchor [AH 58]: every quest using it: zone 2482 has no map. Used by Q93510 Wake Memories (AH 58, ender)
-- N10220 Halycon [A 59]: every quest using it: dungeon flag. Used by Q4701 Put Her Down (A 59, kill); Q4724 The Pack Mistress (H 59, kill)
-- N10257 Bijou [A 59]: every quest using it: dungeon flag. Used by Q4981 Operative Bijou (H 59, ender); Q4982 Bijou's Belongings (H 59, giver); Q4982 Bijou's Belongings (H 59, ender); Q4983 Bijou's Reconnaissance Report (H 59, giver); +3 more
-- N263919 Searshrike Wormwing [AH 59]: every quest using it: zone 2482 has no map. Used by Q91883 Spear of the Skylord (AH 59, drop I268998)
-- N8929 Princess Moira Bronzebeard [A 59]: every quest using it: dungeon flag. Used by Q4003 The Royal Rescue (H 59, ender); Q4004 The Princess Saved? (H 60, giver); Q4362 The Fate of the Kingdom (A 59, ender); Q4363 The Princess's Surprise (A 59, giver)
-- N9021 Kharan Mighthammer [A 59]: every quest using it: dungeon flag. Used by Q4341 Kharan Mighthammer (A 59, ender); Q4342 Kharan's Tale (A 59, giver); Q4342 Kharan's Tale (A 59, ender); Q4361 The Bearer of Bad News (A 59, giver)
-- O175334 Bijou's Belongings [A 59]: every quest using it: dungeon flag. Used by Q4982 Bijou's Belongings (H 59, drop I12345); Q5001 Bijou's Belongings (A 59, drop I12345)
-- O175588 Spire Spider Egg [AH 59]: every quest using it: dungeon flag. Used by Q4862 En-Ay-Es-Tee-Why (AH 59, drop I12530)
-- O175606 Spire Spider Egg [AH 59]: every quest using it: dungeon flag. Used by Q4862 En-Ay-Es-Tee-Why (AH 59, drop I12530)
+- O148512 Essence Font [AH 55]: server spawns only in map 109. Used by Q3373 The Essence of Eranikus (AH 55, ender)
+- O160845 Dark Coffer [AH 55]: server spawns only in map 230. Used by Q4463 Libram of Rumination (AH 55, drop I11752); Q4482 Libram of Tenacity (AH 55, drop I11753); Q4483 Libram of Resilience (AH 55, drop I11751)
+- O164869 Spectral Chalice [AH 55]: server spawns only in map 230. Used by Q4083 The Spectral Chalice (AH 55, giver); Q4083 The Spectral Chalice (AH 55, ender)
+- O165554 Heart of the Mountain [AH 55]: server spawns only in map 230. Used by Q4123 The Heart of the Mountain (AH 55, drop I11309)
+- O570888 Totem of Ursol [AH 55]: Questie spawns only in instance zones. Used by Q92066 The Twin Bears (AH 55, drop I249693)
+- O570890 Totem of Ursoc [AH 55]: Questie spawns only in instance zones. Used by Q92066 The Twin Bears (AH 55, drop I249694)
+- O571511 Nordrassil Root Cap [A 55]: Questie spawns only in instance zones. Used by Q92343 Get to the Roots of It (H 55, drop I250773); Q92344 Get to the Roots of It (A 55, drop I250773)
+- N9017 Lord Incendius [A 56]: server spawns only in map 230. Used by Q3907 Disharmony of Fire (H 56, kill); Q3907 Disharmony of Fire (H 56, drop I11126); Q4263 Incendius! (A 56, kill); Q7201 The Last Element (H 54, drop I11129); +1 more
+- N14327 Lethtendris [A 57]: server spawns only in map 429. Used by Q7488 Lethtendris's Web (A 57, drop I18426); Q7489 Lethtendris's Web (H 57, drop I18426)
+- N10411 Eye of Naxxramas [AH 58]: server spawns only in map 329. Used by Q5227 Gahrron's Withering Cauldron (AH 58, drop I13354)
+- N10678 Plagued Hatchling [AH 58]: server spawns only in map 289. Used by Q5529 Plagued Hatchlings (AH 58, kill); Q5582 Healthy Dragon Scale (AH 58, drop I13920)
+- N14354 Pusillin [AH 58]: server spawns only in map 429. Used by Q7441 Pusillin and the Elder Azj'Tordin (AH 58, drop I18261)
+- N8983 Golem Lord Argelmach [A 58]: server spawns only in map 230. Used by Q4063 The Rise of the Machines (H 58, drop I11268); Q4282 A Shred of Hope (A 58, drop I11465)
+- N9033 General Angerforge [A 58]: server spawns only in map 230. Used by Q4132 Operation: Death to Angerforge (H 58, kill); Q4282 A Shred of Hope (A 58, drop I11464)
+- O175949 Fifth Mosh'aru Tablet [AH 58]: server spawns only in map 229. Used by Q4788 The Final Tablets (AH 58, drop I12740)
+- O175950 Sixth Mosh'aru Tablet [AH 58]: server spawns only in map 229. Used by Q4788 The Final Tablets (AH 58, drop I12741)
+- N10220 Halycon [A 59]: server spawns only in map 229. Used by Q4701 Put Her Down (A 59, kill); Q4724 The Pack Mistress (H 59, kill)
+- N10257 Bijou [A 59]: server spawns only in map 229. Used by Q4981 Operative Bijou (H 59, ender); Q4982 Bijou's Belongings (H 59, giver); Q4982 Bijou's Belongings (H 59, ender); Q4983 Bijou's Reconnaissance Report (H 59, giver); +3 more
+- N10438 Maleki the Pallid [AH 59]: server spawns only in map 329. Used by Q8955 Anthion's Parting Words (A 60, drop I16691); Q9019 Anthion's Parting Words (H 60, drop I16691); Q84183 Anthion's Parting Words (A 60, drop I16691); Q84190 Anthion's Parting Words (H 60, drop I16691); +1 more
+- N247209 Elder Shaman Bloodmane [A 59]: Questie spawns only in instance zones. Used by Q97173 Blackmaw Magic (A 59, drop I276893); Q97198 Blackmaw Magic (H 59, drop I276893); Q99187 The Reliquary of Tyr (H 58, drop I286415)
+- N8929 Princess Moira Bronzebeard [A 59]: server spawns only in map 230. Used by Q4003 The Royal Rescue (H 59, ender); Q4004 The Princess Saved? (H 60, giver); Q4362 The Fate of the Kingdom (A 59, ender); Q4363 The Princess's Surprise (A 59, giver)
+- N9019 Emperor Dagran Thaurissan [A 59]: server spawns only in map 230. Used by Q4003 The Royal Rescue (H 59, kill); Q4362 The Fate of the Kingdom (A 59, kill); Q96075 In Demand - Blackrock Legal Records (A 60, drop I272019)
+- N9021 Kharan Mighthammer [A 59]: server spawns only in map 230. Used by Q4341 Kharan Mighthammer (A 59, ender); Q4342 Kharan's Tale (A 59, giver); Q4342 Kharan's Tale (A 59, ender); Q4361 The Bearer of Bad News (A 59, giver)
+- O175334 Bijou's Belongings [A 59]: server spawns only in map 229. Used by Q4982 Bijou's Belongings (H 59, drop I12345); Q5001 Bijou's Belongings (A 59, drop I12345)
+- O175588 Spire Spider Egg [AH 59]: server spawns only in map 229. Used by Q4862 En-Ay-Es-Tee-Why (AH 59, drop I12530)
+- O175606 Spire Spider Egg [AH 59]: server spawns only in map 229. Used by Q4862 En-Ay-Es-Tee-Why (AH 59, drop I12530)
+- N10083 Rage Talon Flamescale [AH 60]: server spawns only in map 229. Used by Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416); Q8942 Just Compensation (H 60, drop I16673); Q84176 Just Compensation (H 60, drop I16673); +1 more
+- N10184 Onyxia [A 60]: server spawns only in map 249. Used by Q7490 Victory for the Horde (H 60, drop I18422); Q7495 Victory for the Alliance (A 60, drop I18423); Q7635 A Proper String (AH 60, drop I18705)
 - N10296 Vaelan [AH 60]: every quest using it: dungeon flag. Used by Q4742 Seal of Ascension (AH 60, giver); Q4742 Seal of Ascension (AH 60, ender); Q4743 Seal of Ascension (AH 60, giver); Q4743 Seal of Ascension (AH 60, ender)
-- N10381 Ravaged Cadaver [AH 60]: every quest using it: dungeon flag. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174)
-- N10382 Mangled Cadaver [AH 60]: every quest using it: dungeon flag. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174)
-- N10432 Vectus [AH 60]: every quest using it: dungeon flag. Used by Q4771 Dawn's Gambit (AH 60, kill)
-- N10435 Magistrate Barthilas [AH 60]: every quest using it: dungeon flag. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174)
-- N10508 Ras Frostwhisper [AH 60]: every quest using it: dungeon flag. Used by Q5466 The Lich, Ras Frostwhisper (AH 60, drop I13626)
+- N10318 Blackhand Assassin [A 60]: server spawns only in map 229. Used by Q8935 Just Compensation (A 60, drop I16713); Q8941 Just Compensation (H 60, drop I16713); Q84168 Just Compensation (A 60, drop I16713); Q84175 Just Compensation (H 60, drop I16713)
+- N10319 Blackhand Iron Guard [AH 60]: server spawns only in map 229. Used by Q1193 A Broken Trap (AH 60, drop I15994); Q7898 Thorium Widget (AH 60, drop I15994); Q7942 More Thorium Widgets (AH 60, drop I15994); Q8912 An Earnest Proposition (A 60, drop I16735); +4 more
+- N10363 General Drakkisath [A 60]: server spawns only in map 229. Used by Q5102 General Drakkisath's Demise (A 60, kill); Q6502 Drakefire Amulet (A 60, drop I16663); Q6602 Blood of the Black Dragon Champion (H 60, drop I16663); Q8999 Saving the Best for Last (A 60, drop I16706); +34 more
+- N10366 Rage Talon Dragon Guard [AH 60]: server spawns only in map 229. Used by Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416); Q8931 Just Compensation (A 60, drop I16680); Q8938 Just Compensation (H 60, drop I16680); +2 more
+- N10371 Rage Talon Captain [AH 60]: server spawns only in map 229. Used by Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416)
+- N10372 Rage Talon Fire Tongue [AH 60]: server spawns only in map 229. Used by Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416); Q8907 An Earnest Proposition (A 60, drop I16683); Q8915 An Earnest Proposition (H 60, drop I16683); +2 more
+- N10381 Ravaged Cadaver [AH 60]: server spawns only in map 329. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174)
+- N10382 Mangled Cadaver [AH 60]: server spawns only in map 329. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174)
+- N10390 Skeletal Guardian [AH 60]: server spawns only in map 329. Used by Q94260 Craftsman's Writ: Catseye Draught (AH 60, drop I10592)
+- N10398 Thuzadin Shadowcaster [AH 60]: server spawns only in map 329. Used by Q1193 A Broken Trap (AH 60, drop I15994); Q7898 Thorium Widget (AH 60, drop I15994); Q7942 More Thorium Widgets (AH 60, drop I15994); Q8909 An Earnest Proposition (A 60, drop I16697); +12 more
+- N10400 Thuzadin Necromancer [A 60]: server spawns only in map 329. Used by Q8909 An Earnest Proposition (A 60, drop I16697); Q8916 An Earnest Proposition (H 60, drop I16697); Q8932 Just Compensation (A 60, drop I16685); Q8936 Just Compensation (A 60, drop I16702); +8 more
+- N10405 Plague Ghoul [AH 60]: server spawns only in map 329. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8910 An Earnest Proposition (A 60, drop I16710); Q8917 An Earnest Proposition (H 60, drop I16710); Q84152 An Earnest Proposition (A 60, drop I16710); +1 more
+- N10406 Ghoul Ravener [AH 60]: server spawns only in map 329. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8906 An Earnest Proposition (A 60, drop I16681); Q8914 An Earnest Proposition (H 60, drop I16681); Q84148 An Earnest Proposition (A 60, drop I16681); +1 more
+- N10407 Fleshflayer Ghoul [AH 60]: server spawns only in map 329. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8906 An Earnest Proposition (A 60, drop I16681); Q8914 An Earnest Proposition (H 60, drop I16681); Q84148 An Earnest Proposition (A 60, drop I16681); +1 more
+- N10408 Rockwing Gargoyle [A 60]: server spawns only in map 329. Used by Q8908 An Earnest Proposition (A 60, drop I16722); Q8933 Just Compensation (A 60, drop I16723); Q84150 An Earnest Proposition (A 60, drop I16722); Q84166 Just Compensation (A 60, drop I16723); +2 more
+- N10409 Rockwing Screecher [A 60]: server spawns only in map 329. Used by Q8908 An Earnest Proposition (A 60, drop I16722); Q8933 Just Compensation (A 60, drop I16723); Q84150 An Earnest Proposition (A 60, drop I16722); Q84166 Just Compensation (A 60, drop I16723); +2 more
+- N10412 Crypt Crawler [AH 60]: server spawns only in map 329. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8918 An Earnest Proposition (H 60, drop I16671); Q9124 Cryptstalker Armor Doesn't Make Itself... (AH 60, drop I22525); Q9125 Crypt Fiend Parts (AH 60, drop I22525); +2 more
+- N10413 Crypt Beast [AH 60]: server spawns only in map 329. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8918 An Earnest Proposition (H 60, drop I16671); Q9124 Cryptstalker Armor Doesn't Make Itself... (AH 60, drop I22525); Q9125 Crypt Fiend Parts (AH 60, drop I22525); +2 more
+- N10418 Crimson Guardsman [A 60]: server spawns only in map 329. Used by Q8933 Just Compensation (A 60, drop I16723); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84166 Just Compensation (A 60, drop I16723); Q97412 Just Compensation (H 60, drop I16723)
+- N10419 Crimson Conjuror [A 60]: server spawns only in map 329. Used by Q8909 An Earnest Proposition (A 60, drop I16697); Q8916 An Earnest Proposition (H 60, drop I16697); Q8932 Just Compensation (A 60, drop I16685); Q8936 Just Compensation (A 60, drop I16702); +11 more
+- N10420 Crimson Initiate [A 60]: server spawns only in map 329. Used by Q8909 An Earnest Proposition (A 60, drop I16697); Q8916 An Earnest Proposition (H 60, drop I16697); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84151 An Earnest Proposition (A 60, drop I16697); +1 more
+- N10421 Crimson Defender [A 60]: server spawns only in map 329. Used by Q8906 An Earnest Proposition (A 60, drop I16681); Q8914 An Earnest Proposition (H 60, drop I16681); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84148 An Earnest Proposition (A 60, drop I16681); +1 more
+- N10422 Crimson Sorcerer [A 60]: server spawns only in map 329. Used by Q8932 Just Compensation (A 60, drop I16685); Q8936 Just Compensation (A 60, drop I16702); Q8939 Just Compensation (H 60, drop I16685); Q8943 Just Compensation (H 60, drop I16702); +5 more
+- N10423 Crimson Priest [A 60]: server spawns only in map 329. Used by Q8909 An Earnest Proposition (A 60, drop I16697); Q8916 An Earnest Proposition (H 60, drop I16697); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84151 An Earnest Proposition (A 60, drop I16697); +1 more
+- N10424 Crimson Gallant [A 60]: server spawns only in map 329. Used by Q8933 Just Compensation (A 60, drop I16723); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84166 Just Compensation (A 60, drop I16723); Q97412 Just Compensation (H 60, drop I16723)
+- N10425 Crimson Battle Mage [A 60]: server spawns only in map 329. Used by Q8932 Just Compensation (A 60, drop I16685); Q8939 Just Compensation (H 60, drop I16685); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84165 Just Compensation (A 60, drop I16685); +1 more
+- N10426 Crimson Inquisitor [A 60]: server spawns only in map 329. Used by Q8905 An Earnest Proposition (A 60, drop I16714); Q8913 An Earnest Proposition (H 60, drop I16714); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84147 An Earnest Proposition (A 60, drop I16714); +1 more
+- N10430 The Beast [A 60]: server spawns only in map 229. Used by Q8954 Anthion's Parting Words (A 60, drop I16729); Q84182 Anthion's Parting Words (A 60, drop I16729); Q97413 Anthion's Parting Words (H 60, drop I16729)
+- N10432 Vectus [AH 60]: server spawns only in map 289. Used by Q4771 Dawn's Gambit (AH 60, kill)
+- N10435 Magistrate Barthilas [AH 60]: server spawns only in map 329. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174)
+- N10436 Baroness Anastari [AH 60]: server spawns only in map 329. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8958 Anthion's Parting Words (A 60, drop I16704); Q9021 Anthion's Parting Words (H 60, drop I16704); Q84185 Anthion's Parting Words (A 60, drop I16704); +1 more
+- N10437 Nerub'enkan [AH 60]: server spawns only in map 329. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8952 Anthion's Parting Words (A 60, drop I16675); Q9017 Anthion's Parting Words (H 60, drop I16675); Q9124 Cryptstalker Armor Doesn't Make Itself... (AH 60, drop I22525); +3 more
+- N10440 Baron Rivendare [AH 60]: server spawns only in map 329. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q5263 Above and Beyond (AH 60, drop I13251); Q8951 Anthion's Parting Words (A 60, drop I16719); Q8952 Anthion's Parting Words (A 60, drop I16678); +32 more
+- N10463 Shrieking Banshee [AH 60]: server spawns only in map 329. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8905 An Earnest Proposition (A 60, drop I16714); Q8913 An Earnest Proposition (H 60, drop I16714); Q84147 An Earnest Proposition (A 60, drop I16714); +1 more
+- N10464 Wailing Banshee [A 60]: server spawns only in map 329. Used by Q8905 An Earnest Proposition (A 60, drop I16714); Q8913 An Earnest Proposition (H 60, drop I16714); Q84147 An Earnest Proposition (A 60, drop I16714); Q84155 An Earnest Proposition (H 60, drop I16714)
+- N10469 Scholomance Adept [A 60]: server spawns only in map 289. Used by Q8932 Just Compensation (A 60, drop I16685); Q8932 Just Compensation (A 60, drop I16684); Q8939 Just Compensation (H 60, drop I16685); Q8939 Just Compensation (H 60, drop I16684); +5 more
+- N10472 Scholomance Occultist [A 60]: server spawns only in map 289. Used by Q8910 An Earnest Proposition (A 60, drop I16710); Q8917 An Earnest Proposition (H 60, drop I16710); Q84152 An Earnest Proposition (A 60, drop I16710); Q84159 An Earnest Proposition (H 60, drop I16710)
+- N10477 Scholomance Necromancer [A 60]: server spawns only in map 289. Used by Q8936 Just Compensation (A 60, drop I16702); Q8936 Just Compensation (A 60, drop I16705); Q8943 Just Compensation (H 60, drop I16702); Q8943 Just Compensation (H 60, drop I16705); +5 more
+- N10478 Splintered Skeleton [A 60]: server spawns only in map 289. Used by Q8918 An Earnest Proposition (H 60, drop I16671); Q84160 An Earnest Proposition (H 60, drop I16671); Q97447 An Earnest Proposition (A 60, drop I16671)
+- N10486 Risen Warrior [A 60]: server spawns only in map 289. Used by Q8908 An Earnest Proposition (A 60, drop I16722); Q84150 An Earnest Proposition (A 60, drop I16722); Q97411 An Earnest Proposition (H 60, drop I16722)
+- N10487 Risen Protector [A 60]: server spawns only in map 289. Used by Q8908 An Earnest Proposition (A 60, drop I16722); Q84150 An Earnest Proposition (A 60, drop I16722); Q97411 An Earnest Proposition (H 60, drop I16722)
+- N10488 Risen Construct [AH 60]: server spawns only in map 289. Used by Q5068 Breastplate of Bloodthirst (AH 60, drop I12753); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12753); Q7484 Libram of Focus (AH 60, drop I12753); Q7644 Blessed Arcanite Barding (A 60, drop I18792); +7 more
+- N10491 Risen Bonewarder [AH 60]: server spawns only in map 289. Used by Q5068 Breastplate of Bloodthirst (AH 60, drop I12753); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12753); Q7484 Libram of Focus (AH 60, drop I12753); Q8829 The Ultimate Deception (AH 60, drop I12753)
+- N10495 Diseased Ghoul [A 60]: server spawns only in map 289. Used by Q8905 An Earnest Proposition (A 60, drop I16714); Q8913 An Earnest Proposition (H 60, drop I16714); Q84147 An Earnest Proposition (A 60, drop I16714); Q84155 An Earnest Proposition (H 60, drop I16714)
+- N10499 Spectral Researcher [A 60]: server spawns only in map 289. Used by Q8926 Just Compensation (A 60, drop I16716); Q8927 Just Compensation (H 60, drop I16716); Q84163 Just Compensation (A 60, drop I16716); Q84171 Just Compensation (H 60, drop I16716)
+- N10500 Spectral Teacher [A 60]: server spawns only in map 289. Used by Q8926 Just Compensation (A 60, drop I16716); Q8927 Just Compensation (H 60, drop I16716); Q84163 Just Compensation (A 60, drop I16716); Q84171 Just Compensation (H 60, drop I16716)
+- N10502 Lady Illucia Barov [AH 60]: server spawns only in map 289. Used by Q5068 Breastplate of Bloodthirst (AH 60, drop I12753); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12753); Q7484 Libram of Focus (AH 60, drop I12753); Q8829 The Ultimate Deception (AH 60, drop I12753); +1 more
+- N10503 Jandice Barov [AH 60]: server spawns only in map 289. Used by Q5515 Krastinov's Bag of Horrors (AH 60, drop I13725); Q8958 Anthion's Parting Words (A 60, drop I16701); Q9021 Anthion's Parting Words (H 60, drop I16701); Q84185 Anthion's Parting Words (A 60, drop I16701); +1 more
+- N10504 Lord Alexei Barov [A 60]: server spawns only in map 289. Used by Q8908 An Earnest Proposition (A 60, drop I16722); Q84150 An Earnest Proposition (A 60, drop I16722); Q97411 An Earnest Proposition (H 60, drop I16722)
+- N10505 Instructor Malicia [AH 60]: server spawns only in map 289. Used by Q5068 Breastplate of Bloodthirst (AH 60, drop I12753); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12753); Q7484 Libram of Focus (AH 60, drop I12753); Q8829 The Ultimate Deception (AH 60, drop I12753); +5 more
+- N10507 The Ravenian [AH 60]: server spawns only in map 289. Used by Q5068 Breastplate of Bloodthirst (AH 60, drop I12753); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12753); Q7484 Libram of Focus (AH 60, drop I12753); Q8829 The Ultimate Deception (AH 60, drop I12753); +5 more
+- N10508 Ras Frostwhisper [AH 60]: server spawns only in map 289. Used by Q5466 The Lich, Ras Frostwhisper (AH 60, drop I13626)
+- N10516 The Unforgiven [AH 60]: server spawns only in map 329. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8926 Just Compensation (A 60, drop I16717); Q8927 Just Compensation (H 60, drop I16717); Q84163 Just Compensation (A 60, drop I16717); +1 more
+- N10558 Hearthsinger Forresten [AH 60]: server spawns only in map 329. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174); Q8953 Anthion's Parting Words (A 60, drop I16682); Q9018 Anthion's Parting Words (H 60, drop I16682); Q84181 Anthion's Parting Words (A 60, drop I16682); +1 more
 - N10584 Urok Doomhowl [AH 60]: every quest using it: dungeon flag. Used by Q4867 Urok Doomhowl (AH 60, drop I12712); Q8949 Falrin's Vendetta (AH 60, drop I21982)
-- N10740 Awbee [AH 60]: every quest using it: dungeon flag. Used by Q5160 The Matron Protectorate (AH 60, giver)
+- N10596 Mother Smolderweb [A 60]: server spawns only in map 229. Used by Q8951 Anthion's Parting Words (A 60, drop I16715); Q9016 Anthion's Parting Words (H 60, drop I16715); Q84179 Anthion's Parting Words (A 60, drop I16715); Q84187 Anthion's Parting Words (H 60, drop I16715)
+- N10740 Awbee [AH 60]: server spawns only in map 229. Used by Q5160 The Matron Protectorate (AH 60, giver)
 - N10776 Finkle Einhorn [AH 60]: every quest using it: dungeon flag. Used by Q5047 Finkle Einhorn, At Your Service! (AH 60, giver)
-- N10799 Warosh [AH 60]: every quest using it: dungeon flag. Used by Q4867 Urok Doomhowl (AH 60, giver); Q4867 Urok Doomhowl (AH 60, ender)
-- N10917 Aurius [AH 60]: every quest using it: dungeon flag. Used by Q5122 The Medallion of Faith (AH 60, giver); Q5122 The Medallion of Faith (AH 60, ender); Q5125 Aurius' Reckoning (AH 60, giver); Q5125 Aurius' Reckoning (AH 60, ender)
+- N10799 Warosh [AH 60]: server spawns only in map 229. Used by Q4867 Urok Doomhowl (AH 60, giver); Q4867 Urok Doomhowl (AH 60, ender)
+- N10811 Archivist Galford [AH 60]: server spawns only in map 329. Used by Q5251 The Archivist (AH 60, kill); Q8934 Just Compensation (A 60, drop I16692); Q8940 Just Compensation (H 60, drop I16692); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); +2 more
+- N10814 Chromatic Elite Guard [AH 60]: server spawns only in map 229. Used by Q5166 Breastplate of the Chromatic Flight (AH 60, drop I12607); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12607); Q7628 Doomsday Candle (AH 60, drop I15416)
+- N10901 Lorekeeper Polkelt [AH 60]: server spawns only in map 289. Used by Q5068 Breastplate of Bloodthirst (AH 60, drop I12753); Q5167 Legplates of the Chromatic Defier (AH 60, drop I12753); Q7484 Libram of Focus (AH 60, drop I12753); Q8829 The Ultimate Deception (AH 60, drop I12753); +5 more
+- N10917 Aurius [AH 60]: server spawns only in map 329. Used by Q5122 The Medallion of Faith (AH 60, giver); Q5122 The Medallion of Faith (AH 60, ender); Q5125 Aurius' Reckoning (AH 60, giver); Q5125 Aurius' Reckoning (AH 60, ender)
 - N10936 Joseph Redpath [AH 60]: every quest using it: dungeon flag. Used by Q5721 The Battle of Darrowshire (AH 60, kill)
+- N10987 Irondeep Trogg [AH 60]: server spawns only in map 30. Used by Q8249 Junkboxes Needed (AH 60, drop I16885)
+- N10997 Cannon Master Willey [A 60]: server spawns only in map 329. Used by Q8956 Anthion's Parting Words (A 60, drop I16708); Q9020 Anthion's Parting Words (H 60, drop I16708); Q84184 Anthion's Parting Words (A 60, drop I16708); Q84191 Anthion's Parting Words (H 60, drop I16708)
+- N11043 Crimson Monk [AH 60]: server spawns only in map 329. Used by Q8918 An Earnest Proposition (H 60, drop I16671); Q9121 The Dread Citadel - Naxxramas (AH 60, drop I12811); Q84160 An Earnest Proposition (H 60, drop I16671); Q97447 An Earnest Proposition (A 60, drop I16671)
 - N11058 Fras Siabi [AH 60]: every quest using it: dungeon flag. Used by Q5214 The Great Fras Siabi (AH 60, drop I13172)
 - N11121 Black Guard Swordsmith [AH 60]: every quest using it: dungeon flag. Used by Q5307 Corruption (AH 60, drop I13350)
 - N11122 Restless Soul [AH 60]: every quest using it: dungeon flag. Used by Q5282 The Restless Souls (AH 60, kill)
 - N11143 Postmaster Malown [AH 60]: every quest using it: dungeon flag. Used by Q5212 The Flesh Does Not Lie (AH 60, drop I13174)
-- N11338 Hakkari Shadowcaster [AH 60]: every quest using it: dungeon flag. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); Q8189 Presence of Sight (AH 60, drop I19818); +3 more
-- N11339 Hakkari Shadow Hunter [AH 60]: every quest using it: dungeon flag. Used by Q8189 Presence of Sight (AH 60, drop I19818); Q8191 Prophetic Aura (AH 60, drop I19820)
-- N11350 Gurubashi Axe Thrower [AH 60]: every quest using it: dungeon flag. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +4 more
-- N11351 Gurubashi Headhunter [AH 60]: every quest using it: dungeon flag. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8189 Presence of Sight (AH 60, drop I19818); +2 more
-- N11352 Gurubashi Berserker [AH 60]: every quest using it: dungeon flag. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8189 Presence of Sight (AH 60, drop I19818); Q8190 Hoodoo Hex (AH 60, drop I19819); +2 more
-- N11353 Gurubashi Blood Drinker [AH 60]: every quest using it: dungeon flag. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +4 more
-- N11357 Son of Hakkar [AH 60]: every quest using it: dungeon flag. Used by Q8192 Animist's Caress (AH 60, drop I19821)
-- N11360 Zulian Cub [AH 60]: every quest using it: dungeon flag. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +4 more
-- N11361 Zulian Tiger [AH 60]: every quest using it: dungeon flag. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +4 more
-- N11365 Zulian Panther [AH 60]: every quest using it: dungeon flag. Used by Q8190 Hoodoo Hex (AH 60, drop I19819)
-- N11370 Razzashi Broodwidow [AH 60]: every quest using it: dungeon flag. Used by Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8189 Presence of Sight (AH 60, drop I19818); Q8191 Prophetic Aura (AH 60, drop I19820)
-- N11371 Razzashi Serpent [AH 60]: every quest using it: dungeon flag. Used by Q8189 Presence of Sight (AH 60, drop I19818)
-- N11380 Jin'do the Hexxer [AH 60]: every quest using it: dungeon flag. Used by Q8053 Paragons of Power: The Freethinker's Armguards (AH 61, drop I19716); Q8054 Paragons of Power: The Freethinker's Belt (AH 61, drop I19721); Q8055 Paragons of Power: The Freethinker's Breastplate (AH 61, drop I19722); Q8056 Paragons of Power: The Augur's Bracers (AH 60, drop I19717); +32 more
-- N11382 Bloodlord Mandokir [AH 60]: every quest using it: dungeon flag. Used by Q8053 Paragons of Power: The Freethinker's Armguards (AH 61, drop I19716); Q8054 Paragons of Power: The Freethinker's Belt (AH 61, drop I19721); Q8055 Paragons of Power: The Freethinker's Breastplate (AH 61, drop I19722); Q8056 Paragons of Power: The Augur's Bracers (AH 60, drop I19717); +32 more
-- N11441 Gordok Brute [AH 60]: every quest using it: dungeon flag. Used by Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250); Q8949 Falrin's Vendetta (AH 60, drop I21982)
-- N11444 Gordok Mage-Lord [AH 60]: every quest using it: dungeon flag. Used by Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250); Q8949 Falrin's Vendetta (AH 60, drop I21982)
-- N11445 Gordok Captain [AH 60]: every quest using it: dungeon flag. Used by Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250); Q8949 Falrin's Vendetta (AH 60, drop I21982)
-- N11450 Gordok Reaver [AH 60]: every quest using it: dungeon flag. Used by Q5518 The Gordok Ogre Suit (AH 60, drop I18240); Q5519 The Gordok Ogre Suit (AH 60, drop I18240); Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250); +1 more
-- N11451 Wildspawn Satyr [AH 60]: every quest using it: dungeon flag. Used by Q7581 The Prison's Bindings (AH 60, drop I18603)
-- N11452 Wildspawn Rogue [AH 60]: every quest using it: dungeon flag. Used by Q7581 The Prison's Bindings (AH 60, drop I18603)
-- N11453 Wildspawn Trickster [AH 60]: every quest using it: dungeon flag. Used by Q7581 The Prison's Bindings (AH 60, drop I18603)
-- N11454 Wildspawn Betrayer [AH 60]: every quest using it: dungeon flag. Used by Q7581 The Prison's Bindings (AH 60, drop I18603)
-- N11455 Wildspawn Felsworn [AH 60]: every quest using it: dungeon flag. Used by Q7581 The Prison's Bindings (AH 60, drop I18603)
-- N11457 Wildspawn Hellcaller [AH 60]: every quest using it: dungeon flag. Used by Q7581 The Prison's Bindings (AH 60, drop I18603)
-- N11459 Ironbark Protector [AH 60]: every quest using it: dungeon flag. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
-- N11461 Warpwood Guardian [AH 60]: every quest using it: dungeon flag. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
-- N11462 Warpwood Treant [AH 60]: every quest using it: dungeon flag. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
-- N11464 Warpwood Tangler [AH 60]: every quest using it: dungeon flag. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
-- N11465 Warpwood Stomper [AH 60]: every quest using it: dungeon flag. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
-- N11470 Eldreth Sorcerer [AH 60]: every quest using it: dungeon flag. Used by Q8950 The Instigator's Enchantment (AH 60, drop I22224)
-- N11471 Eldreth Apparition [AH 60]: every quest using it: dungeon flag. Used by Q8950 The Instigator's Enchantment (AH 60, drop I22224)
-- N11473 Eldreth Spectre [AH 60]: every quest using it: dungeon flag. Used by Q8950 The Instigator's Enchantment (AH 60, drop I22224)
-- N11475 Eldreth Phantasm [AH 60]: every quest using it: dungeon flag. Used by Q8950 The Instigator's Enchantment (AH 60, drop I22224)
-- N11489 Tendris Warpwood [AH 60]: every quest using it: dungeon flag. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
-- N11496 Immol'thar [AH 60]: every quest using it: dungeon flag. Used by Q7461 The Madness Within (AH 60, kill)
+- N11257 Scholomance Handler [A 60]: server spawns only in map 289. Used by Q8926 Just Compensation (A 60, drop I16716); Q8927 Just Compensation (H 60, drop I16716); Q84163 Just Compensation (A 60, drop I16716); Q84171 Just Compensation (H 60, drop I16716)
+- N11261 Doctor Theolen Krastinov [AH 60]: server spawns only in map 289. Used by Q5382 Doctor Theolen Krastinov, the Butcher (AH 60, kill); Q8932 Just Compensation (A 60, drop I16684); Q8939 Just Compensation (H 60, drop I16684); Q84165 Just Compensation (A 60, drop I16684); +1 more
+- N11338 Hakkari Shadowcaster [AH 60]: server spawns only in map 309. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); Q8189 Presence of Sight (AH 60, drop I19818); +3 more
+- N11339 Hakkari Shadow Hunter [AH 60]: server spawns only in map 309. Used by Q8189 Presence of Sight (AH 60, drop I19818); Q8191 Prophetic Aura (AH 60, drop I19820)
+- N11350 Gurubashi Axe Thrower [AH 60]: server spawns only in map 309. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +4 more
+- N11351 Gurubashi Headhunter [AH 60]: server spawns only in map 309. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8189 Presence of Sight (AH 60, drop I19818); +2 more
+- N11352 Gurubashi Berserker [AH 60]: server spawns only in map 309. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8189 Presence of Sight (AH 60, drop I19818); Q8190 Hoodoo Hex (AH 60, drop I19819); +2 more
+- N11353 Gurubashi Blood Drinker [AH 60]: server spawns only in map 309. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +4 more
+- N11357 Son of Hakkar [AH 60]: server spawns only in map 309. Used by Q8192 Animist's Caress (AH 60, drop I19821)
+- N11360 Zulian Cub [AH 60]: server spawns only in map 309. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +4 more
+- N11361 Zulian Tiger [AH 60]: server spawns only in map 309. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +4 more
+- N11365 Zulian Panther [AH 60]: server spawns only in map 309. Used by Q8190 Hoodoo Hex (AH 60, drop I19819)
+- N11368 Bloodseeker Bat [AH 60]: server spawns only in map 309. Used by Q7903 Evil Bat Eyes (AH 60, drop I11404); Q7943 More Bat Eyes (AH 60, drop I11404); Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); +3 more
+- N11370 Razzashi Broodwidow [AH 60]: server spawns only in map 309. Used by Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8189 Presence of Sight (AH 60, drop I19818); Q8191 Prophetic Aura (AH 60, drop I19820)
+- N11371 Razzashi Serpent [AH 60]: server spawns only in map 309. Used by Q8189 Presence of Sight (AH 60, drop I19818)
+- N11380 Jin'do the Hexxer [AH 60]: server spawns only in map 309. Used by Q8053 Paragons of Power: The Freethinker's Armguards (AH 61, drop I19716); Q8054 Paragons of Power: The Freethinker's Belt (AH 61, drop I19721); Q8055 Paragons of Power: The Freethinker's Breastplate (AH 61, drop I19722); Q8056 Paragons of Power: The Augur's Bracers (AH 60, drop I19717); +32 more
+- N11382 Bloodlord Mandokir [AH 60]: server spawns only in map 309. Used by Q8053 Paragons of Power: The Freethinker's Armguards (AH 61, drop I19716); Q8054 Paragons of Power: The Freethinker's Belt (AH 61, drop I19721); Q8055 Paragons of Power: The Freethinker's Breastplate (AH 61, drop I19722); Q8056 Paragons of Power: The Augur's Bracers (AH 60, drop I19717); +32 more
+- N11441 Gordok Brute [AH 60]: server spawns only in map 429. Used by Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250); Q8949 Falrin's Vendetta (AH 60, drop I21982)
+- N11444 Gordok Mage-Lord [AH 60]: server spawns only in map 429. Used by Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250); Q8949 Falrin's Vendetta (AH 60, drop I21982)
+- N11445 Gordok Captain [AH 60]: server spawns only in map 429. Used by Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250); Q8949 Falrin's Vendetta (AH 60, drop I21982)
+- N11448 Gordok Warlock [AH 60]: server spawns only in map 429. Used by Q1193 A Broken Trap (AH 60, drop I15994); Q5518 The Gordok Ogre Suit (AH 60, drop I18240); Q5519 The Gordok Ogre Suit (AH 60, drop I18240); Q5525 Free Knot! (AH 60, drop I18250); +5 more
+- N11450 Gordok Reaver [AH 60]: server spawns only in map 429. Used by Q5518 The Gordok Ogre Suit (AH 60, drop I18240); Q5519 The Gordok Ogre Suit (AH 60, drop I18240); Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250); +1 more
+- N11451 Wildspawn Satyr [AH 60]: server spawns only in map 429. Used by Q7581 The Prison's Bindings (AH 60, drop I18603)
+- N11452 Wildspawn Rogue [AH 60]: server spawns only in map 429. Used by Q7581 The Prison's Bindings (AH 60, drop I18603)
+- N11453 Wildspawn Trickster [AH 60]: server spawns only in map 429. Used by Q7581 The Prison's Bindings (AH 60, drop I18603)
+- N11454 Wildspawn Betrayer [AH 60]: server spawns only in map 429. Used by Q7581 The Prison's Bindings (AH 60, drop I18603)
+- N11455 Wildspawn Felsworn [AH 60]: server spawns only in map 429. Used by Q7581 The Prison's Bindings (AH 60, drop I18603)
+- N11456 Wildspawn Shadowstalker [AH 60]: server spawns only in map 429. Used by Q1193 A Broken Trap (AH 60, drop I15994); Q7581 The Prison's Bindings (AH 60, drop I18603); Q7898 Thorium Widget (AH 60, drop I15994); Q7942 More Thorium Widgets (AH 60, drop I15994); +1 more
+- N11457 Wildspawn Hellcaller [AH 60]: server spawns only in map 429. Used by Q7581 The Prison's Bindings (AH 60, drop I18603)
+- N11458 Petrified Treant [A 60]: server spawns only in map 429. Used by Q7644 Blessed Arcanite Barding (A 60, drop I18792); Q7647 Judgment and Redemption (A 60, drop I18792); Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529); +1 more
+- N11459 Ironbark Protector [AH 60]: server spawns only in map 429. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
+- N11461 Warpwood Guardian [AH 60]: server spawns only in map 429. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
+- N11462 Warpwood Treant [AH 60]: server spawns only in map 429. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
+- N11464 Warpwood Tangler [AH 60]: server spawns only in map 429. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
+- N11465 Warpwood Stomper [AH 60]: server spawns only in map 429. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
+- N11470 Eldreth Sorcerer [AH 60]: server spawns only in map 429. Used by Q8950 The Instigator's Enchantment (AH 60, drop I22224)
+- N11471 Eldreth Apparition [AH 60]: server spawns only in map 429. Used by Q8950 The Instigator's Enchantment (AH 60, drop I22224)
+- N11472 Eldreth Spirit [A 60]: server spawns only in map 429. Used by Q8746 Metzen the Reindeer (H 60, drop I21211); Q8762 Metzen the Reindeer (A 60, drop I21211); Q8950 The Instigator's Enchantment (AH 60, drop I22224)
+- N11473 Eldreth Spectre [AH 60]: server spawns only in map 429. Used by Q8950 The Instigator's Enchantment (AH 60, drop I22224)
+- N11475 Eldreth Phantasm [AH 60]: server spawns only in map 429. Used by Q8950 The Instigator's Enchantment (AH 60, drop I22224)
+- N11486 Prince Tortheldrin [AH 60]: server spawns only in map 429. Used by Q7461 The Madness Within (AH 60, kill); Q96076 In Demand - Ancient Elven Curiosities (AH 60, drop I272021)
+- N11489 Tendris Warpwood [AH 60]: server spawns only in map 429. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
+- N11492 Alzzin the Wildshaper [AH 60]: server spawns only in map 429. Used by Q96076 In Demand - Ancient Elven Curiosities (AH 60, drop I272020)
+- N11496 Immol'thar [AH 60]: server spawns only in map 429. Used by Q7461 The Madness Within (AH 60, kill)
+- N11501 King Gordok [AH 60]: server spawns only in map 429. Used by Q8949 Falrin's Vendetta (AH 60, drop I21982); Q96076 In Demand - Ancient Elven Curiosities (AH 60, drop I272022)
 - N11502 Ragnaros [AH 60]: every quest using it: dungeon flag. Used by Q7786 Thunderaan the Windseeker (AH 60, drop I19017); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N11551 Necrofiend [AH 60]: every quest using it: dungeon flag. Used by Q9124 Cryptstalker Armor Doesn't Make Itself... (AH 60, drop I22525); Q9125 Crypt Fiend Parts (AH 60, drop I22525)
-- N11582 Scholomance Dark Summoner [AH 60]: every quest using it: dungeon flag. Used by Q8950 The Instigator's Enchantment (AH 60, drop I20520)
-- N11658 Molten Giant [AH 60]: every quest using it: dungeon flag. Used by Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q6822 The Molten Core (AH 60, kill); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N11661 Flamewaker [AH 60]: every quest using it: dungeon flag. Used by Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N11662 Flamewaker Priest [AH 60]: every quest using it: dungeon flag. Used by Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N11551 Necrofiend [AH 60]: server spawns only in map 289. Used by Q9124 Cryptstalker Armor Doesn't Make Itself... (AH 60, drop I22525); Q9125 Crypt Fiend Parts (AH 60, drop I22525)
+- N11582 Scholomance Dark Summoner [AH 60]: server spawns only in map 289. Used by Q8950 The Instigator's Enchantment (AH 60, drop I20520)
+- N11622 Rattlegore [A 60]: server spawns only in map 289. Used by Q8956 Anthion's Parting Words (A 60, drop I16711); Q9020 Anthion's Parting Words (H 60, drop I16711); Q84184 Anthion's Parting Words (A 60, drop I16711); Q84191 Anthion's Parting Words (H 60, drop I16711)
+- N11658 Molten Giant [AH 60]: server spawns only in map 409. Used by Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q6822 The Molten Core (AH 60, kill); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N11659 Molten Destroyer [AH 60]: server spawns only in map 409. Used by Q6643 Favor Amongst the Brotherhood, Fiery Core (AH 60, drop I17010); Q6644 Favor Amongst the Brotherhood, Lava Core (AH 60, drop I17011); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951); +3 more
+- N11661 Flamewaker [AH 60]: server spawns only in map 409. Used by Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N11662 Flamewaker Priest [AH 60]: server spawns only in map 409. Used by Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
 - N11663 Flamewaker Healer [AH 60]: every quest using it: dungeon flag. Used by Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
 - N11664 Flamewaker Elite [AH 60]: every quest using it: dungeon flag. Used by Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N11665 Lava Annihilator [AH 60]: every quest using it: dungeon flag. Used by Q6644 Favor Amongst the Brotherhood, Lava Core (AH 60, drop I17011); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N11666 Firewalker [AH 60]: every quest using it: dungeon flag. Used by Q6643 Favor Amongst the Brotherhood, Fiery Core (AH 60, drop I17010); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N11667 Flameguard [AH 60]: every quest using it: dungeon flag. Used by Q6643 Favor Amongst the Brotherhood, Fiery Core (AH 60, drop I17010); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N11668 Firelord [AH 60]: every quest using it: dungeon flag. Used by Q6643 Favor Amongst the Brotherhood, Fiery Core (AH 60, drop I17010); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q6822 The Molten Core (AH 60, kill); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N11673 Ancient Core Hound [AH 60]: every quest using it: dungeon flag. Used by Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q6822 The Molten Core (AH 60, kill); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N11830 Hakkari Priest [AH 60]: every quest using it: dungeon flag. Used by Q8190 Hoodoo Hex (AH 60, drop I19819); Q8192 Animist's Caress (AH 60, drop I19821)
-- N11831 Hakkari Witch Doctor [AH 60]: every quest using it: dungeon flag. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +2 more
-- N11982 Magmadar [AH 60]: every quest using it: dungeon flag. Used by Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N11988 Golemagg the Incinerator [AH 60]: every quest using it: dungeon flag. Used by Q6644 Favor Amongst the Brotherhood, Lava Core (AH 60, drop I17011); Q7604 A Binding Contract (AH 60, drop I17203); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N12017 Broodlord Lashlayer [AH 60]: every quest using it: dungeon flag. Used by Q8288 Only One May Rise (AH 60, drop I20383)
-- N12056 Baron Geddon [AH 60]: every quest using it: dungeon flag. Used by Q6643 Favor Amongst the Brotherhood, Fiery Core (AH 60, drop I17010); Q7786 Thunderaan the Windseeker (AH 60, drop I18563); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N12057 Garr [AH 60]: every quest using it: dungeon flag. Used by Q6644 Favor Amongst the Brotherhood, Lava Core (AH 60, drop I17011); Q7786 Thunderaan the Windseeker (AH 60, drop I18564); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N12098 Sulfuron Harbinger [AH 60]: every quest using it: dungeon flag. Used by Q6824 Hands of the Enemy (AH 60, drop I17330); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N12100 Lava Reaver [AH 60]: every quest using it: dungeon flag. Used by Q6644 Favor Amongst the Brotherhood, Lava Core (AH 60, drop I17011); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N12101 Lava Surger [AH 60]: every quest using it: dungeon flag. Used by Q6644 Favor Amongst the Brotherhood, Lava Core (AH 60, drop I17011); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q6822 The Molten Core (AH 60, kill); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N12118 Lucifron [AH 60]: every quest using it: dungeon flag. Used by Q6824 Hands of the Enemy (AH 60, drop I17329); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N12119 Flamewaker Protector [AH 60]: every quest using it: dungeon flag. Used by Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N12220 Constrictor Vine [AH 60]: every quest using it: dungeon flag. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
-- N12259 Gehennas [AH 60]: every quest using it: dungeon flag. Used by Q6824 Hands of the Enemy (AH 60, drop I17331); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
-- N12264 Shazzrah [AH 60]: every quest using it: dungeon flag. Used by Q6824 Hands of the Enemy (AH 60, drop I17332); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N11665 Lava Annihilator [AH 60]: server spawns only in map 409. Used by Q6644 Favor Amongst the Brotherhood, Lava Core (AH 60, drop I17011); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N11666 Firewalker [AH 60]: server spawns only in map 409. Used by Q6643 Favor Amongst the Brotherhood, Fiery Core (AH 60, drop I17010); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N11667 Flameguard [AH 60]: server spawns only in map 409. Used by Q6643 Favor Amongst the Brotherhood, Fiery Core (AH 60, drop I17010); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N11668 Firelord [AH 60]: server spawns only in map 409. Used by Q6643 Favor Amongst the Brotherhood, Fiery Core (AH 60, drop I17010); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q6822 The Molten Core (AH 60, kill); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N11673 Ancient Core Hound [AH 60]: server spawns only in map 409. Used by Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q6822 The Molten Core (AH 60, kill); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N11677 Taskmaster Snivvle [AH 60]: server spawns only in map 30. Used by Q8249 Junkboxes Needed (AH 60, drop I16885)
+- N11830 Hakkari Priest [AH 60]: server spawns only in map 309. Used by Q8190 Hoodoo Hex (AH 60, drop I19819); Q8192 Animist's Caress (AH 60, drop I19821)
+- N11831 Hakkari Witch Doctor [AH 60]: server spawns only in map 309. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +2 more
+- N11982 Magmadar [AH 60]: server spawns only in map 409. Used by Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N11988 Golemagg the Incinerator [AH 60]: server spawns only in map 409. Used by Q6644 Favor Amongst the Brotherhood, Lava Core (AH 60, drop I17011); Q7604 A Binding Contract (AH 60, drop I17203); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N12017 Broodlord Lashlayer [AH 60]: server spawns only in map 469. Used by Q8288 Only One May Rise (AH 60, drop I20383)
+- N12056 Baron Geddon [AH 60]: server spawns only in map 409. Used by Q6643 Favor Amongst the Brotherhood, Fiery Core (AH 60, drop I17010); Q7786 Thunderaan the Windseeker (AH 60, drop I18563); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N12057 Garr [AH 60]: server spawns only in map 409. Used by Q6644 Favor Amongst the Brotherhood, Lava Core (AH 60, drop I17011); Q7786 Thunderaan the Windseeker (AH 60, drop I18564); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N12076 Lava Elemental [AH 60]: server spawns only in map 409. Used by Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q6644 Favor Amongst the Brotherhood, Lava Core (AH 60, drop I17011); Q7627 Wheel of the Black March (AH 60, drop I11370); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N12098 Sulfuron Harbinger [AH 60]: server spawns only in map 409. Used by Q6824 Hands of the Enemy (AH 60, drop I17330); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N12100 Lava Reaver [AH 60]: server spawns only in map 409. Used by Q6644 Favor Amongst the Brotherhood, Lava Core (AH 60, drop I17011); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N12101 Lava Surger [AH 60]: server spawns only in map 409. Used by Q6644 Favor Amongst the Brotherhood, Lava Core (AH 60, drop I17011); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q6822 The Molten Core (AH 60, kill); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N12118 Lucifron [AH 60]: server spawns only in map 409. Used by Q6824 Hands of the Enemy (AH 60, drop I17329); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N12119 Flamewaker Protector [AH 60]: server spawns only in map 409. Used by Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N12220 Constrictor Vine [AH 60]: server spawns only in map 349. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
+- N12258 Razorlash [AH 60]: server spawns only in map 349. Used by Q771 Rite of Vision (H 7, drop I4808); Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
+- N12259 Gehennas [AH 60]: server spawns only in map 409. Used by Q6824 Hands of the Enemy (AH 60, drop I17331); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N12264 Shazzrah [AH 60]: server spawns only in map 409. Used by Q6824 Hands of the Enemy (AH 60, drop I17332); Q8578 Scrying Goggles? No Problem! (AH 60, drop I20951)
+- N12460 Death Talon Wyrmguard [AH 60]: server spawns only in map 469. Used by Q7628 Doomsday Candle (AH 60, drop I15416)
+- N12461 Death Talon Overseer [AH 60]: server spawns only in map 469. Used by Q7628 Doomsday Candle (AH 60, drop I15416)
+- N12464 Death Talon Seether [AH 60]: server spawns only in map 469. Used by Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416)
+- N12467 Death Talon Captain [AH 60]: server spawns only in map 469. Used by Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416)
+- N12468 Death Talon Hatcher [AH 60]: server spawns only in map 469. Used by Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416)
 - N12580 Reginald Windsor [A 60]: every quest using it: dungeon flag. Used by Q6402 Stormwind Rendezvous (A 60, ender); Q6403 The Great Masquerade (A 60, giver)
-- N12944 Lokhtos Darkbargainer [AH 60]: every quest using it: dungeon flag. Used by Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, giver); Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, ender); Q6643 Favor Amongst the Brotherhood, Fiery Core (AH 60, giver); Q6643 Favor Amongst the Brotherhood, Fiery Core (AH 60, ender); +7 more
-- N13020 Vaelastrasz the Corrupt [AH 60]: every quest using it: dungeon flag. Used by Q8730 Nefarius's Corruption (AH 60, giver)
-- N13021 Warpwood Crusher [AH 60]: every quest using it: dungeon flag. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
-- N13022 Whip Lasher [AH 60]: every quest using it: dungeon flag. Used by Q5518 The Gordok Ogre Suit (AH 60, drop I18240); Q5519 The Gordok Ogre Suit (AH 60, drop I18240); Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
-- N13196 Phase Lasher [AH 60]: every quest using it: dungeon flag. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
-- N13197 Fel Lash [AH 60]: every quest using it: dungeon flag. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
-- N13285 Death Lash [AH 60]: every quest using it: dungeon flag. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
-- N13996 Blackwing Technician [AH 60]: every quest using it: dungeon flag. Used by Q8728 The Good News and The Bad News (AH 60, drop I18562); Q8789 Imperial Qiraji Armaments (AH 60, drop I18562); Q8790 Imperial Qiraji Regalia (AH 60, drop I18562)
-- N14303 Petrified Guardian [AH 60]: every quest using it: dungeon flag. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
-- N14321 Guard Fengus [AH 60]: every quest using it: dungeon flag. Used by Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250)
-- N14323 Guard Slip'kik [AH 60]: every quest using it: dungeon flag. Used by Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250)
-- N14325 Captain Kromcrush [AH 60]: every quest using it: dungeon flag. Used by Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250); Q7703 Unfinished Gordok Business (AH 60, giver); Q7703 Unfinished Gordok Business (AH 60, ender)
-- N14326 Guard Mol'dar [AH 60]: every quest using it: dungeon flag. Used by Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250)
-- N14338 Knot Thimblejack [AH 60]: every quest using it: dungeon flag. Used by Q5518 The Gordok Ogre Suit (AH 60, giver); Q5518 The Gordok Ogre Suit (AH 60, ender); Q5519 The Gordok Ogre Suit (AH 60, giver); Q5519 The Gordok Ogre Suit (AH 60, ender); +4 more
+- N12944 Lokhtos Darkbargainer [AH 60]: server spawns only in map 230. Used by Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, giver); Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, ender); Q6643 Favor Amongst the Brotherhood, Fiery Core (AH 60, giver); Q6643 Favor Amongst the Brotherhood, Fiery Core (AH 60, ender); +7 more
+- N13020 Vaelastrasz the Corrupt [AH 60]: server spawns only in map 469. Used by Q8730 Nefarius's Corruption (AH 60, giver)
+- N13021 Warpwood Crusher [AH 60]: server spawns only in map 429. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
+- N13022 Whip Lasher [AH 60]: server spawns only in map 429. Used by Q5518 The Gordok Ogre Suit (AH 60, drop I18240); Q5519 The Gordok Ogre Suit (AH 60, drop I18240); Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
+- N13196 Phase Lasher [AH 60]: server spawns only in map 429. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
+- N13197 Fel Lash [AH 60]: server spawns only in map 429. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
+- N13285 Death Lash [AH 60]: server spawns only in map 429. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
+- N13996 Blackwing Technician [AH 60]: server spawns only in map 469. Used by Q8728 The Good News and The Bad News (AH 60, drop I18562); Q8789 Imperial Qiraji Armaments (AH 60, drop I18562); Q8790 Imperial Qiraji Regalia (AH 60, drop I18562)
+- N14303 Petrified Guardian [AH 60]: server spawns only in map 429. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
+- N14321 Guard Fengus [AH 60]: server spawns only in map 429. Used by Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250)
+- N14323 Guard Slip'kik [AH 60]: server spawns only in map 429. Used by Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250)
+- N14325 Captain Kromcrush [AH 60]: server spawns only in map 429. Used by Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250); Q7703 Unfinished Gordok Business (AH 60, giver); Q7703 Unfinished Gordok Business (AH 60, ender)
+- N14326 Guard Mol'dar [AH 60]: server spawns only in map 429. Used by Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250)
+- N14338 Knot Thimblejack [AH 60]: server spawns only in map 429. Used by Q5518 The Gordok Ogre Suit (AH 60, giver); Q5518 The Gordok Ogre Suit (AH 60, ender); Q5519 The Gordok Ogre Suit (AH 60, giver); Q5519 The Gordok Ogre Suit (AH 60, ender); +4 more
 - N14351 Gordok Bushwacker [AH 60]: every quest using it: dungeon flag. Used by Q5518 The Gordok Ogre Suit (AH 60, drop I18240); Q5519 The Gordok Ogre Suit (AH 60, drop I18240); Q5525 Free Knot! (AH 60, drop I18250); Q7429 Free Knot! (AH 60, drop I18250); +1 more
-- N14358 Shen'dralar Ancient [AH 60]: every quest using it: dungeon flag. Used by Q7461 The Madness Within (AH 60, giver); Q7461 The Madness Within (AH 60, ender); Q7462 The Treasure of the Shen'dralar (A 60, giver); Q7877 The Treasure of the Shen'dralar (H 60, giver)
-- N14368 Lorekeeper Lydros [AH 60]: every quest using it: dungeon flag. Used by Q7463 Arcane Refreshment (AH 60, giver); Q7463 Arcane Refreshment (AH 60, ender); Q7483 Libram of Rapidity (AH 60, giver); Q7483 Libram of Rapidity (AH 60, ender); +12 more
-- N14381 Lorekeeper Javon [AH 60]: every quest using it: dungeon flag. Used by Q7504 Holy Bologna: What the Light Won't Tell You (AH 60, ender); Q7505 Frost Shock and You (AH 60, ender); Q7506 The Emerald Dream... (AH 60, ender)
-- N14382 Lorekeeper Mykos [AH 60]: every quest using it: dungeon flag. Used by Q7501 The Light and How To Swing It (AH 60, ender); Q7502 Harnessing Shadows (AH 60, ender); Q7503 The Greatest Race of Hunters (AH 60, ender)
-- N14383 Lorekeeper Kildrath [AH 60]: every quest using it: dungeon flag. Used by Q7498 Garona: A Study on Stealth and Treachery (AH 60, ender); Q7499 Codex of Defense (AH 60, ender); Q7500 The Arcanist's Cookbook (AH 60, ender)
+- N14358 Shen'dralar Ancient [AH 60]: server spawns only in map 429. Used by Q7461 The Madness Within (AH 60, giver); Q7461 The Madness Within (AH 60, ender); Q7462 The Treasure of the Shen'dralar (A 60, giver); Q7877 The Treasure of the Shen'dralar (H 60, giver)
+- N14368 Lorekeeper Lydros [AH 60]: server spawns only in map 429. Used by Q7463 Arcane Refreshment (AH 60, giver); Q7463 Arcane Refreshment (AH 60, ender); Q7483 Libram of Rapidity (AH 60, giver); Q7483 Libram of Rapidity (AH 60, ender); +12 more
+- N14381 Lorekeeper Javon [AH 60]: server spawns only in map 429. Used by Q7504 Holy Bologna: What the Light Won't Tell You (AH 60, ender); Q7505 Frost Shock and You (AH 60, ender); Q7506 The Emerald Dream... (AH 60, ender)
+- N14382 Lorekeeper Mykos [AH 60]: server spawns only in map 429. Used by Q7501 The Light and How To Swing It (AH 60, ender); Q7502 Harnessing Shadows (AH 60, ender); Q7503 The Greatest Race of Hunters (AH 60, ender)
+- N14383 Lorekeeper Kildrath [AH 60]: server spawns only in map 429. Used by Q7498 Garona: A Study on Stealth and Treachery (AH 60, ender); Q7499 Codex of Defense (AH 60, ender); Q7500 The Arcanist's Cookbook (AH 60, ender)
 - N14385 Doomguard Minion [AH 60]: every quest using it: dungeon flag. Used by Q5518 The Gordok Ogre Suit (AH 60, drop I18240); Q5519 The Gordok Ogre Suit (AH 60, drop I18240)
 - N14500 J'eevee [AH 60]: every quest using it: dungeon flag. Used by Q7629 Imp Delivery (AH 60, kill)
 - N14502 Xorothian Dreadsteed [AH 60]: every quest using it: dungeon flag. Used by Q7631 Dreadsteed of Xoroth (AH 60, kill)
 - N14504 Dreadsteed Spirit [AH 60]: every quest using it: dungeon flag. Used by Q7631 Dreadsteed of Xoroth (AH 60, ender)
-- N14507 High Priest Venoxis [AH 60]: every quest using it: dungeon flag. Used by Q8053 Paragons of Power: The Freethinker's Armguards (AH 61, drop I19716); Q8054 Paragons of Power: The Freethinker's Belt (AH 61, drop I19721); Q8055 Paragons of Power: The Freethinker's Breastplate (AH 61, drop I19722); Q8056 Paragons of Power: The Augur's Bracers (AH 60, drop I19717); +24 more
-- N14509 High Priest Thekal [AH 60]: every quest using it: dungeon flag. Used by Q8053 Paragons of Power: The Freethinker's Armguards (AH 61, drop I19716); Q8054 Paragons of Power: The Freethinker's Belt (AH 61, drop I19721); Q8055 Paragons of Power: The Freethinker's Breastplate (AH 61, drop I19722); Q8056 Paragons of Power: The Augur's Bracers (AH 60, drop I19717); +23 more
-- N14510 High Priestess Mar'li [AH 60]: every quest using it: dungeon flag. Used by Q8053 Paragons of Power: The Freethinker's Armguards (AH 61, drop I19716); Q8054 Paragons of Power: The Freethinker's Belt (AH 61, drop I19721); Q8055 Paragons of Power: The Freethinker's Breastplate (AH 61, drop I19722); Q8056 Paragons of Power: The Augur's Bracers (AH 60, drop I19717); +23 more
+- N14507 High Priest Venoxis [AH 60]: server spawns only in map 309. Used by Q8053 Paragons of Power: The Freethinker's Armguards (AH 61, drop I19716); Q8054 Paragons of Power: The Freethinker's Belt (AH 61, drop I19721); Q8055 Paragons of Power: The Freethinker's Breastplate (AH 61, drop I19722); Q8056 Paragons of Power: The Augur's Bracers (AH 60, drop I19717); +24 more
+- N14509 High Priest Thekal [AH 60]: server spawns only in map 309. Used by Q8053 Paragons of Power: The Freethinker's Armguards (AH 61, drop I19716); Q8054 Paragons of Power: The Freethinker's Belt (AH 61, drop I19721); Q8055 Paragons of Power: The Freethinker's Breastplate (AH 61, drop I19722); Q8056 Paragons of Power: The Augur's Bracers (AH 60, drop I19717); +23 more
+- N14510 High Priestess Mar'li [AH 60]: server spawns only in map 309. Used by Q8053 Paragons of Power: The Freethinker's Armguards (AH 61, drop I19716); Q8054 Paragons of Power: The Freethinker's Belt (AH 61, drop I19721); Q8055 Paragons of Power: The Freethinker's Breastplate (AH 61, drop I19722); Q8056 Paragons of Power: The Augur's Bracers (AH 60, drop I19717); +23 more
 - N14515 High Priestess Arlokk [AH 60]: every quest using it: dungeon flag. Used by Q8053 Paragons of Power: The Freethinker's Armguards (AH 61, drop I19716); Q8054 Paragons of Power: The Freethinker's Belt (AH 61, drop I19721); Q8055 Paragons of Power: The Freethinker's Breastplate (AH 61, drop I19722); Q8056 Paragons of Power: The Augur's Bracers (AH 60, drop I19717); +23 more
-- N14517 High Priestess Jeklik [AH 60]: every quest using it: dungeon flag. Used by Q8053 Paragons of Power: The Freethinker's Armguards (AH 61, drop I19716); Q8054 Paragons of Power: The Freethinker's Belt (AH 61, drop I19721); Q8055 Paragons of Power: The Freethinker's Breastplate (AH 61, drop I19722); Q8056 Paragons of Power: The Augur's Bracers (AH 60, drop I19717); +23 more
+- N14517 High Priestess Jeklik [AH 60]: server spawns only in map 309. Used by Q8053 Paragons of Power: The Freethinker's Armguards (AH 61, drop I19716); Q8054 Paragons of Power: The Freethinker's Belt (AH 61, drop I19721); Q8055 Paragons of Power: The Freethinker's Breastplate (AH 61, drop I19722); Q8056 Paragons of Power: The Augur's Bracers (AH 60, drop I19717); +23 more
 - N14525 Stoma the Ancient [AH 60]: every quest using it: dungeon flag. Used by Q7635 A Proper String (AH 60, giver); Q7635 A Proper String (AH 60, ender)
 - N14526 Hastat the Ancient [AH 60]: every quest using it: dungeon flag. Used by Q7634 Ancient Sinew Wrapped Lamina (AH 60, giver); Q7634 Ancient Sinew Wrapped Lamina (AH 60, ender)
-- N14532 Razzashi Venombrood [AH 60]: every quest using it: dungeon flag. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8190 Hoodoo Hex (AH 60, drop I19819); +1 more
+- N14532 Razzashi Venombrood [AH 60]: server spawns only in map 309. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8190 Hoodoo Hex (AH 60, drop I19819); +1 more
 - N14568 Darkreaver's Fallen Charger [A 60]: every quest using it: dungeon flag. Used by Q7647 Judgment and Redemption (A 60, ender)
-- N14690 Revanchion [AH 60]: every quest using it: dungeon flag. Used by Q8950 The Instigator's Enchantment (AH 60, drop I22224)
-- N14821 Razzashi Raptor [AH 60]: every quest using it: dungeon flag. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +2 more
-- N14825 Withered Mistress [AH 60]: every quest using it: dungeon flag. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8190 Hoodoo Hex (AH 60, drop I19819); +2 more
+- N14690 Revanchion [AH 60]: server spawns only in map 429. Used by Q8950 The Instigator's Enchantment (AH 60, drop I22224)
+- N14750 Gurubashi Bat Rider [AH 60]: server spawns only in map 309. Used by Q7903 Evil Bat Eyes (AH 60, drop I11404); Q7943 More Bat Eyes (AH 60, drop I11404); Q8186 Death's Embrace (AH 60, drop I19814); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +4 more
+- N14821 Razzashi Raptor [AH 60]: server spawns only in map 309. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +2 more
+- N14825 Withered Mistress [AH 60]: server spawns only in map 309. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8190 Hoodoo Hex (AH 60, drop I19819); +2 more
+- N14834 Hakkar [AH 60]: server spawns only in map 309. Used by Q8183 The Heart of Hakkar (AH 60, drop I19802)
 - N14862 Emissary Roman'khan [AH 60]: every quest using it: dungeon flag. Used by Q8315 The Calling (AH 60, drop I20465)
-- N14880 Razzashi Skitterer [AH 60]: every quest using it: dungeon flag. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8189 Presence of Sight (AH 60, drop I19818); +3 more
-- N14882 Atal'ai Mistress [AH 60]: every quest using it: dungeon flag. Used by Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8189 Presence of Sight (AH 60, drop I19818); Q8190 Hoodoo Hex (AH 60, drop I19819); +2 more
-- N14883 Voodoo Slave [AH 60]: every quest using it: dungeon flag. Used by Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); Q8189 Presence of Sight (AH 60, drop I19818); +3 more
+- N14880 Razzashi Skitterer [AH 60]: server spawns only in map 309. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8189 Presence of Sight (AH 60, drop I19818); +3 more
+- N14882 Atal'ai Mistress [AH 60]: server spawns only in map 309. Used by Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8189 Presence of Sight (AH 60, drop I19818); Q8190 Hoodoo Hex (AH 60, drop I19819); +2 more
+- N14883 Voodoo Slave [AH 60]: server spawns only in map 309. Used by Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); Q8189 Presence of Sight (AH 60, drop I19818); +3 more
 - N14887 Ysondre [AH 60]: every quest using it: dungeon flag. Used by Q8446 Shrouded in Nightmare (AH 60, drop I20644)
 - N14888 Lethon [AH 60]: every quest using it: dungeon flag. Used by Q8446 Shrouded in Nightmare (AH 60, drop I20644)
 - N14889 Emeriss [AH 60]: every quest using it: dungeon flag. Used by Q8446 Shrouded in Nightmare (AH 60, drop I20644)
 - N14890 Taerar [AH 60]: every quest using it: dungeon flag. Used by Q8446 Shrouded in Nightmare (AH 60, drop I20644)
-- N15042 Zanza the Restless [AH 60]: every quest using it: dungeon flag. Used by Q8184 Presence of Might (AH 60, giver); Q8184 Presence of Might (AH 60, ender); Q8185 Syncretist's Sigil (A 60, giver); Q8185 Syncretist's Sigil (A 60, ender); +20 more
+- N15042 Zanza the Restless [AH 60]: server spawns only in map 309. Used by Q8184 Presence of Might (AH 60, giver); Q8184 Presence of Might (AH 60, ender); Q8185 Syncretist's Sigil (A 60, giver); Q8185 Syncretist's Sigil (A 60, ender); +20 more
 - N15203 Prince Skaldrenox [AH 60]: every quest using it: dungeon flag. Used by Q8352 Scepter of the Council (AH 60, drop I20515); Q8364 Abyssal Scepters (AH 60, drop I20515); Q9248 A Humble Offering (AH 60, drop I20515)
 - N15205 Baron Kazum [AH 60]: every quest using it: dungeon flag. Used by Q8352 Scepter of the Council (AH 60, drop I20515); Q8364 Abyssal Scepters (AH 60, drop I20515); Q9248 A Humble Offering (AH 60, drop I20515)
-- N15229 Vekniss Soldier [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
-- N15230 Vekniss Warrior [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
-- N15233 Vekniss Guardian [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
-- N15235 Vekniss Stinger [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
-- N15236 Vekniss Wasp [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
-- N15240 Vekniss Hive Crawler [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
-- N15246 Qiraji Mindslayer [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
-- N15247 Qiraji Brainwasher [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
-- N15249 Qiraji Lasher [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
-- N15250 Qiraji Slayer [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
-- N15252 Qiraji Champion [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
-- N15262 Obsidian Eradicator [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
-- N15263 The Prophet Skeram [AH 60]: every quest using it: dungeon flag. Used by Q8579 Mortal Champions (AH 60, drop I21229); Q8595 Mortal Champions (AH 60, drop I21229)
-- N15264 Anubisath Sentinel [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
-- N15275 Emperor Vek'nilash [AH 60]: every quest using it: dungeon flag. Used by Q8561 Conqueror's Crown (AH 60, drop I20926); Q8579 Mortal Champions (AH 60, drop I21229); Q8592 Tiara of the Oracle (AH 60, drop I20926); Q8595 Mortal Champions (AH 60, drop I21229); +2 more
-- N15276 Emperor Vek'lor [AH 60]: every quest using it: dungeon flag. Used by Q8579 Mortal Champions (AH 60, drop I21229); Q8595 Mortal Champions (AH 60, drop I21229); Q8623 Stormcaller's Diadem (H 60, drop I20930); Q8628 Avenger's Crown (A 60, drop I20930); +3 more
-- N15277 Anubisath Defender [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
-- N15299 Viscidus [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20928); Q8559 Conqueror's Greaves (AH 60, drop I20928); Q8579 Mortal Champions (AH 60, drop I21229); Q8594 Mantle of the Oracle (AH 60, drop I20928); +16 more
-- N15311 Anubisath Warder [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
-- N15312 Obsidian Nullifier [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
-- N15318 Hive'Zara Drone [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15319 Hive'Zara Collector [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15320 Hive'Zara Soldier [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15323 Hive'Zara Sandstalker [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15324 Qiraji Gladiator [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15325 Hive'Zara Wasp [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15327 Hive'Zara Stinger [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15333 Silicate Feeder [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15335 Flesh Hunter [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); Q8690 Cloak of the Gathering Storm (H 60, drop I20871); +20 more
-- N15336 Hive'Zara Tail Lasher [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15338 Obsidian Destroyer [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15339 Ossirian the Unscarred [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20884); Q8558 Sickle of Unyielding Strength (AH 60, drop I20886); Q8697 Ring of Infinite Wisdom (AH 60, drop I20888); Q8698 Ring of the Gathering Storm (H 60, drop I20884); +15 more
-- N15340 Moam [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20884); Q8558 Sickle of Unyielding Strength (AH 60, drop I20886); Q8697 Ring of Infinite Wisdom (AH 60, drop I20888); Q8698 Ring of the Gathering Storm (H 60, drop I20884); +14 more
-- N15343 Qiraji Swarmguard [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15348 Kurinnaxx [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20884); Q8557 Drape of Unyielding Strength (AH 60, drop I20885); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20885); Q8690 Cloak of the Gathering Storm (H 60, drop I20889); +15 more
+- N15229 Vekniss Soldier [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
+- N15230 Vekniss Warrior [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
+- N15233 Vekniss Guardian [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
+- N15235 Vekniss Stinger [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
+- N15236 Vekniss Wasp [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
+- N15240 Vekniss Hive Crawler [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
+- N15246 Qiraji Mindslayer [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
+- N15247 Qiraji Brainwasher [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
+- N15249 Qiraji Lasher [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
+- N15250 Qiraji Slayer [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
+- N15252 Qiraji Champion [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
+- N15262 Obsidian Eradicator [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
+- N15263 The Prophet Skeram [AH 60]: server spawns only in map 531. Used by Q8579 Mortal Champions (AH 60, drop I21229); Q8595 Mortal Champions (AH 60, drop I21229)
+- N15264 Anubisath Sentinel [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
+- N15275 Emperor Vek'nilash [AH 60]: server spawns only in map 531. Used by Q8561 Conqueror's Crown (AH 60, drop I20926); Q8579 Mortal Champions (AH 60, drop I21229); Q8592 Tiara of the Oracle (AH 60, drop I20926); Q8595 Mortal Champions (AH 60, drop I21229); +2 more
+- N15276 Emperor Vek'lor [AH 60]: server spawns only in map 531. Used by Q8579 Mortal Champions (AH 60, drop I21229); Q8595 Mortal Champions (AH 60, drop I21229); Q8623 Stormcaller's Diadem (H 60, drop I20930); Q8628 Avenger's Crown (A 60, drop I20930); +3 more
+- N15277 Anubisath Defender [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
+- N15299 Viscidus [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20928); Q8559 Conqueror's Greaves (AH 60, drop I20928); Q8579 Mortal Champions (AH 60, drop I21229); Q8594 Mantle of the Oracle (AH 60, drop I20928); +16 more
+- N15311 Anubisath Warder [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
+- N15312 Obsidian Nullifier [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20875); Q8559 Conqueror's Greaves (AH 60, drop I20882); Q8560 Conqueror's Legguards (AH 60, drop I20876); Q8561 Conqueror's Crown (AH 60, drop I20874); +42 more
+- N15318 Hive'Zara Drone [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15319 Hive'Zara Collector [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15320 Hive'Zara Soldier [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15323 Hive'Zara Sandstalker [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15324 Qiraji Gladiator [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15325 Hive'Zara Wasp [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15327 Hive'Zara Stinger [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15333 Silicate Feeder [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15335 Flesh Hunter [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); Q8690 Cloak of the Gathering Storm (H 60, drop I20871); +20 more
+- N15336 Hive'Zara Tail Lasher [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15338 Obsidian Destroyer [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15339 Ossirian the Unscarred [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20884); Q8558 Sickle of Unyielding Strength (AH 60, drop I20886); Q8697 Ring of Infinite Wisdom (AH 60, drop I20888); Q8698 Ring of the Gathering Storm (H 60, drop I20884); +15 more
+- N15340 Moam [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20884); Q8558 Sickle of Unyielding Strength (AH 60, drop I20886); Q8697 Ring of Infinite Wisdom (AH 60, drop I20888); Q8698 Ring of the Gathering Storm (H 60, drop I20884); +14 more
+- N15343 Qiraji Swarmguard [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15348 Kurinnaxx [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20884); Q8557 Drape of Unyielding Strength (AH 60, drop I20885); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20885); Q8690 Cloak of the Gathering Storm (H 60, drop I20889); +15 more
+- N15355 Anubisath Guardian [A 60]: server spawns only in map 509. Used by Q7646 The Divination Scryer (A 60, drop I12800); Q7667 Material Assistance (H 60, drop I12800); Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); +28 more
 - N15362 Malfurion Stormrage [AH 60]: every quest using it: dungeon flag. Used by Q8733 Eranikus, Tyrant of the Dream (AH 60, giver)
-- N15369 Ayamiss the Hunter [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20884); Q8557 Drape of Unyielding Strength (AH 60, drop I20885); Q8558 Sickle of Unyielding Strength (AH 60, drop I20886); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20885); +23 more
-- N15370 Buru the Gorger [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20884); Q8557 Drape of Unyielding Strength (AH 60, drop I20885); Q8558 Sickle of Unyielding Strength (AH 60, drop I20886); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20885); +23 more
-- N15378 Merithra of the Dream [AH 60]: every quest using it: dungeon flag. Used by Q8790 Imperial Qiraji Regalia (AH 60, giver); Q8790 Imperial Qiraji Regalia (AH 60, ender)
-- N15379 Caelestrasz [AH 60]: every quest using it: dungeon flag. Used by Q8801 C'Thun's Legacy (AH 60, ender); Q8802 The Savior of Kalimdor (AH 60, giver)
-- N15380 Arygos [AH 60]: every quest using it: dungeon flag. Used by Q8789 Imperial Qiraji Armaments (AH 60, giver); Q8789 Imperial Qiraji Armaments (AH 60, ender)
-- N15385 Colonel Zerran [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15386 Major Yeggeth [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15388 Major Pakkon [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15389 Captain Drenn [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15390 Captain Xurrem [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15391 Captain Qeez [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15392 Captain Tuubid [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15461 Shrieker Scarab [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15462 Spitting Scarab [AH 60]: every quest using it: dungeon flag. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
-- N15502 Andorgos [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, giver); Q8544 Conqueror's Spaulders (AH 60, ender); Q8561 Conqueror's Crown (AH 60, giver); Q8561 Conqueror's Crown (AH 60, ender); +33 more
-- N15503 Kandrostrasz [AH 60]: every quest using it: dungeon flag. Used by Q8559 Conqueror's Greaves (AH 60, giver); Q8559 Conqueror's Greaves (AH 60, ender); Q8560 Conqueror's Legguards (AH 60, giver); Q8560 Conqueror's Legguards (AH 60, ender); +36 more
-- N15504 Vethsera [AH 60]: every quest using it: dungeon flag. Used by Q8562 Conqueror's Breastplate (AH 60, giver); Q8562 Conqueror's Breastplate (AH 60, ender); Q8603 Vestments of the Oracle (AH 60, giver); Q8603 Vestments of the Oracle (AH 60, ender); +14 more
-- N15509 Princess Huhuran [AH 60]: every quest using it: dungeon flag. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20928); Q8559 Conqueror's Greaves (AH 60, drop I20928); Q8579 Mortal Champions (AH 60, drop I21229); Q8594 Mantle of the Oracle (AH 60, drop I20928); +16 more
-- N15510 Fankriss the Unyielding [AH 60]: every quest using it: dungeon flag. Used by Q8579 Mortal Champions (AH 60, drop I21229); Q8595 Mortal Champions (AH 60, drop I21229)
-- N15511 Lord Kri [AH 60]: every quest using it: dungeon flag. Used by Q8579 Mortal Champions (AH 60, drop I21229); Q8595 Mortal Champions (AH 60, drop I21229)
-- N15516 Battleguard Sartura [AH 60]: every quest using it: dungeon flag. Used by Q8579 Mortal Champions (AH 60, drop I21229); Q8595 Mortal Champions (AH 60, drop I21229)
+- N15369 Ayamiss the Hunter [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20884); Q8557 Drape of Unyielding Strength (AH 60, drop I20885); Q8558 Sickle of Unyielding Strength (AH 60, drop I20886); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20885); +23 more
+- N15370 Buru the Gorger [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20884); Q8557 Drape of Unyielding Strength (AH 60, drop I20885); Q8558 Sickle of Unyielding Strength (AH 60, drop I20886); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20885); +23 more
+- N15378 Merithra of the Dream [AH 60]: server spawns only in map 531. Used by Q8790 Imperial Qiraji Regalia (AH 60, giver); Q8790 Imperial Qiraji Regalia (AH 60, ender)
+- N15379 Caelestrasz [AH 60]: server spawns only in map 531. Used by Q8801 C'Thun's Legacy (AH 60, ender); Q8802 The Savior of Kalimdor (AH 60, giver)
+- N15380 Arygos [AH 60]: server spawns only in map 531. Used by Q8789 Imperial Qiraji Armaments (AH 60, giver); Q8789 Imperial Qiraji Armaments (AH 60, ender)
+- N15385 Colonel Zerran [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15386 Major Yeggeth [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15388 Major Pakkon [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15389 Captain Drenn [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15390 Captain Xurrem [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15391 Captain Qeez [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15392 Captain Tuubid [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15461 Shrieker Scarab [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15462 Spitting Scarab [AH 60]: server spawns only in map 509. Used by Q8556 Signet of Unyielding Strength (AH 60, drop I20868); Q8557 Drape of Unyielding Strength (AH 60, drop I20867); Q8558 Sickle of Unyielding Strength (AH 60, drop I20873); Q8689 Shroud of Infinite Wisdom (AH 60, drop I20870); +23 more
+- N15502 Andorgos [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, giver); Q8544 Conqueror's Spaulders (AH 60, ender); Q8561 Conqueror's Crown (AH 60, giver); Q8561 Conqueror's Crown (AH 60, ender); +33 more
+- N15503 Kandrostrasz [AH 60]: server spawns only in map 531. Used by Q8559 Conqueror's Greaves (AH 60, giver); Q8559 Conqueror's Greaves (AH 60, ender); Q8560 Conqueror's Legguards (AH 60, giver); Q8560 Conqueror's Legguards (AH 60, ender); +36 more
+- N15504 Vethsera [AH 60]: server spawns only in map 531. Used by Q8562 Conqueror's Breastplate (AH 60, giver); Q8562 Conqueror's Breastplate (AH 60, ender); Q8603 Vestments of the Oracle (AH 60, giver); Q8603 Vestments of the Oracle (AH 60, ender); +14 more
+- N15509 Princess Huhuran [AH 60]: server spawns only in map 531. Used by Q8544 Conqueror's Spaulders (AH 60, drop I20928); Q8559 Conqueror's Greaves (AH 60, drop I20928); Q8579 Mortal Champions (AH 60, drop I21229); Q8594 Mantle of the Oracle (AH 60, drop I20928); +16 more
+- N15510 Fankriss the Unyielding [AH 60]: server spawns only in map 531. Used by Q8579 Mortal Champions (AH 60, drop I21229); Q8595 Mortal Champions (AH 60, drop I21229)
+- N15511 Lord Kri [AH 60]: server spawns only in map 531. Used by Q8579 Mortal Champions (AH 60, drop I21229); Q8595 Mortal Champions (AH 60, drop I21229)
+- N15516 Battleguard Sartura [AH 60]: server spawns only in map 531. Used by Q8579 Mortal Champions (AH 60, drop I21229); Q8595 Mortal Champions (AH 60, drop I21229)
 - N15517 Ouro [AH 60]: every quest using it: dungeon flag. Used by Q8560 Conqueror's Legguards (AH 60, drop I20927); Q8579 Mortal Champions (AH 60, drop I21229); Q8593 Trousers of the Oracle (AH 60, drop I20927); Q8595 Mortal Champions (AH 60, drop I21229); +7 more
-- N15543 Princess Yauj [AH 60]: every quest using it: dungeon flag. Used by Q8579 Mortal Champions (AH 60, drop I21229); Q8595 Mortal Champions (AH 60, drop I21229)
-- N15544 Vem [AH 60]: every quest using it: dungeon flag. Used by Q8579 Mortal Champions (AH 60, drop I21229); Q8595 Mortal Champions (AH 60, drop I21229)
+- N15543 Princess Yauj [AH 60]: server spawns only in map 531. Used by Q8579 Mortal Champions (AH 60, drop I21229); Q8595 Mortal Champions (AH 60, drop I21229)
+- N15544 Vem [AH 60]: server spawns only in map 531. Used by Q8579 Mortal Champions (AH 60, drop I21229); Q8595 Mortal Champions (AH 60, drop I21229)
 - N15554 Number Two [AH 60]: every quest using it: dungeon flag. Used by Q8606 Decoy! (AH 60, kill)
 - N15571 Maws [AH 60]: every quest using it: dungeon flag. Used by Q8729 The Wrath of Neptulon (AH 60, drop I21137)
 - N15625 Twilight Corrupter [AH 60]: every quest using it: dungeon flag. Used by Q8735 The Nightmare's Corruption (AH 60, drop I21149)
-- N15727 C'Thun [AH 60]: every quest using it: dungeon flag. Used by Q8562 Conqueror's Breastplate (AH 60, drop I20929); Q8603 Vestments of the Oracle (AH 60, drop I20933); Q8622 Stormcaller's Hauberk (H 60, drop I20929); Q8627 Avenger's Breastplate (A 60, drop I20929); +8 more
-- N15931 Grobbulus [AH 60]: every quest using it: dungeon flag. Used by Q9038 Dreadnaught Pauldrons (AH 60, drop I22354); Q9046 Redemption Spaulders (AH 60, drop I22361); Q9057 Cryptstalker Spaulders (AH 60, drop I22361); Q9071 Earthshatter Spaulders (AH 60, drop I22361); +5 more
-- N15932 Gluth [AH 60]: every quest using it: dungeon flag. Used by Q9038 Dreadnaught Pauldrons (AH 60, drop I22354); Q9039 Dreadnaught Sabatons (AH 60, drop I22358); Q9041 Dreadnaught Waistguard (AH 60, drop I22356); Q9042 Dreadnaught Bracers (AH 60, drop I22355); +32 more
-- N15936 Heigan the Unclean [AH 60]: every quest using it: dungeon flag. Used by Q9041 Dreadnaught Waistguard (AH 60, drop I22356); Q9049 Redemption Girdle (AH 60, drop I22363); Q9060 Cryptstalker Girdle (AH 60, drop I22363); Q9074 Earthshatter Girdle (AH 60, drop I22363); +5 more
-- N15953 Grand Widow Faerlina [AH 60]: every quest using it: dungeon flag. Used by Q9042 Dreadnaught Bracers (AH 60, drop I22355); Q9050 Redemption Wristguards (AH 60, drop I22362); Q9061 Cryptstalker Wristguards (AH 60, drop I22362); Q9075 Earthshatter Wristguards (AH 60, drop I22362); +5 more
-- N15954 Noth the Plaguebringer [AH 60]: every quest using it: dungeon flag. Used by Q9041 Dreadnaught Waistguard (AH 60, drop I22356); Q9049 Redemption Girdle (AH 60, drop I22363); Q9060 Cryptstalker Girdle (AH 60, drop I22363); Q9074 Earthshatter Girdle (AH 60, drop I22363); +5 more
-- N15956 Anub'Rekhan [AH 60]: every quest using it: dungeon flag. Used by Q9042 Dreadnaught Bracers (AH 60, drop I22355); Q9050 Redemption Wristguards (AH 60, drop I22362); Q9061 Cryptstalker Wristguards (AH 60, drop I22362); Q9075 Earthshatter Wristguards (AH 60, drop I22362); +5 more
-- N15976 Venom Stalker [AH 60]: every quest using it: dungeon flag. Used by Q9033 Echoes of War (AH 60, kill)
-- N15990 Kel'Thuzad [AH 60]: every quest using it: dungeon flag. Used by Q9120 The Fall of Kel'Thuzad (AH 60, drop I22520); Q9251 Atiesh, the Befouled Greatstaff (AH 60, drop I22733)
-- N16021 Living Monstrosity [AH 60]: every quest using it: dungeon flag. Used by Q9033 Echoes of War (AH 60, kill)
-- N16028 Patchwerk [AH 60]: every quest using it: dungeon flag. Used by Q9038 Dreadnaught Pauldrons (AH 60, drop I22354); Q9046 Redemption Spaulders (AH 60, drop I22361); Q9057 Cryptstalker Spaulders (AH 60, drop I22361); Q9071 Earthshatter Spaulders (AH 60, drop I22361); +5 more
-- N16032 Falrin Treeshaper [AH 60]: every quest using it: dungeon flag. Used by Q8948 Anthion's Old Friend (AH 60, ender); Q8949 Falrin's Vendetta (AH 60, giver); Q8949 Falrin's Vendetta (AH 60, ender); Q8950 The Instigator's Enchantment (AH 60, giver); +2 more
+- N15727 C'Thun [AH 60]: server spawns only in map 531. Used by Q8562 Conqueror's Breastplate (AH 60, drop I20929); Q8603 Vestments of the Oracle (AH 60, drop I20933); Q8622 Stormcaller's Hauberk (H 60, drop I20929); Q8627 Avenger's Breastplate (A 60, drop I20929); +8 more
+- N15931 Grobbulus [AH 60]: server spawns only in map 533. Used by Q9038 Dreadnaught Pauldrons (AH 60, drop I22354); Q9046 Redemption Spaulders (AH 60, drop I22361); Q9057 Cryptstalker Spaulders (AH 60, drop I22361); Q9071 Earthshatter Spaulders (AH 60, drop I22361); +5 more
+- N15932 Gluth [AH 60]: server spawns only in map 533. Used by Q9038 Dreadnaught Pauldrons (AH 60, drop I22354); Q9039 Dreadnaught Sabatons (AH 60, drop I22358); Q9041 Dreadnaught Waistguard (AH 60, drop I22356); Q9042 Dreadnaught Bracers (AH 60, drop I22355); +32 more
+- N15936 Heigan the Unclean [AH 60]: server spawns only in map 533. Used by Q9041 Dreadnaught Waistguard (AH 60, drop I22356); Q9049 Redemption Girdle (AH 60, drop I22363); Q9060 Cryptstalker Girdle (AH 60, drop I22363); Q9074 Earthshatter Girdle (AH 60, drop I22363); +5 more
+- N15953 Grand Widow Faerlina [AH 60]: server spawns only in map 533. Used by Q9042 Dreadnaught Bracers (AH 60, drop I22355); Q9050 Redemption Wristguards (AH 60, drop I22362); Q9061 Cryptstalker Wristguards (AH 60, drop I22362); Q9075 Earthshatter Wristguards (AH 60, drop I22362); +5 more
+- N15954 Noth the Plaguebringer [AH 60]: server spawns only in map 533. Used by Q9041 Dreadnaught Waistguard (AH 60, drop I22356); Q9049 Redemption Girdle (AH 60, drop I22363); Q9060 Cryptstalker Girdle (AH 60, drop I22363); Q9074 Earthshatter Girdle (AH 60, drop I22363); +5 more
+- N15956 Anub'Rekhan [AH 60]: server spawns only in map 533. Used by Q9042 Dreadnaught Bracers (AH 60, drop I22355); Q9050 Redemption Wristguards (AH 60, drop I22362); Q9061 Cryptstalker Wristguards (AH 60, drop I22362); Q9075 Earthshatter Wristguards (AH 60, drop I22362); +5 more
+- N15976 Venom Stalker [AH 60]: server spawns only in map 533. Used by Q9033 Echoes of War (AH 60, kill)
+- N15990 Kel'Thuzad [AH 60]: server spawns only in map 533. Used by Q9120 The Fall of Kel'Thuzad (AH 60, drop I22520); Q9251 Atiesh, the Befouled Greatstaff (AH 60, drop I22733)
+- N16021 Living Monstrosity [AH 60]: server spawns only in map 533. Used by Q9033 Echoes of War (AH 60, kill)
+- N16028 Patchwerk [AH 60]: server spawns only in map 533. Used by Q9038 Dreadnaught Pauldrons (AH 60, drop I22354); Q9046 Redemption Spaulders (AH 60, drop I22361); Q9057 Cryptstalker Spaulders (AH 60, drop I22361); Q9071 Earthshatter Spaulders (AH 60, drop I22361); +5 more
+- N16032 Falrin Treeshaper [AH 60]: server spawns only in map 429. Used by Q8948 Anthion's Old Friend (AH 60, ender); Q8949 Falrin's Vendetta (AH 60, giver); Q8949 Falrin's Vendetta (AH 60, ender); Q8950 The Instigator's Enchantment (AH 60, giver); +2 more
 - N16042 Lord Valthalak [AH 60]: every quest using it: dungeon flag. Used by Q8995 Mea Culpa, Lord Valthalak (AH 60, kill)
 - N16059 Theldren [AH 60]: every quest using it: dungeon flag. Used by Q9015 The Challenge (AH 60, drop I22047)
-- N16060 Gothik the Harvester [AH 60]: every quest using it: dungeon flag. Used by Q9039 Dreadnaught Sabatons (AH 60, drop I22358); Q9047 Redemption Boots (AH 60, drop I22365); Q9058 Cryptstalker Boots (AH 60, drop I22365); Q9072 Earthshatter Boots (AH 60, drop I22365); +5 more
-- N16061 Instructor Razuvious [AH 60]: every quest using it: dungeon flag. Used by Q9039 Dreadnaught Sabatons (AH 60, drop I22358); Q9047 Redemption Boots (AH 60, drop I22365); Q9058 Cryptstalker Boots (AH 60, drop I22365); Q9072 Earthshatter Boots (AH 60, drop I22365); +5 more
+- N16060 Gothik the Harvester [AH 60]: server spawns only in map 533. Used by Q9039 Dreadnaught Sabatons (AH 60, drop I22358); Q9047 Redemption Boots (AH 60, drop I22365); Q9058 Cryptstalker Boots (AH 60, drop I22365); Q9072 Earthshatter Boots (AH 60, drop I22365); +5 more
+- N16061 Instructor Razuvious [AH 60]: server spawns only in map 533. Used by Q9039 Dreadnaught Sabatons (AH 60, drop I22358); Q9047 Redemption Boots (AH 60, drop I22365); Q9058 Cryptstalker Boots (AH 60, drop I22365); Q9072 Earthshatter Boots (AH 60, drop I22365); +5 more
 - N16080 Mor Grayhoof [AH 60]: every quest using it: dungeon flag. Used by Q8966 The Left Piece of Lord Valthalak's Amulet (AH 60, kill); Q8966 The Left Piece of Lord Valthalak's Amulet (AH 60, drop I21984); Q8967 The Left Piece of Lord Valthalak's Amulet (AH 60, drop I21984); Q8968 The Left Piece of Lord Valthalak's Amulet (AH 60, drop I21984); +2 more
 - N16097 Isalien [AH 60]: every quest using it: dungeon flag. Used by Q8966 The Left Piece of Lord Valthalak's Amulet (AH 60, drop I21984); Q8967 The Left Piece of Lord Valthalak's Amulet (AH 60, kill); Q8967 The Left Piece of Lord Valthalak's Amulet (AH 60, drop I21984); Q8968 The Left Piece of Lord Valthalak's Amulet (AH 60, drop I21984); +2 more
 - N16101 Jarien [AH 60]: every quest using it: dungeon flag. Used by Q8966 The Left Piece of Lord Valthalak's Amulet (AH 60, drop I21984); Q8967 The Left Piece of Lord Valthalak's Amulet (AH 60, drop I21984); Q8968 The Left Piece of Lord Valthalak's Amulet (AH 60, kill); Q8968 The Left Piece of Lord Valthalak's Amulet (AH 60, drop I21984); +2 more
 - N16102 Sothos [AH 60]: every quest using it: dungeon flag. Used by Q8966 The Left Piece of Lord Valthalak's Amulet (AH 60, drop I21984); Q8967 The Left Piece of Lord Valthalak's Amulet (AH 60, drop I21984); Q8968 The Left Piece of Lord Valthalak's Amulet (AH 60, kill); Q8968 The Left Piece of Lord Valthalak's Amulet (AH 60, drop I21984); +2 more
 - N16118 Kormok [AH 60]: every quest using it: dungeon flag. Used by Q8966 The Left Piece of Lord Valthalak's Amulet (AH 60, drop I21984); Q8967 The Left Piece of Lord Valthalak's Amulet (AH 60, drop I21984); Q8968 The Left Piece of Lord Valthalak's Amulet (AH 60, drop I21984); Q8969 The Left Piece of Lord Valthalak's Amulet (AH 60, kill); +2 more
-- N16145 Deathknight Captain [AH 60]: every quest using it: dungeon flag. Used by Q9033 Echoes of War (AH 60, kill)
-- N16168 Stoneskin Gargoyle [AH 60]: every quest using it: dungeon flag. Used by Q9033 Echoes of War (AH 60, kill)
+- N16145 Deathknight Captain [AH 60]: server spawns only in map 533. Used by Q9033 Echoes of War (AH 60, kill)
+- N16168 Stoneskin Gargoyle [AH 60]: server spawns only in map 533. Used by Q9033 Echoes of War (AH 60, kill)
 - N16226 Guard Didier [AH 60]: every quest using it: dungeon flag. Used by Q9165 Writ of Safe Passage (AH 60, giver)
 - N16254 Field Marshal Chambers [AH 60]: every quest using it: dungeon flag. Used by Q9165 Writ of Safe Passage (AH 60, kill)
 - N16387 Atiesh [AH 60]: every quest using it: dungeon flag. Used by Q9257 Atiesh, Greatstaff of the Guardian (AH 60, kill); Q9269 Atiesh, Greatstaff of the Guardian (AH 60, kill); Q9270 Atiesh, Greatstaff of the Guardian (AH 60, kill); Q9271 Atiesh, Greatstaff of the Guardian (AH 60, kill)
-- N8892 Anvilrage Footman [AH 60]: every quest using it: dungeon flag. Used by Q4081 KILL ON SIGHT: Dark Iron Dwarves (H 52, kill); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382)
+- N218571 Shade of Eranikus [AH 60]: Questie zone THE_TEMPLE_OF_ATAL_HAKKAR. Used by Q96088 In Demand - Titan Relics (AH 0, drop I272026)
+- N253214 Ravasaur Hunter [A 60]: Questie spawns only in instance zones. Used by Q95790 Digestible Research (A 60, drop I271972)
+- N253215 Ravasaur Matriarch [A 60]: Questie spawns only in instance zones. Used by Q95790 Digestible Research (A 60, drop I271972); Q95924 Panic at the Digsite (A 60, kill)
+- N261786 Ironhide Ravasaur [A 60]: Questie spawns only in instance zones. Used by Q95790 Digestible Research (A 60, drop I271972); Q95924 Panic at the Digsite (A 60, kill)
+- N261813 Venomridge [A 60]: Questie spawns only in instance zones. Used by Q95924 Panic at the Digsite (A 60, kill)
+- N262685 Ravasaur Trapper [A 60]: Questie spawns only in instance zones. Used by Q95790 Digestible Research (A 60, drop I271972)
+- N262696 Ravasaur Juvenile [A 60]: Questie spawns only in instance zones. Used by Q95790 Digestible Research (A 60, drop I271972)
+- N262697 Ravasaur Trapper [A 60]: Questie spawns only in instance zones. Used by Q95790 Digestible Research (A 60, drop I271972)
+- N263277 [DNT] Kill Credit: Drained Crystal [A 60]: Questie spawns only in instance zones. Used by Q95925 Mapping the Way Forward (A 60, kill)
+- N263458 [DNT] Kill Credit: Pillar of Assimilation [A 60]: Questie spawns only in instance zones. Used by Q95925 Mapping the Way Forward (A 60, kill)
+- N263460 [DNT] Kill Credit:Regrowth Vestibule [A 60]: Questie spawns only in instance zones. Used by Q95925 Mapping the Way Forward (A 60, kill)
+- N263461 [DNT] Kill Credit: The Doors [A 60]: Questie spawns only in instance zones. Used by Q95925 Mapping the Way Forward (A 60, kill)
+- N263462 [DNT] Kill Credit: Destroyed Watcher [A 60]: Questie spawns only in instance zones. Used by Q95925 Mapping the Way Forward (A 60, kill)
+- N8891 Anvilrage Guardsman [AH 60]: server spawns only in map 230. Used by Q4081 KILL ON SIGHT: Dark Iron Dwarves (H 52, kill); Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q7627 Wheel of the Black March (AH 60, drop I11370)
+- N8892 Anvilrage Footman [AH 60]: server spawns only in map 230. Used by Q4081 KILL ON SIGHT: Dark Iron Dwarves (H 52, kill); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382)
+- N8898 Anvilrage Marshal [AH 60]: server spawns only in map 230. Used by Q1193 A Broken Trap (AH 60, drop I15994); Q7898 Thorium Widget (AH 60, drop I15994); Q7942 More Thorium Widgets (AH 60, drop I15994); Q94340 Craftsman's Writ: Truesilver Transformer (AH 60, drop I18631)
+- N8905 Warbringer Construct [AH 60]: server spawns only in map 230. Used by Q4063 The Rise of the Machines (H 58, drop I11269); Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q7201 The Last Element (H 54, drop I11129); +1 more
+- N8906 Ragereaver Golem [AH 60]: server spawns only in map 230. Used by Q4063 The Rise of the Machines (H 58, drop I11269); Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q7201 The Last Element (H 54, drop I11129); Q7627 Wheel of the Black March (AH 60, drop I11370)
+- N8907 Wrath Hammer Construct [AH 60]: server spawns only in map 230. Used by Q4063 The Rise of the Machines (H 58, drop I11269); Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q7627 Wheel of the Black March (AH 60, drop I11370)
+- N8908 Molten War Golem [AH 60]: server spawns only in map 230. Used by Q4063 The Rise of the Machines (H 58, drop I11269); Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q7201 The Last Element (H 54, drop I11129); Q7627 Wheel of the Black March (AH 60, drop I11370)
+- N8911 Fireguard Destroyer [AH 60]: server spawns only in map 230. Used by Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q7201 The Last Element (H 54, drop I11129); Q7627 Wheel of the Black March (AH 60, drop I11370)
+- N8912 Twilight's Hammer Torturer [AH 60]: server spawns only in map 230. Used by Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q94316 Craftsman's Writ: Potion of Demonslaying (AH 60, drop I9224)
+- N8921 Bloodhound [AH 60]: server spawns only in map 230. Used by Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q6646 Favor Amongst the Brotherhood, Blood of the Mountain (AH 60, drop I11382); Q7627 Wheel of the Black March (AH 60, drop I11370)
+- N8923 Panzor the Invincible [AH 60]: server spawns only in map 230. Used by Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q7201 The Last Element (H 54, drop I11129); Q7627 Wheel of the Black March (AH 60, drop I11370)
 - N9031 Anub'shiah [AH 60]: every quest using it: dungeon flag. Used by Q9124 Cryptstalker Armor Doesn't Make Itself... (AH 60, drop I22525); Q9125 Crypt Fiend Parts (AH 60, drop I22525)
-- N9197 Spirestone Battle Mage [AH 60]: every quest using it: dungeon flag. Used by Q4903 Warlord's Command (H 60, drop I12562); Q8949 Falrin's Vendetta (AH 60, drop I21982)
-- N9198 Spirestone Mystic [AH 60]: every quest using it: dungeon flag. Used by Q4903 Warlord's Command (H 60, drop I12562); Q8949 Falrin's Vendetta (AH 60, drop I21982)
-- N9199 Spirestone Enforcer [AH 60]: every quest using it: dungeon flag. Used by Q8949 Falrin's Vendetta (AH 60, drop I21982)
-- N9200 Spirestone Reaver [AH 60]: every quest using it: dungeon flag. Used by Q4903 Warlord's Command (H 60, drop I12562); Q8949 Falrin's Vendetta (AH 60, drop I21982)
-- N9216 Spirestone Warlord [AH 60]: every quest using it: dungeon flag. Used by Q4903 Warlord's Command (H 60, drop I12562); Q8949 Falrin's Vendetta (AH 60, drop I21982)
-- N9217 Spirestone Lord Magus [AH 60]: every quest using it: dungeon flag. Used by Q8949 Falrin's Vendetta (AH 60, drop I21982)
-- N9218 Spirestone Battle Lord [AH 60]: every quest using it: dungeon flag. Used by Q8949 Falrin's Vendetta (AH 60, drop I21982)
-- N9219 Spirestone Butcher [AH 60]: every quest using it: dungeon flag. Used by Q8949 Falrin's Vendetta (AH 60, drop I21982)
+- N9096 Rage Talon Dragonspawn [AH 60]: server spawns only in map 229. Used by Q1193 A Broken Trap (AH 60, drop I15994); Q6569 Oculus Illusions (H 60, drop I16786); Q7628 Doomsday Candle (AH 60, drop I15416); Q7898 Thorium Widget (AH 60, drop I15994); +10 more
+- N9097 Scarshield Legionnaire [A 60]: server spawns only in map 229. Used by Q8912 An Earnest Proposition (A 60, drop I16735); Q8920 An Earnest Proposition (H 60, drop I16735); Q8935 Just Compensation (A 60, drop I16713); Q8941 Just Compensation (H 60, drop I16713); +4 more
+- N9098 Scarshield Spellbinder [A 60]: server spawns only in map 229. Used by Q8907 An Earnest Proposition (A 60, drop I16683); Q8915 An Earnest Proposition (H 60, drop I16683); Q8934 Just Compensation (A 60, drop I16696); Q8940 Just Compensation (H 60, drop I16696); +4 more
+- N9196 Highlord Omokk [AH 60]: server spawns only in map 229. Used by Q4742 Seal of Ascension (AH 60, drop I12336); Q4903 Warlord's Command (H 60, kill); Q5081 Maxwell's Mission (A 60, kill); Q8949 Falrin's Vendetta (AH 60, drop I21982); +3 more
+- N9197 Spirestone Battle Mage [AH 60]: server spawns only in map 229. Used by Q4903 Warlord's Command (H 60, drop I12562); Q8949 Falrin's Vendetta (AH 60, drop I21982)
+- N9198 Spirestone Mystic [AH 60]: server spawns only in map 229. Used by Q4903 Warlord's Command (H 60, drop I12562); Q8949 Falrin's Vendetta (AH 60, drop I21982)
+- N9199 Spirestone Enforcer [AH 60]: server spawns only in map 229. Used by Q8949 Falrin's Vendetta (AH 60, drop I21982)
+- N9200 Spirestone Reaver [AH 60]: server spawns only in map 229. Used by Q4903 Warlord's Command (H 60, drop I12562); Q8949 Falrin's Vendetta (AH 60, drop I21982)
+- N9201 Spirestone Ogre Magus [AH 60]: server spawns only in map 229. Used by Q4903 Warlord's Command (H 60, drop I12562); Q8586 Dirge's Kickin' Chimaerok Chops (AH 60, drop I9061); Q8778 The Ironforge Brigade Needs Explosives! (A 60, drop I9061); Q8949 Falrin's Vendetta (AH 60, drop I21982); +1 more
+- N9216 Spirestone Warlord [AH 60]: server spawns only in map 229. Used by Q4903 Warlord's Command (H 60, drop I12562); Q8949 Falrin's Vendetta (AH 60, drop I21982)
+- N9217 Spirestone Lord Magus [AH 60]: server spawns only in map 229. Used by Q8949 Falrin's Vendetta (AH 60, drop I21982)
+- N9218 Spirestone Battle Lord [AH 60]: server spawns only in map 229. Used by Q8949 Falrin's Vendetta (AH 60, drop I21982)
+- N9219 Spirestone Butcher [AH 60]: server spawns only in map 229. Used by Q8949 Falrin's Vendetta (AH 60, drop I21982)
+- N9236 Shadow Hunter Vosh'gajin [AH 60]: server spawns only in map 229. Used by Q5306 Snakestone of the Shadow Huntress (AH 60, drop I13352); Q8935 Just Compensation (A 60, drop I16712); Q8941 Just Compensation (H 60, drop I16712); Q84168 Just Compensation (A 60, drop I16712); +1 more
+- N9237 War Master Voone [AH 60]: server spawns only in map 229. Used by Q4742 Seal of Ascension (AH 60, drop I12335); Q4903 Warlord's Command (H 60, kill); Q5081 Maxwell's Mission (A 60, kill); Q8931 Just Compensation (A 60, drop I16676); +3 more
+- N9239 Smolderthorn Mystic [A 60]: server spawns only in map 229. Used by Q8932 Just Compensation (A 60, drop I16685); Q8939 Just Compensation (H 60, drop I16685); Q84165 Just Compensation (A 60, drop I16685); Q84173 Just Compensation (H 60, drop I16685)
+- N9240 Smolderthorn Shadow Priest [A 60]: server spawns only in map 229. Used by Q8934 Just Compensation (A 60, drop I16696); Q8940 Just Compensation (H 60, drop I16696); Q84167 Just Compensation (A 60, drop I16696); Q84174 Just Compensation (H 60, drop I16696); +3 more
+- N9241 Smolderthorn Headhunter [A 60]: server spawns only in map 229. Used by Q8931 Just Compensation (A 60, drop I16680); Q8938 Just Compensation (H 60, drop I16680); Q84164 Just Compensation (A 60, drop I16680); Q84172 Just Compensation (H 60, drop I16680)
+- N9257 Scarshield Warlock [A 60]: server spawns only in map 229. Used by Q8911 An Earnest Proposition (A 60, drop I16703); Q8919 An Earnest Proposition (H 60, drop I16703); Q8942 Just Compensation (H 60, drop I16673); Q84153 An Earnest Proposition (A 60, drop I16703); +3 more
+- N9258 Scarshield Raider [A 60]: server spawns only in map 229. Used by Q8926 Just Compensation (A 60, drop I16716); Q8926 Just Compensation (A 60, drop I16717); Q8927 Just Compensation (H 60, drop I16716); Q8927 Just Compensation (H 60, drop I16717); +8 more
+- N9259 Firebrand Grunt [A 60]: server spawns only in map 229. Used by Q8912 An Earnest Proposition (A 60, drop I16735); Q8920 An Earnest Proposition (H 60, drop I16735); Q8931 Just Compensation (A 60, drop I16680); Q8935 Just Compensation (A 60, drop I16713); +8 more
+- N9260 Firebrand Legionnaire [A 60]: server spawns only in map 229. Used by Q8912 An Earnest Proposition (A 60, drop I16735); Q8920 An Earnest Proposition (H 60, drop I16735); Q8931 Just Compensation (A 60, drop I16680); Q8935 Just Compensation (A 60, drop I16713); +8 more
+- N9261 Firebrand Darkweaver [A 60]: server spawns only in map 229. Used by Q8911 An Earnest Proposition (A 60, drop I16703); Q8919 An Earnest Proposition (H 60, drop I16703); Q8934 Just Compensation (A 60, drop I16696); Q8940 Just Compensation (H 60, drop I16696); +4 more
+- N9262 Firebrand Invoker [A 60]: server spawns only in map 229. Used by Q8907 An Earnest Proposition (A 60, drop I16683); Q8915 An Earnest Proposition (H 60, drop I16683); Q8926 Just Compensation (A 60, drop I16717); Q8927 Just Compensation (H 60, drop I16717); +7 more
+- N9263 Firebrand Dreadweaver [A 60]: server spawns only in map 229. Used by Q8911 An Earnest Proposition (A 60, drop I16703); Q8919 An Earnest Proposition (H 60, drop I16703); Q8934 Just Compensation (A 60, drop I16696); Q8940 Just Compensation (H 60, drop I16696); +4 more
+- N9264 Firebrand Pyromancer [A 60]: server spawns only in map 229. Used by Q8907 An Earnest Proposition (A 60, drop I16683); Q8915 An Earnest Proposition (H 60, drop I16683); Q8926 Just Compensation (A 60, drop I16717); Q8927 Just Compensation (H 60, drop I16717); +7 more
+- N9265 Smolderthorn Shadow Hunter [A 60]: server spawns only in map 229. Used by Q8910 An Earnest Proposition (A 60, drop I16710); Q8917 An Earnest Proposition (H 60, drop I16710); Q8935 Just Compensation (A 60, drop I16713); Q8941 Just Compensation (H 60, drop I16713); +4 more
+- N9266 Smolderthorn Witch Doctor [A 60]: server spawns only in map 229. Used by Q8942 Just Compensation (H 60, drop I16673); Q84176 Just Compensation (H 60, drop I16673); Q97448 Just Compensation (A 60, drop I16673)
+- N9267 Smolderthorn Axe Thrower [A 60]: server spawns only in map 229. Used by Q8912 An Earnest Proposition (A 60, drop I16735); Q8920 An Earnest Proposition (H 60, drop I16735); Q84154 An Earnest Proposition (A 60, drop I16735); Q84162 An Earnest Proposition (H 60, drop I16735)
+- N9268 Smolderthorn Berserker [A 60]: server spawns only in map 229. Used by Q4903 Warlord's Command (H 60, drop I12562); Q8926 Just Compensation (A 60, drop I16717); Q8927 Just Compensation (H 60, drop I16717); Q8937 Just Compensation (A 60, drop I16736); +5 more
+- N9269 Smolderthorn Seer [A 60]: server spawns only in map 229. Used by Q8911 An Earnest Proposition (A 60, drop I16703); Q8919 An Earnest Proposition (H 60, drop I16703); Q8926 Just Compensation (A 60, drop I16717); Q8927 Just Compensation (H 60, drop I16717); +4 more
+- N9502 Phalanx [AH 60]: server spawns only in map 230. Used by Q6642 Favor Amongst the Brotherhood, Dark Iron Ore (AH 60, drop I11370); Q7627 Wheel of the Black March (AH 60, drop I11370)
+- N9568 Overlord Wyrmthalak [AH 60]: server spawns only in map 229. Used by Q4742 Seal of Ascension (AH 60, drop I12337); Q4903 Warlord's Command (H 60, kill); Q5081 Maxwell's Mission (A 60, kill); Q5089 General Drakkisath's Command (A 60, drop I12780); +6 more
 - N9601 Treant Spirit [AH 60]: every quest using it: dungeon flag. Used by Q9136 Savage Flora (AH 60, drop I22529); Q9137 Savage Fronds (AH 60, drop I22529)
+- N9692 Bloodaxe Raider [A 60]: server spawns only in map 229. Used by Q8926 Just Compensation (A 60, drop I16716); Q8926 Just Compensation (A 60, drop I16717); Q8927 Just Compensation (H 60, drop I16716); Q8927 Just Compensation (H 60, drop I16717); +8 more
+- N9693 Bloodaxe Evoker [A 60]: server spawns only in map 229. Used by Q8907 An Earnest Proposition (A 60, drop I16683); Q8915 An Earnest Proposition (H 60, drop I16683); Q8942 Just Compensation (H 60, drop I16673); Q84149 An Earnest Proposition (A 60, drop I16683); +3 more
+- N9716 Bloodaxe Warmonger [A 60]: server spawns only in map 229. Used by Q8912 An Earnest Proposition (A 60, drop I16735); Q8920 An Earnest Proposition (H 60, drop I16735); Q8935 Just Compensation (A 60, drop I16713); Q8941 Just Compensation (H 60, drop I16713); +4 more
+- N9717 Bloodaxe Summoner [A 60]: server spawns only in map 229. Used by Q8911 An Earnest Proposition (A 60, drop I16703); Q8919 An Earnest Proposition (H 60, drop I16703); Q8934 Just Compensation (A 60, drop I16696); Q8940 Just Compensation (H 60, drop I16696); +4 more
+- N9816 Pyroguard Emberseer [AH 60]: server spawns only in map 229. Used by Q6821 Eye of the Emberseer (AH 60, drop I17322); Q8942 Just Compensation (H 60, drop I16672); Q8961 Three Kings of Flame (AH 60, drop I21988); Q84176 Just Compensation (H 60, drop I16672); +1 more
+- N9817 Blackhand Dreadweaver [A 60]: server spawns only in map 229. Used by Q8911 An Earnest Proposition (A 60, drop I16703); Q8919 An Earnest Proposition (H 60, drop I16703); Q84153 An Earnest Proposition (A 60, drop I16703); Q84161 An Earnest Proposition (H 60, drop I16703)
+- N9818 Blackhand Summoner [A 60]: server spawns only in map 229. Used by Q8934 Just Compensation (A 60, drop I16696); Q8940 Just Compensation (H 60, drop I16696); Q84167 Just Compensation (A 60, drop I16696); Q84174 Just Compensation (H 60, drop I16696)
 - O175322 Forged Seal of Ascension [AH 60]: every quest using it: dungeon flag. Used by Q4743 Seal of Ascension (AH 60, drop I12324)
-- O175382 Doomrigger's Coffer [A 60]: every quest using it: dungeon flag. Used by Q4764 Doomrigger's Clasp (A 60, drop I12352)
-- O175970 Unforged Runic Breastplate [AH 60]: every quest using it: dungeon flag. Used by Q5127 The Demon Forge (AH 60, drop I12806)
-- O176090 Human Remains [AH 60]: every quest using it: dungeon flag. Used by Q5103 Hot Fiery Death (AH 60, giver)
-- O176112 Malor's Strongbox [AH 60]: every quest using it: dungeon flag. Used by Q5122 The Medallion of Faith (AH 60, drop I12845)
-- O176245 Scarlet Archive [AH 60]: every quest using it: dungeon flag. Used by Q5251 The Archivist (AH 60, object)
-- O176249 Scourge Data [AH 60]: every quest using it: dungeon flag. Used by Q5213 The Active Agent (AH 60, drop I13176)
-- O176484 The Deed to Brill [A 60]: every quest using it: dungeon flag. Used by Q5341 Barov Family Fortune (H 60, drop I13471); Q5343 Barov Family Fortune (A 60, drop I13471)
-- O176485 The Deed to Caer Darrow [A 60]: every quest using it: dungeon flag. Used by Q5341 Barov Family Fortune (H 60, drop I13448); Q5343 Barov Family Fortune (A 60, drop I13448)
-- O176486 The Deed to Southshore [A 60]: every quest using it: dungeon flag. Used by Q5341 Barov Family Fortune (H 60, drop I13450); Q5343 Barov Family Fortune (A 60, drop I13450)
-- O176487 The Deed to Tarren Mill [A 60]: every quest using it: dungeon flag. Used by Q5341 Barov Family Fortune (H 60, drop I13451); Q5343 Barov Family Fortune (A 60, drop I13451)
-- O176544 Remains of Eva Sarkhoff [AH 60]: every quest using it: dungeon flag. Used by Q5382 Doctor Theolen Krastinov, the Butcher (AH 60, object)
-- O176545 Remains of Lucien Sarkhoff [AH 60]: every quest using it: dungeon flag. Used by Q5382 Doctor Theolen Krastinov, the Butcher (AH 60, object)
-- O177287 Unfinished Painting [AH 60]: every quest using it: dungeon flag. Used by Q5848 Of Love and Family (AH 60, drop I14679)
-- O179485 Broken Trap [AH 60]: every quest using it: dungeon flag. Used by Q1193 A Broken Trap (AH 60, giver); Q1193 A Broken Trap (AH 60, ender)
-- O179499 Ogre Tannin Basket [AH 60]: every quest using it: dungeon flag. Used by Q5518 The Gordok Ogre Suit (AH 60, drop I18240); Q5519 The Gordok Ogre Suit (AH 60, drop I18240)
-- O179501 Knot Thimblejack's Cache [AH 60]: every quest using it: dungeon flag. Used by Q5518 The Gordok Ogre Suit (AH 60, drop I18240); Q5519 The Gordok Ogre Suit (AH 60, drop I18240)
-- O179517 Treasure of the Shen'dralar [A 60]: every quest using it: dungeon flag. Used by Q7462 The Treasure of the Shen'dralar (A 60, ender); Q7877 The Treasure of the Shen'dralar (H 60, ender)
-- O179545 The Prince's Chest [AH 60]: every quest using it: dungeon flag. Used by Q1318 Unfinished Gordok Business (AH 60, drop I18336); Q7703 Unfinished Gordok Business (AH 60, drop I18336)
+- O175382 Doomrigger's Coffer [A 60]: server spawns only in map 229. Used by Q4764 Doomrigger's Clasp (A 60, drop I12352)
+- O175966 Enchanted Scarlet Thread [AH 60]: server spawns only in map 329. Used by Q5063 Cap of the Scarlet Savant (AH 60, drop I12734)
+- O175970 Unforged Runic Breastplate [AH 60]: server spawns only in map 229. Used by Q5127 The Demon Forge (AH 60, drop I12806)
+- O176089 Unfired Plate Gauntlets [AH 60]: server spawns only in map 229. Used by Q5124 Fiery Plate Gauntlets (AH 60, drop I12812)
+- O176090 Human Remains [AH 60]: server spawns only in map 229. Used by Q5103 Hot Fiery Death (AH 60, giver)
+- O176112 Malor's Strongbox [AH 60]: server spawns only in map 329. Used by Q5122 The Medallion of Faith (AH 60, drop I12845)
+- O176224 Supply Crate [AH 60]: server spawns only in map 329. Used by Q5243 Houses of the Holy (AH 60, drop I13180); Q7642 Collection of Goods (A 60, drop I13180); Q97179 Collection of Goods (H 60, drop I13180)
+- O176245 Scarlet Archive [AH 60]: server spawns only in map 329. Used by Q5251 The Archivist (AH 60, object)
+- O176249 Scourge Data [AH 60]: server spawns only in map 329. Used by Q5213 The Active Agent (AH 60, drop I13176)
+- O176484 The Deed to Brill [A 60]: server spawns only in map 289. Used by Q5341 Barov Family Fortune (H 60, drop I13471); Q5343 Barov Family Fortune (A 60, drop I13471)
+- O176485 The Deed to Caer Darrow [A 60]: server spawns only in map 289. Used by Q5341 Barov Family Fortune (H 60, drop I13448); Q5343 Barov Family Fortune (A 60, drop I13448)
+- O176486 The Deed to Southshore [A 60]: server spawns only in map 289. Used by Q5341 Barov Family Fortune (H 60, drop I13450); Q5343 Barov Family Fortune (A 60, drop I13450)
+- O176487 The Deed to Tarren Mill [A 60]: server spawns only in map 289. Used by Q5341 Barov Family Fortune (H 60, drop I13451); Q5343 Barov Family Fortune (A 60, drop I13451)
+- O176544 Remains of Eva Sarkhoff [AH 60]: server spawns only in map 289. Used by Q5382 Doctor Theolen Krastinov, the Butcher (AH 60, object)
+- O176545 Remains of Lucien Sarkhoff [AH 60]: server spawns only in map 289. Used by Q5382 Doctor Theolen Krastinov, the Butcher (AH 60, object)
+- O176631 Menethil's Gift [AH 60]: server spawns only in map 329. Used by Q5463 Menethil's Gift (AH 60, ender); Q5464 Menethil's Gift (AH 60, giver)
+- O177287 Unfinished Painting [AH 60]: server spawns only in map 329. Used by Q5848 Of Love and Family (AH 60, drop I14679)
+- O179485 Broken Trap [AH 60]: server spawns only in map 429. Used by Q1193 A Broken Trap (AH 60, giver); Q1193 A Broken Trap (AH 60, ender)
+- O179499 Ogre Tannin Basket [AH 60]: server spawns only in map 429. Used by Q5518 The Gordok Ogre Suit (AH 60, drop I18240); Q5519 The Gordok Ogre Suit (AH 60, drop I18240)
+- O179501 Knot Thimblejack's Cache [AH 60]: server spawns only in map 429. Used by Q5518 The Gordok Ogre Suit (AH 60, drop I18240); Q5519 The Gordok Ogre Suit (AH 60, drop I18240)
+- O179517 Treasure of the Shen'dralar [A 60]: server spawns only in map 429. Used by Q7462 The Treasure of the Shen'dralar (A 60, ender); Q7877 The Treasure of the Shen'dralar (H 60, ender)
+- O179545 The Prince's Chest [AH 60]: server spawns only in map 429. Used by Q1318 Unfinished Gordok Business (AH 60, drop I18336); Q7703 Unfinished Gordok Business (AH 60, drop I18336)
 - O179547 A Dusty Tome [AH 60]: every quest using it: dungeon flag. Used by Q7498 Garona: A Study on Stealth and Treachery (AH 60, drop I18356); Q7499 Codex of Defense (AH 60, drop I18357); Q7500 The Arcanist's Cookbook (AH 60, drop I18358); Q7501 The Light and How To Swing It (AH 60, drop I18359); +6 more
-- O179548 A Dusty Tome [AH 60]: every quest using it: dungeon flag. Used by Q7498 Garona: A Study on Stealth and Treachery (AH 60, drop I18356); Q7499 Codex of Defense (AH 60, drop I18357); Q7500 The Arcanist's Cookbook (AH 60, drop I18358); Q7501 The Light and How To Swing It (AH 60, drop I18359); +6 more
-- O179553 Core Fragment [AH 60]: every quest using it: dungeon flag. Used by Q7848 Attunement to the Core (AH 60, drop I18412)
+- O179548 A Dusty Tome [AH 60]: server spawns only in map 429. Used by Q7498 Garona: A Study on Stealth and Treachery (AH 60, drop I18356); Q7499 Codex of Defense (AH 60, drop I18357); Q7500 The Arcanist's Cookbook (AH 60, drop I18358); Q7501 The Light and How To Swing It (AH 60, drop I18359); +6 more
+- O179553 Core Fragment [AH 60]: server spawns only in map 230. Used by Q7848 Attunement to the Core (AH 60, drop I18412)
 - O179644 Imprisoned Doomguard [AH 60]: every quest using it: dungeon flag. Used by Q7583 Suppression (AH 60, drop I18605)
-- O179880 Drakkisath's Brand [AH 60]: every quest using it: dungeon flag. Used by Q7761 Blackhand's Command (AH 60, ender)
-- O180228 Jinxed Hoodoo Pile [AH 60]: every quest using it: dungeon flag. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +4 more
-- O180229 Jinxed Hoodoo Pile [AH 60]: every quest using it: dungeon flag. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +4 more
-- O180366 Battered Tackle Box [AH 60]: every quest using it: dungeon flag. Used by Q8227 Nat's Measuring Tape (AH 60, giver)
+- O179703 Cache of the Firelord [AH 60]: server spawns only in map 409. Used by Q7632 The Ancient Leaf (AH 60, drop I18703)
+- O179880 Drakkisath's Brand [AH 60]: server spawns only in map 229. Used by Q7761 Blackhand's Command (AH 60, ender)
+- O180215 Hakkari Thorium Vein [AH 60]: server spawns only in map 309. Used by Q5063 Cap of the Scarlet Savant (AH 60, drop I12363); Q7646 The Divination Scryer (A 60, drop I12800); Q7667 Material Assistance (H 60, drop I12800); Q8728 The Good News and The Bad News (AH 60, drop I12800); +11 more
+- O180228 Jinxed Hoodoo Pile [AH 60]: server spawns only in map 309. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +4 more
+- O180229 Jinxed Hoodoo Pile [AH 60]: server spawns only in map 309. Used by Q8184 Presence of Might (AH 60, drop I19813); Q8186 Death's Embrace (AH 60, drop I19814); Q8187 Falcon's Call (AH 60, drop I19816); Q8188 Vodouisant's Vigilant Embrace (H 60, drop I19817); +4 more
+- O180366 Battered Tackle Box [AH 60]: server spawns only in map 309. Used by Q8227 Nat's Measuring Tape (AH 60, giver)
 - O180652 Freshly Dug Dirt [AH 60]: every quest using it: dungeon flag. Used by Q8597 Draconic for Dummies (AH 60, ender); Q8598 rAnS0m (AH 60, giver)
-- O181287 Frozen Rune [AH 60]: every quest using it: dungeon flag. Used by Q9230 Ramaladni's Icy Grasp (AH 60, drop I22682); Q9232 The Only Song I Know... (AH 60, drop I22682); Q9234 Icebane Gauntlets (AH 60, drop I22682); Q9235 Icebane Bracers (AH 60, drop I22682); +11 more
-- O710894 Bookshelf [AH 60]: every quest using it: zone 2482 has no map. Used by Q93521 Challenger of the Gods (AH 60, giver)
-- N11318 Ragefire Trogg [H 15]: every quest using it: dungeon flag. Used by Q5723 Testing an Enemy's Strength (H 15, kill)
-- N11319 Ragefire Shaman [H 15]: every quest using it: dungeon flag. Used by Q5723 Testing an Enemy's Strength (H 15, kill)
-- N11322 Searing Blade Cultist [H 16]: every quest using it: dungeon flag. Used by Q5725 The Power to Destroy... (H 16, drop I14395); Q5725 The Power to Destroy... (H 16, drop I14396)
-- N11324 Searing Blade Warlock [H 16]: every quest using it: dungeon flag. Used by Q5725 The Power to Destroy... (H 16, drop I14395); Q5725 The Power to Destroy... (H 16, drop I14396)
-- N11518 Jergosh the Invoker [H 16]: every quest using it: dungeon flag. Used by Q5728 Hidden Enemies (H 16, kill)
-- N11519 Bazzalan [H 16]: every quest using it: dungeon flag. Used by Q5728 Hidden Enemies (H 16, kill)
-- N11520 Taragaman the Hungerer [H 16]: every quest using it: dungeon flag. Used by Q5761 Slaying the Beast (H 16, drop I14540)
-- N11834 Maur Grimtotem [H 16]: every quest using it: dungeon flag. Used by Q5722 Searching for the Lost Satchel (H 16, ender); Q5724 Returning the Lost Satchel (H 16, giver)
-- N3669 Lord Cobrahn [H 22]: every quest using it: dungeon flag. Used by Q914 Leaders of the Fang (H 22, drop I9738)
-- N3670 Lord Pythas [H 22]: every quest using it: dungeon flag. Used by Q914 Leaders of the Fang (H 22, drop I9740)
-- N3671 Lady Anacondra [H 22]: every quest using it: dungeon flag. Used by Q914 Leaders of the Fang (H 22, drop I9739)
-- N3673 Lord Serpentis [H 22]: every quest using it: dungeon flag. Used by Q914 Leaders of the Fang (H 22, drop I9741)
-- N4444 Deathstalker Vincent [H 25]: every quest using it: dungeon flag. Used by Q1098 Deathstalkers in Shadowfang (H 25, ender)
-- N12902 Lorgus Jett [H 26]: every quest using it: dungeon flag. Used by Q6565 Allegiance to the Old Gods (H 26, kill)
-- O36738 The Book of Ur [H 26]: every quest using it: dungeon flag. Used by Q1013 The Book of Ur (H 26, drop I6283)
-- N4275 Archmage Arugal [H 27]: every quest using it: dungeon flag. Used by Q1014 Arugal Must Die (H 27, drop I5442)
-- O177964 Fathom Stone [H 27]: every quest using it: dungeon flag. Used by Q6921 Amongst the Ruins (H 27, drop I16762)
+- O181085 Stratholme Supply Crate [AH 60]: server spawns only in map 329. Used by Q5243 Houses of the Holy (AH 60, drop I13180); Q7642 Collection of Goods (A 60, drop I13180); Q97179 Collection of Goods (H 60, drop I13180)
+- O181287 Frozen Rune [AH 60]: server spawns only in map 533. Used by Q9230 Ramaladni's Icy Grasp (AH 60, drop I22682); Q9232 The Only Song I Know... (AH 60, drop I22682); Q9234 Icebane Gauntlets (AH 60, drop I22682); Q9235 Icebane Bracers (AH 60, drop I22682); +11 more
+- O75293 Large Battered Chest [AH 60]: server spawns only in map 33, map 36, map 43. Used by Q768 Gathering Leather (H 8, drop I2318); Q769 Kodo Hide Bag (H 10, drop I2318); Q8511 The Alliance Needs Light Leather! (AH 60, drop I2318); Q8512 The Alliance Needs Light Leather! (AH 60, drop I2318)
+- N11318 Ragefire Trogg [H 15]: server spawns only in map 389. Used by Q5723 Testing an Enemy's Strength (H 15, kill)
+- N11319 Ragefire Shaman [H 15]: server spawns only in map 389. Used by Q5723 Testing an Enemy's Strength (H 15, kill)
+- N11322 Searing Blade Cultist [H 16]: server spawns only in map 389. Used by Q5725 The Power to Destroy... (H 16, drop I14395); Q5725 The Power to Destroy... (H 16, drop I14396)
+- N11324 Searing Blade Warlock [H 16]: server spawns only in map 389. Used by Q5725 The Power to Destroy... (H 16, drop I14395); Q5725 The Power to Destroy... (H 16, drop I14396)
+- N11518 Jergosh the Invoker [H 16]: server spawns only in map 389. Used by Q5728 Hidden Enemies (H 16, kill)
+- N11519 Bazzalan [H 16]: server spawns only in map 389. Used by Q5728 Hidden Enemies (H 16, kill)
+- N11520 Taragaman the Hungerer [H 16]: server spawns only in map 389. Used by Q5761 Slaying the Beast (H 16, drop I14540)
+- N11834 Maur Grimtotem [H 16]: server spawns only in map 389. Used by Q5722 Searching for the Lost Satchel (H 16, ender); Q5724 Returning the Lost Satchel (H 16, giver)
+- N250483 Witherfang [H 22]: Questie spawns only in instance zones. Used by Q95216 The New Plague (H 22, drop I275443)
+- N250657 Rath'mael [H 22]: Questie spawns only in instance zones. Used by Q92422 The Wrath of Rath'mael (H 22, kill)
+- N3669 Lord Cobrahn [H 22]: server spawns only in map 43. Used by Q914 Leaders of the Fang (H 22, drop I9738)
+- N3670 Lord Pythas [H 22]: server spawns only in map 43. Used by Q914 Leaders of the Fang (H 22, drop I9740)
+- N3671 Lady Anacondra [H 22]: server spawns only in map 43. Used by Q914 Leaders of the Fang (H 22, drop I9739)
+- N3673 Lord Serpentis [H 22]: server spawns only in map 43. Used by Q914 Leaders of the Fang (H 22, drop I9741)
+- N4444 Deathstalker Vincent [H 25]: server spawns only in map 33. Used by Q1098 Deathstalkers in Shadowfang (H 25, ender)
+- O629065 Enchanted Silver Ingot [H 25]: Questie spawns only in instance zones. Used by Q95036 A Moon-Kissed Blade (H 25, drop I267361)
+- N12902 Lorgus Jett [H 26]: server spawns only in map 48. Used by Q6565 Allegiance to the Old Gods (H 26, kill)
+- O36738 The Book of Ur [H 26]: server spawns only in map 33. Used by Q1013 The Book of Ur (H 26, drop I6283)
+- N4275 Archmage Arugal [H 27]: server spawns only in map 33. Used by Q1014 Arugal Must Die (H 27, drop I5442)
+- O177964 Fathom Stone [H 27]: server spawns only in map 48. Used by Q6921 Amongst the Ruins (H 27, drop I16762)
 - N12876 Baron Aquanis [H 30]: every quest using it: dungeon flag. Used by Q6922 Baron Aquanis (H 30, drop I16782)
-- N4538 Kraul Bat [H 33]: every quest using it: dungeon flag. Used by Q1109 Going, Going, Guano! (H 33, drop I5801)
-- N4539 Greater Kraul Bat [H 33]: every quest using it: dungeon flag. Used by Q1109 Going, Going, Guano! (H 33, drop I5801)
-- O142477 Thermaplugg's Safe [H 35]: every quest using it: dungeon flag. Used by Q2841 Rig Wars (H 35, drop I9153)
-- O20726 Beginnings of the Undead Threat [H 36]: every quest using it: dungeon flag. Used by Q1160 Test of Lore (H 36, drop I5861)
-- O19283 Compendium of the Fallen [H 38]: every quest using it: dungeon flag. Used by Q1049 Compendium of the Fallen (H 38, drop I5535)
-- N261208 Twilight Brute [H 40]: every quest using it: zone 2548 has no map. Used by Q95417 The Purple Ones (H 40, ender)
-- N260993 Crag'rog [H 41]: every quest using it: zone 2548 has no map. Used by Q95431 Rumblings of Discontent (H 41, ender); Q95432 Rise Up! (H 43, giver); Q95432 Rise Up! (H 43, ender); Q95433 Death to the Executioner (H 46, giver)
+- N271732 Thicket Stalker [H 31]: Questie spawns only in instance zones. Used by Q95697 Changing Tastes (H 31, drop I271100)
+- N275044 Dragonmaw Warder [H 31]: Questie spawns only in instance zones. Used by Q95682 Open the Maw (H 31, kill)
+- N275045 Dragonmaw Saboteur [H 31]: Questie spawns only in instance zones. Used by Q95682 Open the Maw (H 31, kill)
+- N275046 Dragonmaw Thaumaturgist [H 31]: Questie spawns only in instance zones. Used by Q95682 Open the Maw (H 31, drop I284844)
+- N246017 Unstable Sentinel [H 33]: Questie spawns only in instance zones. Used by Q96988 Source of Power (H 33, drop I275997)
+- N246664 Fragmented Sentry [H 33]: Questie spawns only in instance zones. Used by Q96988 Source of Power (H 33, drop I275997)
+- N247126 Atrexis the Grave Knight [H 33]: Questie spawns only in instance zones. Used by Q96986 The Grave Knight (H 33, kill)
+- N268743 Rexxie Copperclutch [H 33]: Questie spawns only in instance zones. Used by Q96987 Opportunistic Education (H 33, giver); Q96987 Opportunistic Education (H 33, ender)
+- N3981 Vorrel Sengutz [H 33]: server spawns only in map 189. Used by Q1051 Vorrel's Revenge (H 33, giver)
+- N4538 Kraul Bat [H 33]: server spawns only in map 47. Used by Q1109 Going, Going, Guano! (H 33, drop I5801)
+- N4539 Greater Kraul Bat [H 33]: server spawns only in map 47. Used by Q1109 Going, Going, Guano! (H 33, drop I5801)
+- O656681 Dalaran Tome [H 33]: Questie spawns only in instance zones. Used by Q96987 Opportunistic Education (H 33, drop I275996)
+- O708078 Fragmented Sentry [H 33]: Questie spawns only in instance zones. Used by Q96988 Source of Power (H 33, drop I275997)
+- O142477 Thermaplugg's Safe [H 35]: server spawns only in map 90. Used by Q2841 Rig Wars (H 35, drop I9153)
+- O20726 Beginnings of the Undead Threat [H 36]: server spawns only in map 189. Used by Q1160 Test of Lore (H 36, drop I5861)
+- N258924 Var'Taka [H 38]: Questie spawns only in instance zones. Used by Q95776 The Only Good Brinescale... (H 38, kill)
+- O19283 Compendium of the Fallen [H 38]: server spawns only in map 189. Used by Q1049 Compendium of the Fallen (H 38, drop I5535)
 - N264078 Sutara Plainstalker [H 41]: every quest using it: dungeon flag. Used by Q97196 The Coldbringer's Eye (H 41, giver); Q97196 The Coldbringer's Eye (H 41, ender)
-- O645164 WANTED! [H 42]: every quest using it: zone 2548 has no map. Used by Q95992 WANTED: Ghostmaw (H 42, giver)
-- N260215 Scout Reynolds [H 43]: every quest using it: zone 2548 has no map. Used by Q95882 WANTED: Scoutmaster Vargas (H 43, drop I268581)
-- N5256 Atal'ai Warrior [H 50]: every quest using it: dungeon flag. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181)
-- N5259 Atal'ai Witch Doctor [H 50]: every quest using it: dungeon flag. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181)
-- N5267 Unliving Atal'ai [H 50]: every quest using it: dungeon flag. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181)
-- N5270 Atal'ai Corpse Eater [H 50]: every quest using it: dungeon flag. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181)
-- N5271 Atal'ai Deathwalker [H 50]: every quest using it: dungeon flag. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181)
-- N5273 Atal'ai High Priest [H 50]: every quest using it: dungeon flag. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181)
-- N5711 Ogom the Wretched [H 50]: every quest using it: dungeon flag. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181)
+- N5256 Atal'ai Warrior [H 50]: server spawns only in map 109. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181)
+- N5259 Atal'ai Witch Doctor [H 50]: server spawns only in map 109. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181)
+- N5267 Unliving Atal'ai [H 50]: server spawns only in map 109. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181)
+- N5270 Atal'ai Corpse Eater [H 50]: server spawns only in map 109. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181)
+- N5271 Atal'ai Deathwalker [H 50]: server spawns only in map 109. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181)
+- N5273 Atal'ai High Priest [H 50]: server spawns only in map 109. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181)
+- N5711 Ogom the Wretched [H 50]: server spawns only in map 109. Used by Q1445 The Temple of Atal'Hakkar (H 50, drop I6181)
 - N268557 Olana Brighthoof [H 51]: every quest using it: dungeon flag. Used by Q96776 An'she's Radiance (H 51, giver)
-- O660652 Shard of Pure Light [H 51]: every quest using it: dungeon flag. Used by Q96776 An'she's Radiance (H 51, drop I277140)
-- N9020 Commander Gor'shak [H 52]: every quest using it: dungeon flag. Used by Q3981 Commander Gor'shak (H 52, ender); Q3982 What Is Going On? (H 54, giver); Q3982 What Is Going On? (H 54, ender); Q4001 What Is Going On? (H 54, giver)
-- N8893 Anvilrage Soldier [H 54]: every quest using it: dungeon flag. Used by Q4082 KILL ON SIGHT: High Ranking Dark Iron Officials (H 54, kill)
-- N8894 Anvilrage Medic [H 54]: every quest using it: dungeon flag. Used by Q4082 KILL ON SIGHT: High Ranking Dark Iron Officials (H 54, kill)
-- N8909 Fireguard [H 54]: every quest using it: dungeon flag. Used by Q7201 The Last Element (H 54, drop I11129)
-- N8910 Blazing Fireguard [H 54]: every quest using it: dungeon flag. Used by Q7201 The Last Element (H 54, drop I11129)
-- N9025 Lord Roccor [H 54]: every quest using it: dungeon flag. Used by Q7201 The Last Element (H 54, drop I11129)
-- N9156 Ambassador Flamelash [H 54]: every quest using it: dungeon flag. Used by Q7201 The Last Element (H 54, drop I11129)
-- N9938 Magmus [H 55]: every quest using it: dungeon flag. Used by Q97197 Fragment of the Firelands (H 55, drop I277129)
-- O656815 Old Wardrobe [H 57]: every quest using it: zone 2482 has no map. Used by Q97000 Grain of Memory (H 57, ender)
+- O660652 Shard of Pure Light [H 51]: Questie spawns only in instance zones. Used by Q96776 An'she's Radiance (H 51, drop I277140)
+- N9020 Commander Gor'shak [H 52]: server spawns only in map 230. Used by Q3981 Commander Gor'shak (H 52, ender); Q3982 What Is Going On? (H 54, giver); Q3982 What Is Going On? (H 54, ender); Q4001 What Is Going On? (H 54, giver)
+- N255262 Alcaz Chaplain [H 53]: Questie spawns only in instance zones. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
+- N255271 Defias Truthfinder [H 53]: Questie spawns only in instance zones. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
+- N255276 Defias Mercenary [H 53]: Questie spawns only in instance zones. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
+- N255309 Defias Bounty Hunter [H 53]: Questie spawns only in instance zones. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
+- N255364 Renegade Conjurer [H 53]: Questie spawns only in instance zones. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
+- N255373 Strashaz Enchantress [H 53]: Questie spawns only in instance zones. Used by Q96332 A Little Payback (H 53, kill)
+- N255377 Alcaz Jailer [H 53]: Questie spawns only in instance zones. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
+- N255391 Overseer Wrex [H 53]: Questie spawns only in instance zones. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
+- N255995 Strashaz Soldier [H 53]: Questie spawns only in instance zones. Used by Q96332 A Little Payback (H 53, kill)
+- N255997 Tidemistress Ca'zass [H 53]: Questie spawns only in instance zones. Used by Q96332 A Little Payback (H 53, drop I273883)
+- N256236 The Questioner [H 53]: Questie spawns only in instance zones. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
+- N257016 Katerina the Cleaner [H 53]: Questie spawns only in instance zones. Used by Q95309 No Orc Left Behind (H 53, kill); Q96334 Blood Red Bandanas (H 53, drop I274028)
+- N260386 Commander Folkar [H 53]: Questie spawns only in instance zones. Used by Q95309 No Orc Left Behind (H 53, ender); Q95454 The Honor of the Kor'kron (H 53, giver); Q95483 Thrall Needs to Know (H 53, giver); Q96369 Bad News for Folkar (H 53, ender)
+- N271780 Defias Mercenary [H 53]: Questie spawns only in instance zones. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
+- N271784 Alcaz Jailer [H 53]: Questie spawns only in instance zones. Used by Q96334 Blood Red Bandanas (H 53, drop I274028)
+- N8893 Anvilrage Soldier [H 54]: server spawns only in map 230. Used by Q4082 KILL ON SIGHT: High Ranking Dark Iron Officials (H 54, kill)
+- N8894 Anvilrage Medic [H 54]: server spawns only in map 230. Used by Q4082 KILL ON SIGHT: High Ranking Dark Iron Officials (H 54, kill)
+- N8909 Fireguard [H 54]: server spawns only in map 230. Used by Q7201 The Last Element (H 54, drop I11129)
+- N8910 Blazing Fireguard [H 54]: server spawns only in map 230. Used by Q7201 The Last Element (H 54, drop I11129)
+- N9025 Lord Roccor [H 54]: server spawns only in map 230. Used by Q7201 The Last Element (H 54, drop I11129)
+- N9156 Ambassador Flamelash [H 54]: server spawns only in map 230. Used by Q7201 The Last Element (H 54, drop I11129)
+- N9938 Magmus [H 55]: server spawns only in map 230. Used by Q97197 Fragment of the Firelands (H 55, drop I277129)
 - N10258 Rookery Guardian [H 60]: every quest using it: dungeon flag. Used by Q6569 Oculus Illusions (H 60, drop I16786)
-- N12463 Death Talon Flamescale [H 60]: every quest using it: dungeon flag. Used by Q6569 Oculus Illusions (H 60, drop I16786)
-- N12465 Death Talon Wyrmkin [H 60]: every quest using it: dungeon flag. Used by Q6569 Oculus Illusions (H 60, drop I16786)
+- N12463 Death Talon Flamescale [H 60]: server spawns only in map 469. Used by Q6569 Oculus Illusions (H 60, drop I16786)
+- N12465 Death Talon Wyrmkin [H 60]: server spawns only in map 469. Used by Q6569 Oculus Illusions (H 60, drop I16786)
 - N14516 Death Knight Darkreaver [H 60]: every quest using it: dungeon flag. Used by Q8258 The Darkreaver Menace (H 60, drop I18880)
-- N9583 Bloodaxe Veteran [H 60]: every quest using it: dungeon flag. Used by Q4903 Warlord's Command (H 60, drop I12562)
-- O175385 Darkstone Tablet [H 60]: every quest using it: dungeon flag. Used by Q4768 The Darkstone Tablet (H 60, drop I12358)
-- O175785 Inconspicuous Documents [H 60]: every quest using it: dungeon flag. Used by Q4903 Warlord's Command (H 60, drop I12562)
+- N262684 Seeping Slime [H 60]: Questie spawns only in instance zones. Used by Q97049 Essence of Seeping Slimes (H 60, drop I276235)
+- N9583 Bloodaxe Veteran [H 60]: server spawns only in map 229. Used by Q4903 Warlord's Command (H 60, drop I12562)
+- O175385 Darkstone Tablet [H 60]: server spawns only in map 229. Used by Q4768 The Darkstone Tablet (H 60, drop I12358)
+- O175785 Inconspicuous Documents [H 60]: server spawns only in map 229. Used by Q4903 Warlord's Command (H 60, drop I12562)
+- O648579 Drained Crystal Fragment [H 60]: Questie spawns only in instance zones. Used by Q95926 The Dark Crystal (H 60, drop I271771)
+- O649097 Charged Crystal Fragment [H 60]: Questie spawns only in instance zones. Used by Q95928 Crystalline Elements (H 60, drop I271898)
+- O649099 Fiery Crystal Fragment [H 60]: Questie spawns only in instance zones. Used by Q95928 Crystalline Elements (H 60, drop I271894)
+- O649100 Noxious Crystal Fragment [H 60]: Questie spawns only in instance zones. Used by Q95928 Crystalline Elements (H 60, drop I271902)
+- O649103 Moist Crystal Fragment [H 60]: Questie spawns only in instance zones. Used by Q95928 Crystalline Elements (H 60, drop I271912)
 
 #### (c) Unused or not available on Forever
 
