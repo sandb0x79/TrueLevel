@@ -272,10 +272,68 @@ function Trainer.levelUpText(world, level)
   return table.concat(bits, ". ")
 end
 
+local function zoneOf(mapID)
+  local P = ns.Planner
+  return mapID and P and P.zoneMapID and P.zoneMapID(mapID) or mapID
+end
+
+-- 0.17.66: a recorded trainer more than this many yards off the walked
+-- route is named with its detour, so the line says why it is there.
+Trainer.ON_ROUTE_YARDS = 400
+
+-- Which recorded trainer fits the trip to `current` best. A spot can be
+-- named when it is in the player's zone, in the current step's zone, or
+-- within ON_ROUTE_YARDS of the walked route (Travel.walkSegments); among
+-- those the smallest detour wins, the player's zone first on a tie or when
+-- no detour can be measured. Bram landed in Ironforge on the way to
+-- Goldshire with trainers recorded in Ironforge, Dun Morogh and
+-- Stormwind: this used to name the Ironforge one only because he stood
+-- there. Returns spot, zone mapID, detour yards (nil when unmeasured).
+function Trainer.pickSpot(world, spots, current)
+  if type(spots) ~= "table" then
+    return nil
+  end
+  local here = zoneOf(world.mapID)
+  local destZone = zoneOf(current and current.where and current.where.mapID)
+  local T = ns.Travel
+  local segs = T and T.walkSegments and T.walkSegments(world, current) or {}
+  local zones = {}
+  for zone, spot in pairs(spots) do
+    if type(spot) == "table" and spot.x and spot.y then
+      zones[#zones + 1] = zone
+    end
+  end
+  table.sort(zones)
+  local best, bestZone, bestDetour
+  for i = 1, #zones do
+    local zone = zones[i]
+    local spot = spots[zone]
+    local detour = T and T.detour and T.detour(segs, { mapID = spot.mapID or zone, x = spot.x, y = spot.y }) or nil
+    local named = zone == here or zone == destZone or (detour and detour <= Trainer.ON_ROUTE_YARDS)
+    if named then
+      local better
+      if not best then
+        better = true
+      elseif detour and bestDetour then
+        better = detour < bestDetour
+      elseif detour or bestDetour then
+        better = detour ~= nil
+      else
+        better = zone == here
+      end
+      if better then
+        best, bestZone, bestDetour = spot, zone, detour
+      end
+    end
+  end
+  return best, bestZone, bestDetour
+end
+
 -- Planner hook. Returns nil (nothing due, or this reminder was skipped /
--- marked done) or { reminder, step, inZone, passing }. `step` is set only
--- with a recorded trainer spot in the player's zone (inZone) or in the
--- zone of the current step (passing).
+-- marked done) or { reminder, step, inZone, passing, offRoute }. `step` is
+-- the recorded trainer Trainer.pickSpot chose; inZone when it is in the
+-- player's zone (only then can it become the step), passing otherwise.
+-- offRoute is its detour in yards when that is over ON_ROUTE_YARDS.
 function Trainer.planStep(world, progress, current)
   local r = Trainer.reminder(world)
   if not r then
@@ -293,20 +351,18 @@ function Trainer.planStep(world, progress, current)
   if type(spots) ~= "table" then
     return out
   end
-  local here = world.mapID
-  if ns.Planner and ns.Planner.zoneMapID then
-    here = ns.Planner.zoneMapID(world.mapID) or world.mapID
+  local spot, zone, detour = Trainer.pickSpot(world, spots, current)
+  if not spot then
+    return out
   end
-  local spot = here and spots[here]
-  if spot then
+  local here = zoneOf(world.mapID)
+  if zone == here then
     out.inZone = true
   else
-    local dest = current and current.where and current.where.mapID
-    spot = dest and spots[dest]
-    out.passing = spot and true or nil
+    out.passing = true
   end
-  if not spot or not spot.x then
-    return out
+  if detour and detour > Trainer.ON_ROUTE_YARDS then
+    out.offRoute = math.floor(detour + 0.5)
   end
   local city = spot.map or "your trainer"
   out.step = {

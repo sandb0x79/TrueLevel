@@ -318,6 +318,53 @@ function Travel.distance(mapA, ax, ay, mapB, bx, by)
   return nil
 end
 
+-- 0.17.66 mountain passes. A run is measured as a straight line, which
+-- crosses mountains no one can walk over: Ironforge to Menethil Harbor
+-- looked like 1270 yd straight over the peaks, while the road goes east
+-- into Loch Modan and north through the Dun Algaz tunnel. A pass joins two
+-- sets of zones; a run from one side to the other is measured through its
+-- `where` (approximate, coordsVerified = false like the docks). Only
+-- known walls are listed; every other run stays a straight line.
+-- Only flight and trainer decisions use these pass-aware runYards. Ranking
+-- (Planner) and stepYards (Travel) still use the straight-line
+-- Travel.distance, by design for now.
+Travel.PASSES = {
+  { name = "Dun Algaz", sideA = { [1426] = true, [1455] = true, [1432] = true }, sideB = { [1437] = true },
+    where = { mapID = 1432, x = 24.0, y = 16.0, coordsVerified = false } },
+}
+
+local function zoneOf(mapID)
+  local P = ns.Planner
+  return P and P.zoneMapID and P.zoneMapID(mapID) or mapID
+end
+
+-- The pass a run from mapA to mapB must take, or nil.
+function Travel.passBetween(mapA, mapB)
+  local za, zb = zoneOf(mapA), zoneOf(mapB)
+  for i = 1, #Travel.PASSES do
+    local p = Travel.PASSES[i]
+    if (p.sideA[za] and p.sideB[zb]) or (p.sideB[za] and p.sideA[zb]) then
+      return p
+    end
+  end
+  return nil
+end
+
+-- Yards on foot: the straight line, or through the pass between the two
+-- zones when one is listed. Nil when the distance is unknown.
+function Travel.runYards(mapA, ax, ay, mapB, bx, by)
+  local pass = mapA and mapB and Travel.passBetween(mapA, mapB)
+  if pass then
+    local w = pass.where
+    local a = Travel.distance(mapA, ax, ay, w.mapID, w.x, w.y)
+    local b = Travel.distance(w.mapID, w.x, w.y, mapB, bx, by)
+    if a and b then
+      return a + b
+    end
+  end
+  return Travel.distance(mapA, ax, ay, mapB, bx, by)
+end
+
 -- 0.11.0 cross-continent legs -------------------------------------------
 -- Boats and zeppelins between the continents (continent ids as in
 -- DB/MapBounds.lua: 0 Eastern Kingdoms, 1 Kalimdor). `where` is the dock on
@@ -424,13 +471,13 @@ function Travel.flightPlan(world, destStep)
   if #nodes < 2 then
     return nil
   end
-  local runYards = Travel.distance(world.mapID, world.x, world.y, dest.mapID, dest.x, dest.y)
+  local runYards = Travel.runYards(world.mapID, world.x, world.y, dest.mapID, dest.x, dest.y)
   if not runYards then
     return nil
   end
   local origin, toOrigin
   for i = 1, #nodes do
-    local d = Travel.distance(world.mapID, world.x, world.y, nodes[i].mapID, nodes[i].x, nodes[i].y)
+    local d = Travel.runYards(world.mapID, world.x, world.y, nodes[i].mapID, nodes[i].x, nodes[i].y)
     if d and (not toOrigin or d < toOrigin) then
       origin, toOrigin = nodes[i], d
     end
@@ -442,7 +489,7 @@ function Travel.flightPlan(world, destStep)
   for i = 1, #nodes do
     local n = nodes[i]
     if n ~= origin then
-      local d = Travel.distance(n.mapID, n.x, n.y, dest.mapID, dest.x, dest.y)
+      local d = Travel.runYards(n.mapID, n.x, n.y, dest.mapID, dest.x, dest.y)
       if d and (not fromTarget or d < fromTarget) then
         target, fromTarget = n, d
       end
@@ -470,6 +517,42 @@ function Travel.flightPlan(world, destStep)
     originWhere = { mapID = origin.mapID, x = origin.x, y = origin.y },
     nodeWhere = { mapID = target.mapID, x = target.x, y = target.y },
   }
+end
+
+-- 0.17.66 the stretches of a trip to `step` walked on foot: player to the
+-- step, or, when a flight is advised, player to the origin master and the
+-- landing node to the step. Each is { a, b } with mapID/x/y points. A
+-- flight leg is not walked, so nothing can be visited on it.
+function Travel.walkSegments(world, step)
+  local dest = step and step.where
+  if not world or not world.mapID or not world.x or not dest or not dest.mapID or not dest.x then
+    return {}
+  end
+  local me = { mapID = world.mapID, x = world.x, y = world.y }
+  local plan = Travel.flightPlan(world, step)
+  if plan then
+    return { { me, plan.originWhere }, { plan.nodeWhere, dest } }
+  end
+  return { { me, dest } }
+end
+
+-- Extra yards on foot to call at `p` along the cheapest of `segs`, or nil
+-- when no stretch can be measured to it (another continent, no segments).
+function Travel.detour(segs, p)
+  local best
+  for i = 1, #(segs or {}) do
+    local a, b = segs[i][1], segs[i][2]
+    local ap = Travel.runYards(a.mapID, a.x, a.y, p.mapID, p.x, p.y)
+    local pb = Travel.runYards(p.mapID, p.x, p.y, b.mapID, b.x, b.y)
+    local ab = Travel.runYards(a.mapID, a.x, a.y, b.mapID, b.x, b.y)
+    if ap and pb and ab then
+      local d = math.max(0, ap + pb - ab)
+      if not best or d < best then
+        best = d
+      end
+    end
+  end
+  return best
 end
 
 -- Set-hearth reminder ------------------------------------------------
@@ -737,8 +820,13 @@ function Travel.arrowStep(result, world)
     return step
   end
   local w = t.originWhere
+  -- 0.17.66: the caption ends with the step the flight serves. "Fly to
+  -- Ironforge" alone left Bram guessing (it was for a Wetlands turn-in,
+  -- while he thought the step was in Goldshire).
+  local why = Travel.stepCaption(step)
   return {
-    travelCaption = "Walk to flight master " .. tostring(t.origin) .. " > Fly to " .. tostring(t.node),
+    travelCaption = "Walk to flight master " .. tostring(t.origin) .. " > Fly to " .. tostring(t.node)
+      .. (why ~= "" and (" > " .. why) or ""),
     id = (step.id or "step") .. "@flight",
     kind = "taxi",
     title = "Flight master " .. tostring(t.origin),

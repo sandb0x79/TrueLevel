@@ -257,7 +257,7 @@ local function continentReason(step, row, world, result, guide)
   local zone = P.zoneMapID(m) or m
   local here = (result and result.focusMapID) or P.zoneMapID(world.mapID) or world.mapID
   local bi = P.backboneIndex(bb, zone)
-  local hi = P.backboneIndex(bb, here)
+  local hi = P.standIndex(bb, here)
   if bi and hi and bi > hi then
     local entry = Cleanup.zoneEntryLevel(zone, world.faction)
     if not entry then
