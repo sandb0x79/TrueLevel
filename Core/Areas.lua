@@ -1150,6 +1150,28 @@ local function cloneWhere(src)
   return where
 end
 
+-- 0.17.61: the zone label of a where whose point was just set. The label
+-- names the zone whose rectangle holds the point (QuestDB.remapPointRect,
+-- no client ask while planning). Keeping the old label paired the giver's
+-- "Duskwood" with a kill area stored on the Westfall map (Proving Your
+-- Worth, 323). Every `where.mapID =` in this file is followed by this call
+-- (tests/kill_header_spec.lua checks it).
+local function labelWhere(where)
+  local QuestDB = ns.QuestDB
+  if not where or not where.mapID or not QuestDB or not QuestDB.mapName then
+    return
+  end
+  local name
+  if where.x and where.y and QuestDB.remapPointRect then
+    local px, py = ns.Util.toPercent(where.x, where.y)
+    name = QuestDB.mapName((QuestDB.remapPointRect(where.mapID, px, py)))
+  end
+  name = name or QuestDB.mapName(where.mapID)
+  if name then
+    where.map = name
+  end
+end
+
 local function leakedMap(step, world, targetMap)
   local mapID = world and world.mapID
   local playerMap = mapID
@@ -1345,9 +1367,9 @@ function Areas.pinTrigger(step, world, trig)
   local copy = copyStep(step)
   local where = cloneWhere(copy.where)
   where.mapID = best.mapID
-  where.map = ns.QuestDB and ns.QuestDB.mapName(best.mapID) or where.map
   where.x = best.x
   where.y = best.y
+  labelWhere(where)
   where.npc = nil
   where.npcId = nil
   where.coordsVerified = true
@@ -1489,9 +1511,7 @@ function Areas.applyToStep(step, world, headingWhere)
     where.x = p.x
     where.y = p.y
     where.coordsVerified = true
-    if (not where.map or where.map == "") and ns.QuestDB then
-      where.map = ns.QuestDB.mapName(where.mapID)
-    end
+    labelWhere(where)
     copy.where = where
     copy.singleSpawn = true
     copy.areaNote = pointNote
@@ -1526,9 +1546,7 @@ function Areas.applyToStep(step, world, headingWhere)
     where.x = math.floor((sx / n) * 10 + 0.5) / 10
     where.y = math.floor((sy / n) * 10 + 0.5) / 10
     where.coordsVerified = true
-    if (not where.map or where.map == "") and ns.QuestDB then
-      where.map = ns.QuestDB.mapName(where.mapID)
-    end
+    labelWhere(where)
     copy.where = where
     copy.areaNote = pointNote
     copy.locationUnverified = false
@@ -1554,9 +1572,7 @@ function Areas.applyToStep(step, world, headingWhere)
     where.x = edge.x
     where.y = edge.y
     where.coordsVerified = true
-    if (not where.map or where.map == "") and ns.QuestDB then
-      where.map = ns.QuestDB.mapName(where.mapID)
-    end
+    labelWhere(where)
     copy.where = where
     copy.inArea = edge.inside and true or false
   end
@@ -1657,6 +1673,7 @@ function Areas.aimStep(step, world, headingWhere)
   step.where.mapID = edge.mapID or step.where.mapID
   step.where.x = edge.x
   step.where.y = edge.y
+  labelWhere(step.where)
   step.inArea = edge.inside and true or false
   return step
 end
@@ -1709,6 +1726,7 @@ function Areas.caveEntranceStep(step, mapID, x, y)
   where.mapID = cave.mapID
   where.x = cave.entrance.x
   where.y = cave.entrance.y
+  labelWhere(where)
   copy.where = where
   copy.area = nil
   copy.inArea = false

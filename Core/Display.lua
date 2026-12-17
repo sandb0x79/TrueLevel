@@ -390,6 +390,35 @@ function Display.noDataText(step)
   return text
 end
 
+-- 0.17.61: the zone name and coords the header shows for a step's where.
+-- A kill or use step aims at its objective spawns (Areas.applyToStep),
+-- which the DB may store on a neighbour's map: Proving Your Worth (323)
+-- aims at Raven Hill Cemetery, stored on the Westfall map at 70.7, 37.8,
+-- and the header read "Duskwood  ·  70.7, 37.8", a spot near Darkshire.
+-- For those steps the same point is named in the zone that holds it
+-- (QuestDB.remapPoint: the client's answer, else the smallest map), so it
+-- reads "Duskwood  ·  10.8, 31.4". The yards still come from where itself
+-- (Display.stepYards), the point the arrow and route use. Accept and
+-- turn-in steps show where as stored.
+function Display.whereLabel(step)
+  local w = step and step.where
+  if not w then
+    return nil
+  end
+  local label, x, y = w.map, w.x, w.y
+  local kind = step.kind
+  if (kind == "complete" or kind == "use") and w.mapID and x and y
+    and ns.QuestDB and ns.QuestDB.remapPoint then
+    local px, py = ns.Util.toPercent(x, y)
+    local ui, zx, zy = ns.QuestDB.remapPoint(w.mapID, px, py)
+    if ui and zx and zy then
+      label = ns.QuestDB.mapName(ui) or label
+      x, y = zx, zy
+    end
+  end
+  return label, x, y
+end
+
 -- One line: "Hillsbrad Foothills  ·  46.0, 31.0  ·  82 yd"
 function Display.whereHint(step, world, live, liveOnly)
   local w = step and step.where
@@ -397,11 +426,12 @@ function Display.whereHint(step, world, live, liveOnly)
     return ""
   end
   local parts = {}
-  if w.map and w.map ~= "" then
-    parts[#parts + 1] = w.map
+  local label, lx, ly = Display.whereLabel(step)
+  if label and label ~= "" then
+    parts[#parts + 1] = label
   end
-  if w.x and w.y then
-    parts[#parts + 1] = string.format("%.1f, %.1f", w.x, w.y)
+  if lx and ly then
+    parts[#parts + 1] = string.format("%.1f, %.1f", lx, ly)
   end
   -- 0.14.1: no circle fits the mob-level cap; we aim at the easiest one.
   if step.areaNote then
