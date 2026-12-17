@@ -86,6 +86,16 @@ H.describe("0.10.1 Max mob level above you", function()
     end)
   end)
 
+  H.it("shipped DB: Hungry! at 34 reads easiest 36 (Mirefin Puddlejumper has a recorded spawn)", function()
+    -- Mirefin Puddlejumper N4358 (DB/MobLevels.lua L[4358]=36) got a recorded
+    -- spawn; the 0.10.1 live report said the camp holds only 37-38. If the mob
+    -- proves 37+ in game, correct L[4358] and drop this case.
+    withSettings(function()
+      local lv = ns.Planner.mobFit(hungry(), { level = 34 })
+      H.eq(lv, 36)
+    end)
+  end)
+
   H.it("the brief's numbers: easiest in-zone 38 at 34 is Later (36); at 36 it is on-level", function()
     withSettings(function()
       local rows = {

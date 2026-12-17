@@ -19,7 +19,13 @@
   A giver or ender that already has points is left alone: a sighting is
   where the player stood, so a walking giver (Stinky Ignatz's escort, John
   Turner's wander) would add its path, and the row's first point is where
-  the arrow sends you to pick the quest up.
+  the arrow sends you to pick the quest up. A giver or ender with no points
+  would be filled from player positions, like any other entity.
+
+  A recorded point is where the PLAYER stood when targeting or mousing over
+  the NPC (Core/Recorder.lua:586, Core/Events.lua:696/733), for every entity,
+  so points are approximate: tens of yards, up to about 100 on mouseover.
+  Fine for areas, rough for a single arrow point.
 
   A recorded point is dropped when:
     - its map has no DB/MapBounds.lua row (it cannot be placed in yards);
@@ -210,11 +216,11 @@ for _, id in ipairs(rids) do
       table.sort(order)
       row[2] = row[2] or {}
       local n = 0
+      -- Existing maps keep their order; only the new maps are sorted, after them.
       for _, ui in ipairs(order) do
         row[2][#row[2] + 1] = { ui, add[ui] }
         n = n + #add[ui]
       end
-      table.sort(row[2], function(a, b) return a[1] < b[1] end)
       touched[id] = true
       stats.gained = stats.gained + 1
       stats.points = stats.points + n

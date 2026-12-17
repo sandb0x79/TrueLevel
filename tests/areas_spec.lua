@@ -66,7 +66,13 @@ H.describe("area clustering", function()
     -- The fit subset can be one small circle and still is an area (see
     -- Areas.isAreaObjective): since recorded spawns, a Mudrock Tortoise
     -- sighting at 61.3,20.9 is the easiest band at 34. The full set decides.
-    H.isTrue(ns.Areas.isSpread(ns.Areas.allClustersForQuest(1204, w)), "Mudrock coast should be an area")
+    local all = ns.Areas.allClustersForQuest(1204, w)
+    H.isTrue(ns.Areas.isSpread(all), "Mudrock coast should be an area")
+    local maxR = 0
+    for i = 1, #all do
+      maxR = math.max(maxR, all[i].r or 0)
+    end
+    H.isTrue(maxR >= ns.Areas.MIN_AREA_R, "largest cluster r=" .. tostring(maxR))
     for i = 1, #clusters do
       H.eq(clusters[i].mapID, 1445)
       -- Coast north of the island, not the inn (~66.3, 45.5).
