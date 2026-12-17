@@ -381,9 +381,9 @@ function Display.spinFrame(t, nFrames, period)
 end
 
 -- The DB has no place for the step's objective (Areas.applyToStep sets
--- step.noData): "Drum of Crude Oil: location not in data".
+-- step.noData): "Drum of Crude Oil: location unknown" (0.17.62 wording).
 function Display.noDataText(step)
-  local text = (ns.L and ns.L["LOCATION_NOT_IN_DATA"]) or "location not in data"
+  local text = (ns.L and ns.L["LOCATION_UNKNOWN"]) or "location unknown"
   if step and step.noDataName then
     return step.noDataName .. ": " .. text
   end

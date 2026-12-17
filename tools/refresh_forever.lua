@@ -20,7 +20,9 @@
       set questLevel is foreverQuestTraces.lua (db.levelFrom), under the
       rule tools/questie_forever.lua QF.trace_level holds for this tool and
       tools/build_questdb.lua alike: a 0 means "scales to the player".
-    - N/O/I rows reachable from those quests' objectives:
+    - N/O/I rows reachable from those quests' objectives, and (0.17.62)
+      the N/O rows of every Forever quest's givers and enders (Q fields
+      9/10 and 12/13), under the same rules:
         * a row a quest below 80000 references (directly or through an
           I[] row) is never added or edited, only counted;
         * a missing row is added from QuestieDB;
@@ -465,6 +467,59 @@ for id in pairs(foreverO) do
   refresh_entity(O, id, classicO, questie_obj, "o")
 end
 
+-- 0.17.62: givers and enders of Forever quests, by the same rules as the
+-- objective rows above (classic rows only counted, missing rows added,
+-- rows with no spawns filled). Before this only objective rows were
+-- reached, so a Forever giver whose spawn QuestieDB holds stayed with no
+-- location and its quest never became a pickup (QuestDB.candidates needs
+-- a where). Rows already handled as objectives are not counted twice.
+-- A quest the planner never routes is left out: one flagged dungeon (q[7]
+-- bit 1), or one whose stored zone (q[6]) is set but has no
+-- DB/MapBounds.lua row (the Forever instance areas 2482, 2548, 2524).
+-- QuestieDB's points for those givers sit on maps with no bounds or are a
+-- fallback guess on an unrelated outdoor map. A quest with no stored zone
+-- (0) counts: the giver's spawn is what places it.
+dofile(OUT .. "/MapBounds.lua")
+local bounds = TrueLevel._QD.B or {}
+local function routable(q)
+  local zone = tonumber(q[6]) or 0
+  return (tonumber(q[7]) or 0) % 2 == 0 and (zone == 0 or bounds[zone] ~= nil)
+end
+local giverN, giverO = {}, {}
+for id, q in pairs(Q) do
+  if id >= FOREVER and routable(q) then
+    for _, f in ipairs({ 9, 12 }) do
+      for _, x in ipairs(q[f] or {}) do
+        if not foreverN[x] then giverN[x] = true end
+      end
+    end
+    for _, f in ipairs({ 10, 13 }) do
+      for _, x in ipairs(q[f] or {}) do
+        if not foreverO[x] then giverO[x] = true end
+      end
+    end
+  end
+end
+stats.gnAdded, stats.gnFilled, stats.gnKept = 0, 0, 0
+stats.goAdded, stats.goFilled, stats.goKept = 0, 0, 0
+local giverChanged = {}
+local giverSets = {
+  { giverN, N, classicN, questie_npc, "gn", "N" },
+  { giverO, O, classicO, questie_obj, "go", "O" },
+}
+for _, set in ipairs(giverSets) do
+  local ids = {}
+  for id in pairs(set[1]) do ids[#ids + 1] = id end
+  table.sort(ids)
+  for _, id in ipairs(ids) do
+    local was = set[2][id]
+    refresh_entity(set[2], id, set[3], set[4], set[5])
+    if set[2][id] ~= was then
+      giverChanged[#giverChanged + 1] = { set[6], id }
+    end
+  end
+end
+
 -- Self-check: no row a classic quest references may differ from the snapshot.
 -- Every Q id is compared field by field with the snapshot: ids below 80000
 -- on all of fields 1..20, Forever ids on 1, 3..16 and 20 (2 is the quest
@@ -519,6 +574,14 @@ end
 print(string.format("N added %d filled %d kept-differs %d", stats.nAdded, stats.nFilled, stats.nKept))
 print(string.format("O added %d filled %d kept-differs %d", stats.oAdded, stats.oFilled, stats.oKept))
 print(string.format("I added %d filled %d kept-differs %d", stats.iAdded, stats.iFilled, stats.iKept))
+print(string.format("giver/ender N added %d filled %d kept-differs %d", stats.gnAdded, stats.gnFilled, stats.gnKept))
+print(string.format("giver/ender O added %d filled %d kept-differs %d", stats.goAdded, stats.goFilled, stats.goKept))
+for _, c in ipairs(giverChanged) do
+  local row = (c[1] == "N" and N or O)[c[2]]
+  local maps = {}
+  for _, p in ipairs(row[2] or {}) do maps[#maps + 1] = p[1] end
+  print(string.format("  giver/ender %s[%d] %s maps %s", c[1], c[2], row[1], table.concat(maps, ",")))
+end
 print("classic rows touched " .. stats.classicTouched)
 assert(stats.classicTouched == 0, "a row a classic quest references changed")
 

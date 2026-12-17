@@ -88,7 +88,7 @@ local VERIFIED_OFF_MAP = {
 -- object names match the item, not checked in game. Links to a quest's
 -- own start object (library books) are dropped by the refresh. Shrink only.
 local QUESTIE_OFF_MAP = {
-  227686, 254392, 255656, 255657, 275709, 275882,
+  254392, 255656, 255657, 275882,
 }
 
 local function newMismatches(QD)
@@ -135,7 +135,7 @@ H.describe("0.17.14 guard: item-to-object links lie on a quest map", function()
     local OFF_MAP_LIMIT = 63 -- may only shrink
     H.isTrue(#VERIFIED_OFF_MAP <= OFF_MAP_LIMIT,
       "VERIFIED_OFF_MAP has " .. #VERIFIED_OFF_MAP .. " ids, limit is " .. OFF_MAP_LIMIT)
-    local QUESTIE_LIMIT = 6 -- may only shrink
+    local QUESTIE_LIMIT = 4 -- may only shrink
     H.isTrue(#QUESTIE_OFF_MAP <= QUESTIE_LIMIT,
       "QUESTIE_OFF_MAP has " .. #QUESTIE_OFF_MAP .. " ids, limit is " .. QUESTIE_LIMIT)
   end)
