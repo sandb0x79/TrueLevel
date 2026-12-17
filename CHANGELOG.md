@@ -2,6 +2,9 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.65
+- `tools/apply_recorded_spawns.lua` adds in-game recorder sightings (tools/cache/recorded.lua from `tools/ingest_recorded.lua`) to DB/Spawns.lua N rows only, for maps an entity has no points on (at most 4 per map, 10 yd dedupe, drops no-MapBounds maps, other continents and >1000 yd outliers), never touching givers or enders that already have points; then spawn refile and build_areas. 18 points on 13 entities, mostly Dustwallow; N539 refiled Westfall to Duskwood; class (d) no-spawn 764 to 758. Points are the player position, so approximate. `tests/mob_level_spec.lua` pins Hungry! at 34 reading easiest 36 (Mirefin Puddlejumper L[4358]=36; correct it if the mob proves 37+); `tests/areas_spec.lua` Mudrock checks the largest cluster radius.
+
 ## 0.17.64
 - `/tl mapbounds` (Core/MapCapture.lua) captures world bounds for maps missing from DB/MapBounds.lua (2482 Mount Hyjal, 2548 Riverglades, 2524 Darkspear Islands, 2521 and 2665 Zephras Isle, 2652 Shen'dralas) into TrueLevelAccountDB.mapBoundsCapture with a per-map client build; every run also captures control maps 1431 and 1411 and prints whether they match their vendored rows. `tools/ingest_mapbounds.lua` writes captured rows into DB/MapBounds.lua without replacing vendored ones; `tools/build_mapbounds.py` keeps them on regen. Tests: `tests/mapbounds_capture_spec.lua`.
 

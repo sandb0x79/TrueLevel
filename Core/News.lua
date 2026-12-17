@@ -1,5 +1,5 @@
 --[[
-  What's new notes (0.17.64).
+  What's new notes (0.17.65).
 
   After an update, one short chat line per version the player has not seen
   yet. NOTES is the only data: add a row at the top for each release.
@@ -13,6 +13,7 @@ ns.News = News
 
 -- Newest first. One plain-words line each, player language.
 News.NOTES = {
+  { v = "0.17.65", text = "Mobs you have targeted in game now fill gaps in the spawn data: Dustwallow murlocs, spiders, Darkfang and Mudrock mobs, so Hungry!, Jarl Needs Eyes, Soothing Turtle Bisque and The Black Shield point into Dustwallow, not the Barrens. These spots are where you stood, so they are close, not exact." },
   { v = "0.17.64", text = "/tl mapbounds saves the map size of Mount Hyjal, Riverglades, Darkspear Islands, Zephras Isle and Shen'dralas from your client, so a later update can route quests there. It also checks Duskwood and Durotar against known data and says matches or DIFFERS." },
   { v = "0.17.63", text = "Kill and collect spots near a zone border now count as the zone they are really in: the Raven Hill skeletons for Proving Your Worth are Duskwood work, Hogger is Elwynn Forest, Grawmug's gnolls are Loch Modan. Standing there, the arrow finds the nearest mob and the step is picked as work in your zone." },
   { v = "0.17.62", text = "When the data does not know where a quest's mobs or items are, the window now shows the quest's zone with \"location unknown\" and the arrow stays still, instead of sending you to the quest giver or the person you hand it in to (Curing the Sick no longer points a Darkshore druid at Moonglade). 77 Forever quest givers and turn-in NPCs now have their spots, so quests such as Gleaming Crescent Necklace in Ashenvale show up as pickups." },
