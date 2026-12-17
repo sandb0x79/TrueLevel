@@ -221,6 +221,17 @@ H.describe("0.17.62 giver fill: a Forever giver QuestieDB placed is a pickup", f
   end)
 end)
 
+H.describe("0.17.62 giver fill: a level 60 quest with min level 1 is not offered at 26", function()
+  H.it("A Sealed Crate (91899, Marcy Baker, Redridge) is not a pickup candidate", function()
+    local w = ns.Snapshot.fromTest({ level = 26, class = "WARRIOR", race = "Human", faction = "Alliance",
+      mapID = 1433, onQuest = {} })
+    w.x, w.y = 9.7, 70.9
+    for _, st in ipairs(Q.candidates(w)) do
+      H.isFalse(st.quest == 91899, "91899 offered as " .. tostring(st.kind))
+    end
+  end)
+end)
+
 H.describe("0.17.62 unchanged for quests with spawns or no objective list", function()
   H.it("a located kill quest keeps its point", function()
     local w = darkshoreWorld()

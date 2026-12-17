@@ -513,7 +513,11 @@ for _, set in ipairs(giverSets) do
   table.sort(ids)
   for _, id in ipairs(ids) do
     local was = set[2][id]
-    refresh_entity(set[2], id, set[3], set[4], set[5])
+    local fresh = set[4](id)
+    -- A QuestieDB entity named "UNUSED ..." is a retired placeholder.
+    if not (fresh and fresh[1]:sub(1, 6) == "UNUSED") then
+      refresh_entity(set[2], id, set[3], set[4], set[5])
+    end
     if set[2][id] ~= was then
       giverChanged[#giverChanged + 1] = { set[6], id }
     end
