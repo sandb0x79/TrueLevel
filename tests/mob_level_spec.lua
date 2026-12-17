@@ -66,6 +66,10 @@ end
 -- Gregg's live report: Mirefin Murloc (4359, DB max 36) is not in the
 -- Dustwallow camp; only the 37 to 38 Mirefins and Burgle Eye are.
 local barrensMurloc = { N = { [4359] = { "Mirefin Murloc", { { BARRENS, { { 20.0, 20.0 } } } } } } }
+-- Mirefin Puddlejumper (4358, DB max 36) had no spawn when this was
+-- written; the recorder saw one in the camp (tools/apply_recorded_spawns.lua).
+-- These cases pin the 4359 rule on the camp as reported, so they leave it out.
+barrensMurloc.N[4358] = NIL
 
 H.describe("0.10.1 Max mob level above you", function()
   H.it("Hungry! at 34, Mirefin Murloc out of the camp: easiest 37 means Later (35)", function()
@@ -85,7 +89,7 @@ H.describe("0.10.1 Max mob level above you", function()
   H.it("the brief's numbers: easiest in-zone 38 at 34 is Later (36); at 36 it is on-level", function()
     withSettings(function()
       local rows = {
-        N = { [4359] = barrensMurloc.N[4359] },
+        N = { [4359] = barrensMurloc.N[4359], [4358] = NIL },
         Lv = { [4361] = 38, [4362] = 38 },
       }
       withRows(rows, function()

@@ -63,13 +63,15 @@ H.describe("area clustering", function()
     local clusters = ns.Areas.clustersForQuest(1204, w)
     H.isTrue(#clusters >= 1, "expected at least one Dustwallow cluster")
     H.isTrue(#clusters <= 3)
+    -- The fit subset can be one small circle and still is an area (see
+    -- Areas.isAreaObjective): since recorded spawns, a Mudrock Tortoise
+    -- sighting at 61.3,20.9 is the easiest band at 34. The full set decides.
+    H.isTrue(ns.Areas.isSpread(ns.Areas.allClustersForQuest(1204, w)), "Mudrock coast should be an area")
     for i = 1, #clusters do
       H.eq(clusters[i].mapID, 1445)
-      H.isTrue(clusters[i].r >= ns.Areas.MIN_AREA_R, "Mudrock coast should be an area, r=" .. tostring(clusters[i].r))
       -- Coast north of the island, not the inn (~66.3, 45.5).
       H.isTrue(clusters[i].y < 44, "cluster y=" .. tostring(clusters[i].y) .. " looks like Theramore town")
     end
-    H.isTrue(ns.Areas.isSpread(clusters))
   end)
 end)
 
