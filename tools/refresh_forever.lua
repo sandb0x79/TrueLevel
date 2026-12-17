@@ -673,6 +673,8 @@ write(OUT .. "/Quest.lua", table.concat(qb))
 
 -- 0.17.47: a refreshed row must not bring back a copied spawn point.
 dofile("tools/spawn_drops.lua").apply(N, O)
+-- 0.17.63: re-file objective points onto the zone they stand in (tools/spawn_refile.lua).
+dofile("tools/spawn_refile.lua").applyFromDir(N, O, I, Q, OUT)
 
 local sb = { sHeader, "local N,O,I={},{},{}\nns._QD.N=N\nns._QD.O=O\nns._QD.I=I\n" }
 for _, id in ipairs(sorted_ids(N)) do

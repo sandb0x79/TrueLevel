@@ -127,6 +127,8 @@ end
 
 -- 0.17.47: keep the copied points in tools/spawn_drops.lua dropped.
 dofile("tools/spawn_drops.lua").apply(N, O)
+-- 0.17.63: re-file objective points onto the zone they stand in (tools/spawn_refile.lua).
+dofile("tools/spawn_refile.lua").applyFromDir(N, O, I, nil, OUT)
 
 local sb = { header, "local N,O,I={},{},{}\nns._QD.N=N\nns._QD.O=O\nns._QD.I=I\n" }
 for _, id in ipairs(sorted_ids(N)) do

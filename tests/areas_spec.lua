@@ -244,8 +244,12 @@ H.describe("0.14.1 area circles fit the mob level cap", function()
       local cs, note = ns.Areas.clustersForQuest(605, stv(34))
       H.isTrue(#cs >= 1)
       H.isNil(note)
+      -- 0.17.63: tools/spawn_refile.lua moved the north Stone Maw camp
+      -- (level 32, filed on Westfall) onto Stranglethorn, so a north camp
+      -- may be 32 or 35; the southern 40+ basilisks still never fit.
       for i = 1, #cs do
-        H.eq(cs[i].minL, 35)
+        H.isTrue(cs[i].minL == 35 or cs[i].minL == 32, "minL=" .. tostring(cs[i].minL))
+        H.isTrue(cs[i].y < 25, "a north camp, y=" .. tostring(cs[i].y))
       end
       local st = ns.Areas.applyToStep(shards(), stv(34))
       H.eq(st.areaKind, "area")
@@ -254,7 +258,7 @@ H.describe("0.14.1 area circles fit the mob level cap", function()
       local ov = ns.Areas.overlayFor(st, stv(34))
       H.isTrue(#ov.areas >= 1)
       for i = 1, #ov.areas do
-        H.eq(ov.areas[i].minL, 35)
+        H.isTrue(ov.areas[i].minL <= 35, "overlay minL=" .. tostring(ov.areas[i].minL))
       end
       local dest = ns.Display.mapDestination(st, stv(34))
       H.isTrue(dest.y < 25, "map click goes north, y=" .. tostring(dest.y))
@@ -285,13 +289,14 @@ H.describe("0.14.1 area circles fit the mob level cap", function()
   H.it("none fit: the lowest-level circle plus a (mobs level N+) note", function()
     withMobCap(nil, function()
       local cs, note = ns.Areas.clustersForQuest(605, stv(20))
+      -- 0.17.63: the lowest circle is now the level 32 Stone Maw camp.
       H.eq(#cs, 1)
-      H.eq(cs[1].minL, 35)
-      H.eq(note, "(mobs level 35+)")
+      H.eq(cs[1].minL, 32)
+      H.eq(note, "(mobs level 32+)")
       local st = ns.Areas.applyToStep(shards(), stv(20))
-      H.eq(st.areaNote, "(mobs level 35+)")
+      H.eq(st.areaNote, "(mobs level 32+)")
       local hint = ns.Display.whereHint(st, stv(20))
-      H.isTrue(hint:find("(mobs level 35+)", 1, true) ~= nil, hint)
+      H.isTrue(hint:find("(mobs level 32+)", 1, true) ~= nil, hint)
     end)
   end)
 
