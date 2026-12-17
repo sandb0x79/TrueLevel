@@ -94,6 +94,15 @@ H.describe("0.17.61 kill header: the kill step names the point the route uses", 
     ns.Areas.labelWhere(bare, nil)
     H.eq(bare.map, "Deadwind Pass", "control: without the quest zone the smallest rectangle wins")
   end)
+
+  -- Review: continents share world coordinates, so the quest zone must not
+  -- label a point on another continent.
+  H.it("a point on another continent is not labelled with the quest zone", function()
+    local TANARIS = 1446 -- Kalimdor; its world box overlaps Duskwood's
+    local where = { mapID = TANARIS, x = 0.113, y = 0.897 }
+    ns.Areas.labelWhere(where, PROVING)
+    H.isTrue(where.map ~= "Duskwood", "Kalimdor point labelled " .. tostring(where.map))
+  end)
 end)
 
 -- Review (item 1): Arrow:tick calls Areas.aimStep and the window and

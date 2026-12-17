@@ -1172,6 +1172,11 @@ local function labelWhere(where, quest)
   local ui = where.mapID
   if where.x and where.y and prefer ~= ui and QuestDB.remapPointRect then
     local px, py = ns.Util.toPercent(where.x, where.y)
+    -- the quest zone counts only on the point's own continent: continents
+    -- share world coordinates (pointOnMap is nil across them)
+    if prefer and not (QuestDB.pointOnMap and QuestDB.pointOnMap(where.mapID, px, py, prefer)) then
+      prefer = nil
+    end
     ui = QuestDB.remapPointRect(where.mapID, px, py, prefer) or ui
   end
   local name = QuestDB.mapName(ui)
