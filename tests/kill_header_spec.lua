@@ -41,11 +41,13 @@ end
 local SEP = "  ·  "
 
 H.describe("0.17.61 kill header: the kill step names the point the route uses", function()
-  H.it("Proving Your Worth aims at Raven Hill, stored on the Westfall map", function()
+  -- 0.17.63: tools/spawn_refile.lua re-files Raven Hill onto Duskwood at
+  -- build time, so the kill area is no longer stored on Westfall.
+  H.it("Proving Your Worth aims at Raven Hill, stored on the Duskwood map", function()
     Q.resetZoneLabels()
     local step = Q.makeStep("complete", PROVING, world())
-    H.eq(step.where.mapID, WESTFALL, "the kill area is stored on Westfall")
-    H.isTrue(step.where.x > 60, "east edge of the Westfall map")
+    H.eq(step.where.mapID, DUSKWOOD, "the kill area is stored on Duskwood")
+    H.isTrue(step.where.x < 30, "west Duskwood (Raven Hill)")
   end)
 
   H.it("the header is Duskwood at the same point, not the giver's spot", function()
@@ -111,12 +113,25 @@ end)
 -- tick (QuestDB.remapComputed counts every remap memo miss, which is
 -- also every memo entry added).
 H.describe("0.17.61 kill header: no remap work per tick", function()
+  -- 0.17.63: the DB now stores Raven Hill on Duskwood, so the step is put
+  -- back on the Westfall map it was stored on before (same world points):
+  -- the per-tick relabel path still serves every point filed on a
+  -- neighbour map that tools/spawn_refile.lua leaves alone.
   local function insideStep()
     Q.resetZoneLabels()
     local step = Q.makeStep("complete", PROVING, world())
+    for i = 1, #step.area do
+      local c = step.area[i]
+      H.eq(c.mapID, DUSKWOOD, "cluster stored on Duskwood")
+      c.x, c.y = Q.pointOnMap(DUSKWOOD, c.x, c.y, WESTFALL)
+      c.mapID = WESTFALL
+    end
+    step.where.x, step.where.y = Q.pointOnMap(DUSKWOOD, step.where.x, step.where.y, WESTFALL)
+    step.where.mapID = WESTFALL
+    ns.Areas.labelWhere(step.where, PROVING) -- once, as makeStep would
     local c = step.area[1]
-    H.eq(c.mapID or c.ui or c[1], WESTFALL, "the first cluster is on the Westfall map")
-    return step, c.x or c[2], c.y or c[3]
+    H.isTrue(c.x > 60, "east edge of the Westfall map")
+    return step, c.x, c.y
   end
 
   H.it("repeated aimStep with a moving live position does no remap work", function()

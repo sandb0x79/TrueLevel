@@ -1,5 +1,5 @@
 --[[
-  What's new notes (0.17.62).
+  What's new notes (0.17.63).
 
   After an update, one short chat line per version the player has not seen
   yet. NOTES is the only data: add a row at the top for each release.
@@ -13,6 +13,7 @@ ns.News = News
 
 -- Newest first. One plain-words line each, player language.
 News.NOTES = {
+  { v = "0.17.63", text = "Kill and collect spots near a zone border now count as the zone they are really in: the Raven Hill skeletons for Proving Your Worth are Duskwood work, Hogger is Elwynn Forest, Grawmug's gnolls are Loch Modan. Standing there, the arrow finds the nearest mob and the step is picked as work in your zone." },
   { v = "0.17.62", text = "When the data does not know where a quest's mobs or items are, the window now shows the quest's zone with \"location unknown\" and the arrow stays still, instead of sending you to the quest giver or the person you hand it in to (Curing the Sick no longer points a Darkshore druid at Moonglade). 77 Forever quest givers and turn-in NPCs now have their spots, so quests such as Gleaming Crescent Necklace in Ashenvale show up as pickups." },
   { v = "0.17.61", text = "When the next step is to kill or collect, the window header now names the place the arrow and route take you: Proving Your Worth reads Duskwood at Raven Hill Cemetery, not a spot near Darkshire. Pick-up and turn-in headers are unchanged." },
   { v = "0.17.60", text = "A quest the game itself marks Elite is now treated as elite even when it is not in your log yet, so playing solo it waits until nothing else is left (Gerenzo's Orders from Piznik in Stonetalon Mountains). A quest giver who does not offer a quest that needs no earlier quest (Chef Grual and Seasoned Wolf Kabobs) no longer sends you back after a level-up: it stays set aside until you talk to the giver and they offer it." },

@@ -78,7 +78,7 @@ local VERIFIED_OFF_MAP = {
   738, 739, 740, 743, 2319, 2779, 2784, 2998, 3659, 3900, 4278, 4304, 4371,
   4521, 4611, 4631, 5339, 5359, 5570, 5860, 5862, 6288, 6535, 6800, 6808,
   6848, 6849, 6931, 6997, 7070, 7079, 7080, 7247, 7249, 7266, 7308, 7309,
-  8026, 8027, 8073, 8431, 8526, 8564, 8683, 10556, 10563, 10564, 10565,
+  8026, 8027, 8431, 8526, 8564, 8683, 10556, 10563, 10564, 10565,
   10566, 10819, 11724, 12383, 12954, 12955, 13313, 13422, 13585, 15043,
   16745, 22094, 22201, 22338, 22434,
 }
@@ -132,7 +132,7 @@ H.describe("0.17.14 guard: item-to-object links lie on a quest map", function()
   H.it("KNOWN_UNPROVEN, VERIFIED_OFF_MAP and QUESTIE_OFF_MAP only shrink", function()
     local LIMIT = 2 -- may only shrink: lower this when you remove ids
     H.isTrue(#KNOWN_UNPROVEN <= LIMIT, "KNOWN_UNPROVEN has " .. #KNOWN_UNPROVEN .. " ids, limit is " .. LIMIT)
-    local OFF_MAP_LIMIT = 63 -- may only shrink
+    local OFF_MAP_LIMIT = 62 -- may only shrink
     H.isTrue(#VERIFIED_OFF_MAP <= OFF_MAP_LIMIT,
       "VERIFIED_OFF_MAP has " .. #VERIFIED_OFF_MAP .. " ids, limit is " .. OFF_MAP_LIMIT)
     local QUESTIE_LIMIT = 4 -- may only shrink

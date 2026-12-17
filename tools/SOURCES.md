@@ -90,6 +90,7 @@ mkdir -p /tmp/before && for f in Spawns Vendors Crafted InnkeepersGen; do git sh
 git show a78b215:DB/Spawns.lua > /tmp/server_spawns.lua
 git show 01610c2:DB/Spawns.lua > /tmp/questie_spawns.lua
 luajit tools/fix_forever_coef.lua --before /tmp/before --server-spawns /tmp/server_spawns.lua --questie-spawns /tmp/questie_spawns.lua --out DB
+# 0.17.63: fix_forever_coef.lua rewrites DB/Spawns.lua without the zone refile; if rerun, follow it with: luajit tools/apply_spawn_refile.lua
 luajit tools/build_areas.lua --out DB
 python3 tools/build_mapbounds.py
 
@@ -102,6 +103,20 @@ python3 tools/build_mapbounds.py
 # changes nothing). tests/copied_spawns_spec.lua fails if a dropped point is
 # back. Add a row to the table, never edit DB/Spawns.lua by hand.
 luajit tools/apply_spawn_drops.lua --out DB
+luajit tools/build_areas.lua --out DB
+
+# 0.17.63 TrueLevel-owned spawn re-filing: tools/spawn_refile.lua moves an
+# objective point the source filed on a neighbour map (Raven Hill skeletons
+# on Westfall) onto the map of its quest's zone, same world point, when the
+# quest-zone vote (quests given within 300 yd) or, failing that, a vote of
+# non-objective neighbours says it stands there, the zone is on the same
+# continent, its rectangle holds the point, and neither map is a capital.
+# A giver or ender of a quest stored on the point's map keeps it there.
+# build_questdb.lua, refresh_forever.lua, refresh_spawns.lua and
+# refresh_item_links.lua apply it after spawn_drops; the repair route below
+# rewrites only the rows that change (a second run moves nothing).
+# tests/refile_spawns_spec.lua fails if the committed DB is not its output.
+luajit tools/apply_spawn_refile.lua --out DB
 luajit tools/build_areas.lua --out DB
 
 # Coordinate self-check: exits non-zero when a reference NPC (Benedictus,

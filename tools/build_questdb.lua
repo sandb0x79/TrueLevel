@@ -888,6 +888,10 @@ for _, q in pairs(Qout) do
   end
 end
 
+-- 0.17.63: re-file objective points onto the zone they stand in (tools/spawn_refile.lua).
+-- After the zone fallback above: the rule reads each quest's stored zone.
+dofile("tools/spawn_refile.lua").applyFromDir(Nout, Oout, Iout, Qout, OUT)
+
 -- Zone index: uiMapID -> quest ids that start there.
 local Zout = {}
 for id, q in pairs(Qout) do
