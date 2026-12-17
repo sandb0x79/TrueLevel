@@ -90,6 +90,7 @@ mkdir -p /tmp/before && for f in Spawns Vendors Crafted InnkeepersGen; do git sh
 git show a78b215:DB/Spawns.lua > /tmp/server_spawns.lua
 git show 01610c2:DB/Spawns.lua > /tmp/questie_spawns.lua
 luajit tools/fix_forever_coef.lua --before /tmp/before --server-spawns /tmp/server_spawns.lua --questie-spawns /tmp/questie_spawns.lua --out DB
+# 0.17.63: fix_forever_coef.lua rewrites DB/Spawns.lua without the zone refile; if rerun, follow it with: luajit tools/apply_spawn_refile.lua
 luajit tools/build_areas.lua --out DB
 python3 tools/build_mapbounds.py
 
