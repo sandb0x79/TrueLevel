@@ -51,6 +51,46 @@ H.describe("zone audit: instance area ids are never read as zone maps", function
   end)
 end)
 
+-- 2026-12-17: 100 quests QuestieDB sorts into an instance area (Q167 and
+-- Q168 in the Deadmines, 93 Forever instance-area quests) had no dungeon
+-- bit, so the planner offered them as open-world pickups. The build now
+-- sets it (tools/quest_zone.lua instanceSort) and
+-- tools/apply_quest_zone_repair.lua set it on DB/.
+H.describe("zone audit: every quest sorted into an instance area is a dungeon quest", function()
+  H.it("shipped DB: no instance-area sort without the dungeon bit, except the talk-only steps", function()
+    local names, instance = QZONE.readZones(QUESTIE .. "/zones.lua")
+    if not names then
+      print("quest_zone_spec: skipped instance-area check (TrueLevel-data not present)")
+      return
+    end
+    local db = dofile(root .. "/tools/questie_forever.lua").load(QUESTIE)
+    local function sortOf(id)
+      local r = db.quests[id]
+      return r and tonumber(r[17])
+    end
+    H.isTrue(instance[1581] and instance[16620], "Deadmines and Alcaz Prison read as instance areas")
+    H.eq(table.concat(QZONE.missingDungeonBit(ns._QD.Q, sortOf, instance), "; "), "",
+      "run luajit tools/apply_quest_zone_repair.lua --out DB")
+    -- The exceptions are real: sorted into an instance, and left without the bit.
+    for id in pairs(QZONE.INSTANCE_SORT_EXCEPTIONS) do
+      H.isTrue(instance[sortOf(id)], "Q" .. id .. " is sorted into an instance area")
+      H.eq(ns._QD.Q[id][7] % 2, 0, "Q" .. id .. " stays an open-world talk")
+    end
+  end)
+
+  H.it("negative control: a Deadmines quest with no bit is caught; an exception and a flagged row are not", function()
+    local Q = {
+      [167] = { "Oh Brother. . .", 20, 15, 77, 0, 1453, 0 },
+      [168] = { "Collecting Memories", 18, 13, 77, 0, 1453, 1 },
+      [1489] = { "Hamuul Runetotem", 18, 10, 178, 0, 1456, 0 },
+      [783] = { "A Threat Within", 1, 1, 77, 0, 1429, 0 }, -- Elwynn, open world
+    }
+    local sort = { [167] = 1581, [168] = 1581, [1489] = 718, [783] = 12 }
+    local got = QZONE.missingDungeonBit(Q, function(id) return sort[id] end, { [1581] = true, [718] = true })
+    H.eq(table.concat(got, "; "), "Q167 sorted to instance area 1581 has no dungeon bit")
+  end)
+end)
+
 H.describe("zone audit: the quest zone fallback is the build's rule", function()
   H.it("givers first, then start objects, enders, kill targets; 0 when none spawn", function()
     local N = { [1] = { "g", { { 1413, { { 1, 1 } } } } }, [2] = { "e", { { 1446, { { 1, 1 } } } } } }

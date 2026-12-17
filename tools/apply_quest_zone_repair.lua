@@ -14,6 +14,11 @@
   DB/Index.lua whose quest lists change; every other byte stays. A second run
   changes nothing.
 
+  Bit-only rows (DUNGEON_BIT below): quests QuestieDB sorts into an instance
+  area get the dungeon bit in field 7 and keep their zone. The tool also
+  keeps DB/stats.json dungeonOrRaid equal to the bit count. Re-run
+  tools/build_chains.lua afterwards: chain rows carry the flags.
+
     luajit tools/apply_quest_zone_repair.lua --out DB [--dry-run]
 ]]
 
@@ -41,6 +46,24 @@ end
 -- build now applies tools/spawn_refile_exceptions.lua (Warug to Desolace)
 -- before the fallback.
 REPAIR[#REPAIR + 1] = { id = 92841, from = 1412, dungeon = false }
+
+-- Bit-only rows: QuestieDB sorts each into an instance area (zones.lua
+-- "Classic dungeons and raids" and "Forever: instance areas"), and the
+-- build now sets the dungeon bit for that (tools/quest_zone.lua
+-- instanceSort; its INSTANCE_SORT_EXCEPTIONS, Q1489 and Q1490, are not
+-- listed). The zone stays; only field 7 gains bit 1, while it lacks it.
+-- Q167 and Q168 (Deadmines) were offered as Stormwind pickups.
+local DUNGEON_BIT = {
+  167, 168, 959, 962, 1051, 1113, 6981, 92065, 92066, 92070, 92343, 92344,
+  92401, 92415, 92421, 92422, 92456, 92457, 92458, 92489, 94968, 94969, 94972, 94973,
+  94974, 94975, 94980, 94981, 94982, 94983, 94984, 94997, 94998, 95056, 95189, 95195,
+  95204, 95216, 95250, 95262, 95263, 95309, 95454, 95483, 95646, 95647, 95663, 95664,
+  95682, 95697, 95737, 95772, 95775, 95776, 95787, 95788, 95789, 95790, 95791, 95795,
+  95809, 95810, 95924, 95925, 95926, 95928, 96246, 96332, 96334, 96337, 96369, 96376,
+  96377, 96381, 96393, 96394, 96403, 96602, 96603, 96609, 96771, 96772, 96774, 96812,
+  96984, 96986, 96987, 96988, 97049, 97130, 97173, 97198, 97288, 97289, 97291, 97292,
+  97327, 98815, 98823, 98824,
+}
 
 local QZONE = dofile("tools/quest_zone.lua")
 local REFILE = dofile("tools/spawn_refile.lua")
@@ -97,6 +120,20 @@ for _, rep in ipairs(REPAIR) do
   end
 end
 
+-- Bit-only repairs: no zone change, so the zone index is untouched.
+local nBit = 0
+for _, id in ipairs(DUNGEON_BIT) do
+  local q = Q[id]
+  local flags = q and tonumber(q[7]) or 0
+  if q and not fix[id] and flags % 2 == 0 then
+    fix[id] = { zone = q[6], flags = flags + 1 }
+    q[7] = flags + 1
+    nBit = nBit + 1
+    print(string.format("Q%d %s: dungeon bit, flags %d -> %d", id, q[1], flags, flags + 1))
+  end
+end
+n = n + nBit
+
 -- Quest.lua: fields 6 and 7 follow name, level, min level, races, classes.
 local qtext = readAll(OUT .. "/Quest.lua")
 local qrows = 0
@@ -134,9 +171,26 @@ for ui, state in pairs(zonesTouched) do
   assert(state == "written" or not Z[ui] or #Z[ui] == 0, "no Z line for uiMapID " .. ui)
 end
 
-print(string.format("quest_zone_repair: repaired %d quests%s", n, DRY and " (dry run)" or ""))
+-- stats.json: dungeonOrRaid is the count of rows with the dungeon bit, as
+-- the build counts it.
+for id, f in pairs(fix) do
+  Q[id][7] = f.flags
+end
+local nDungeon = 0
+for _, q in pairs(Q) do
+  if (tonumber(q[7]) or 0) % 2 == 1 then
+    nDungeon = nDungeon + 1
+  end
+end
+local stext = readAll(OUT .. "/stats.json")
+local sout, sn = stext:gsub('("dungeonOrRaid":%s*)%d+', "%1" .. nDungeon)
+assert(sn == 1, "stats.json has no dungeonOrRaid")
+
+print(string.format("quest_zone_repair: repaired %d quests (%d dungeon bit only), dungeonOrRaid %d%s",
+  n, nBit, nDungeon, DRY and " (dry run)" or ""))
 if not DRY and n > 0 then
   assert(qrows == n, "Quest.lua row pattern missed a repaired quest")
   writeAll(OUT .. "/Quest.lua", qout)
   writeAll(OUT .. "/Index.lua", iout)
+  writeAll(OUT .. "/stats.json", sout)
 end

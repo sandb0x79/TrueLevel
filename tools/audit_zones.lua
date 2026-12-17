@@ -357,20 +357,10 @@ do
 end
 if QUESTIE then
   -- Questie zone ids: names for all, and the "Classic dungeons and raids"
-  -- block of zones.lua as the instance set.
-  local zf = assert(io.open(QUESTIE .. "/zones.lua", "rb"))
-  local inDungeons = false
-  for line in zf:lines() do
-    if line:match("^%s*%-%-") then
-      inDungeons = (line:match("Classic dungeons and raids") or line:match("Forever: instance areas")) ~= nil
-    end
-    local nm, id = line:match("^%s*([%u%d_]+)%s*=%s*(%d+)")
-    if nm then
-      QZ[tonumber(id)] = nm
-      if inDungeons then QDUNGEON[tonumber(id)] = true end
-    end
-  end
-  zf:close()
+  -- and "Forever: instance areas" blocks of zones.lua as the instance set
+  -- (tools/quest_zone.lua, the same set the build's dungeon bit reads).
+  QZ, QDUNGEON = dofile("tools/quest_zone.lua").readZones(QUESTIE .. "/zones.lua")
+  assert(QZ, "no zones.lua under " .. QUESTIE)
   QDB = dofile("tools/questie_forever.lua").load(QUESTIE)
 end
 

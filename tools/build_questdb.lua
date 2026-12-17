@@ -109,6 +109,21 @@ else
   print("Questie gap-fill disabled (--no-questie)")
 end
 
+-- Instance areas from QuestieDB zones.lua (tools/quest_zone.lua). A quest
+-- QuestieDB sorts into one gets the dungeon bit in both paths below, server
+-- rows included, so the planner does not offer it as an open-world pickup;
+-- QZONE.INSTANCE_SORT_EXCEPTIONS lists the talk-only steps left out.
+local QZONE = dofile("tools/quest_zone.lua")
+local INSTANCE_AREAS = select(2, QZONE.readZones(SRC .. "/zones.lua"))
+if not INSTANCE_AREAS then
+  INSTANCE_AREAS = {}
+  print("No zones.lua at " .. SRC .. "; instance-area dungeon bits not set")
+end
+local function questieSort(id)
+  local row = quests[id]
+  return row and tonumber(row[questKeys.zoneOrSort]) or nil
+end
+
 local function empty_row()
   local r = {}
   for i = 1, 32 do
@@ -498,7 +513,8 @@ for id, row in pairs(quests) do
         ui = areaToMap[zone] or 0
       end
       local packedFlags = 0
-      if DUNGEON[zone] or (flags >= 64 and math.floor(flags / 64) % 2 == 1) then
+      if DUNGEON[zone] or (flags >= 64 and math.floor(flags / 64) % 2 == 1)
+          or QZONE.instanceSort(id, zone, INSTANCE_AREAS) then
         packedFlags = packedFlags + 1 -- dungeon/raid
         stats.dungeon = stats.dungeon + 1
       end
@@ -636,7 +652,9 @@ local function server_quest_row(id, q)
     ui = zone
   end
   local packedFlags = 0
-  if q.dungeon or AREA_NOT_UI[zone] then
+  -- q.dungeon is the server's own quest flag, and Q167 and Q168 (zone 1581,
+  -- the Deadmines) carry none, so the QuestieDB instance sort decides too.
+  if q.dungeon or AREA_NOT_UI[zone] or QZONE.instanceSort(id, questieSort(id), INSTANCE_AREAS) then
     packedFlags = packedFlags + 1
   end
   if q.repeatable then
@@ -880,7 +898,6 @@ print("spawn_drops: removed " .. tostring(dofile("tools/spawn_drops.lua").apply(
 -- M.apply below finds them done and moves nothing more for them.
 local REFILE = dofile("tools/spawn_refile.lua")
 REFILE.applyExceptions(Nout, Oout, REFILE.boundsFromDir(OUT), REFILE.exceptions())
-local QZONE = dofile("tools/quest_zone.lua")
 for _, q in pairs(Qout) do
   if not q[6] or q[6] == 0 then
     q[6] = QZONE.fallbackUi(q, Nout, Oout)
