@@ -669,7 +669,7 @@ function Travel.bindSuggestion(world, progress, cands, focus)
     local k = keepers[name]
     local key = Travel.key(name)
     local id = "tl-bind-" .. tostring(key)
-    local skipped = progress and ((progress.skipped and progress.skipped[id]) or (progress.forceDone and progress.forceDone[id]))
+    local skipped = ns.Engine.stepDismissed(progress, id)
     if inns[name] == here and not handled[key] and not skipped and world.bindZone ~= name
       and Travel.innSideOk(k, world.faction) then
       local where = { mapID = here, x = k[2], y = k[3], map = name, npc = k[1] }

@@ -3793,14 +3793,13 @@ end
 
 -- 0.11.0: one filter over every candidate source (curated steps, QuestDB
 -- rows, injected buy stops). A skipped quest hides every generated step for
--- it (db-<quest>-a / -c / -b / -t included); a skipped step id hides that
--- step; with auto-skip grey on, a grey quest that is not in the log never
+-- it (db-<quest>-a / -c / -b / -t included); a skipped or Next'd
+-- (forceDone) step id hides that step (Engine.stepDismissed); with auto-skip grey on, a grey quest that is not in the log never
 -- becomes a step; a quest below Max quest level below you that is not in
 -- the log never becomes one either (Planner.isBelowCutoff). Filters
 -- `cands` in place and returns the steps the level cutoff dropped, one per
 -- quest, for /tl why.
 function Planner.dropSkipped(cands, world, progress)
-  local skipped = progress and progress.skipped or {}
   local skippedQuests = progress and progress.skippedQuests or {}
   local grey = Planner.autoSkipGrey()
   local keep = {}
@@ -3808,7 +3807,7 @@ function Planner.dropSkipped(cands, world, progress)
   for i = 1, #cands do
     local st = cands[i].step
     local q = st.quest
-    local drop = (st.id and skipped[st.id])
+    local drop = ns.Engine.stepDismissed(progress, st.id)
       or (q and skippedQuests[q] and not ns.Engine.questDone(world, q))
       or (grey and q and not ns.Engine.questOn(world, q) and Planner.isGrey(st, world))
     if not drop and q and not ns.Engine.questOn(world, q) and Planner.isBelowCutoff(st, world) then
@@ -3963,12 +3962,11 @@ function Planner.classOffers(world, progress, cands, guide)
     or not ns.QuestDB or not ns.QuestDB.classOffers then
     return {}
   end
-  local skipped = progress and progress.skipped or {}
   local all = ns.QuestDB.classOffers(world, progress and progress.skippedQuests)
   local out = {}
   for i = 1, #all do
     local st = all[i]
-    if not skipped[st.id] and not hasQuestKind(cands, st.quest, "accept")
+    if not ns.Engine.stepDismissed(progress, st.id) and not hasQuestKind(cands, st.quest, "accept")
       and Planner.isActionable(st, world, "need-accept", progress) then
       out[#out + 1] = st
     end

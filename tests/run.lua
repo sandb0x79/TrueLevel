@@ -125,5 +125,6 @@ dofile(root .. "/tests/kill_header_spec.lua")
 dofile(root .. "/tests/refile_spawns_spec.lua")
 dofile(root .. "/tests/mapbounds_capture_spec.lua")
 dofile(root .. "/tests/route_legs_spec.lua")
+dofile(root .. "/tests/forcedone_db_spec.lua")
 
 harness.summary()

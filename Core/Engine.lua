@@ -1054,6 +1054,18 @@ function Engine.unskip(progress, guide)
   return rec
 end
 
+-- One predicate for "the player dismissed this step id": /tl skip
+-- (progress.skipped) or Next / Done (progress.forceDone). Every filter over
+-- generated steps (db-*, tl-train-*, tl-bind-*, vendor stops) asks this, so
+-- a Next on a step the guide does not own is not forgotten at the next
+-- re-plan (fix/note-quest; tests/forcedone_db_spec.lua guards the sites).
+function Engine.stepDismissed(progress, id)
+  if not progress or id == nil then
+    return false
+  end
+  return ((progress.skipped and progress.skipped[id]) or (progress.forceDone and progress.forceDone[id])) and true or false
+end
+
 function Engine.markDone(progress, step)
   if not step then
     return

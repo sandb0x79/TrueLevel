@@ -344,7 +344,7 @@ function Trainer.planStep(world, progress, current)
     return out
   end
   local id = "tl-train-" .. tostring(r.top)
-  if progress and ((progress.skipped and progress.skipped[id]) or (progress.forceDone and progress.forceDone[id])) then
+  if ns.Engine.stepDismissed(progress, id) then
     return nil
   end
   local spots = world.trainer and world.trainer.spots
