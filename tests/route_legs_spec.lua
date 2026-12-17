@@ -271,3 +271,67 @@ H.describe("0.17.66 route legs: the trainer that fits the route", function()
     end)
   end)
 end)
+
+-- Review fix: Cleanup read the player's place with backboneIndex, which is
+-- nil in a capital, so the "not on route" verdict vanished there.
+H.describe("0.17.66 route legs: capitals stand where their home zone does", function()
+  local MARK = 2821 -- The Mark of Quality, Feralas, level 46 (Kalimdor)
+  local function withSettings(fn)
+    local prevAccount, prevNs = TrueLevelAccountDB, ns.accountDB
+    local prevChar, prevCharNs = TrueLevelCharDB, ns.charDB
+    TrueLevelAccountDB = ns.Progress.defaultsAccount()
+    ns.accountDB = TrueLevelAccountDB
+    TrueLevelCharDB = ns.Progress.defaultsChar()
+    ns.charDB = TrueLevelCharDB
+    local ok, err = pcall(fn)
+    TrueLevelAccountDB, ns.accountDB = prevAccount, prevNs
+    TrueLevelCharDB, ns.charDB = prevChar, prevCharNs
+    if not ok then
+      error(err, 0)
+    end
+  end
+  local function verdictAt(id, level, mapID)
+    local w = ns.Snapshot.fromTest({
+      level = level, faction = "Alliance", race = "Human", class = "WARRIOR",
+      mapID = mapID, onQuest = { [id] = { complete = false, objectives = { { finished = false, numFulfilled = 0, numRequired = 1 } } } },
+    })
+    return ns.Cleanup.verdict(id, w, {}, nil)
+  end
+
+  H.it("Cleanup gives the same answer from Ironforge as from Dun Morogh", function()
+    withSettings(function()
+      for _, case in ipairs({ { MARK, 30 } }) do
+        local home = { verdictAt(case[1], case[2], 1426) }
+        local city = { verdictAt(case[1], case[2], IRONFORGE) }
+        H.notNil(home[1], "Dun Morogh gives a continent reason")
+        H.eq(city[1], home[1])
+        H.eq(city[2], home[2])
+      end
+    end)
+  end)
+
+  H.it("negative control: the raw backbone index of a capital is nil (what Cleanup used to read)", function()
+    local bb = ns.QuestDB.backbone("Alliance")
+    H.isNil(P.backboneIndex(bb, IRONFORGE))
+    H.notNil(P.standIndex(bb, IRONFORGE))
+    H.eq(P.standIndex(bb, IRONFORGE), P.backboneIndex(bb, 1426))
+  end)
+
+  H.it("every capital city in the map names has a CITY_ZONE entry", function()
+    local capitals = {
+      ["Stormwind City"] = true, ["Ironforge"] = true, ["Darnassus"] = true,
+      ["Orgrimmar"] = true, ["Thunder Bluff"] = true, ["Undercity"] = true,
+    }
+    local seen = 0
+    for id, name in pairs(ns._QD.mapName) do
+      if capitals[name] then
+        seen = seen + 1
+        H.notNil(P.CITY_ZONE[id], name .. " (" .. id .. ") has no CITY_ZONE entry")
+      end
+    end
+    H.eq(seen, 6)
+    for id = 1453, 1458 do
+      H.notNil(P.CITY_ZONE[id], "map " .. id)
+    end
+  end)
+end)

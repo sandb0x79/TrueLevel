@@ -325,6 +325,9 @@ end
 -- sets of zones; a run from one side to the other is measured through its
 -- `where` (approximate, coordsVerified = false like the docks). Only
 -- known walls are listed; every other run stays a straight line.
+-- Only flight and trainer decisions use these pass-aware runYards. Ranking
+-- (Planner) and stepYards (Travel) still use the straight-line
+-- Travel.distance, by design for now.
 Travel.PASSES = {
   { name = "Dun Algaz", sideA = { [1426] = true, [1455] = true, [1432] = true }, sideB = { [1437] = true },
     where = { mapID = 1432, x = 24.0, y = 16.0, coordsVerified = false } },
