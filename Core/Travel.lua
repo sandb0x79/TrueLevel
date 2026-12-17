@@ -372,6 +372,10 @@ function Travel.crossing(fromMap, step, faction, world)
     end
   end
   pick = inZone or nearest or pick
+  -- No dock row and not Kalimdor or the Eastern Kingdoms: nothing to show.
+  if not pick and toC ~= 0 and toC ~= 1 then
+    return nil
+  end
   local name = U.continentName(toMap) or "Other continent"
   local hint = step.travel or (pick and pick.text) or ("Travel to " .. name)
   local caption = name .. ": " .. hint

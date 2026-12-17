@@ -186,6 +186,14 @@ H.describe("0.11.0 crossing caption and nearest dock", function()
     -- Negative control: no position, first listed.
     H.eq(ns.Travel.crossing(1438, step, "Alliance").where.mapID, DUST)
   end)
+
+  H.it("no crossing to a continent with no dock row (Darkspear Islands, 2997)", function()
+    local island = { id = "i", kind = "goto", title = "Island",
+      where = { mapID = 2524, map = "Darkspear Islands", x = 50, y = 50 } }
+    H.isNil(ns.Travel.crossing(DUST, island, "Alliance"))
+    -- Negative control: a Kalimdor to Eastern Kingdoms trip still crosses.
+    H.isTrue(ns.Travel.crossing(DUST, step, "Alliance") ~= nil)
+  end)
 end)
 
 H.describe("0.11.0 A3 guide-author notes are dev-only", function()
@@ -288,12 +296,7 @@ H.describe("0.11.0 A4 zone done for your level", function()
       H.isFalse(r.next and r.next.where and r.next.where.mapID == 1446, "nothing in Tanaris as Next")
       local text = r.current.text or ""
       H.isTrue(text:find("Nijel's Point (Desolace)", 1, true) ~= nil, text)
-      -- The reason names the first all-Later zone the ranked steps reach:
-      -- Tanaris or Badlands (both open, both Later at 34). 0.17.66: the
-      -- Ratchet giver of the Darkspear Islands battle quests (filled once
-      -- zone 2524 had map bounds) reorders the steps and Badlands comes first.
-      H.isTrue(text:find("Tanaris quests start at %d+ %(you are 34%)") ~= nil
-        or text:find("Badlands quests start at %d+ %(you are 34%)") ~= nil, text)
+      H.isTrue(text:find("Tanaris quests start at %d+ %(you are 34%)") ~= nil, text)
       H.isTrue(text:find("Desolace has %d+ on%-level quests") ~= nil, text)
     end)
   end)
