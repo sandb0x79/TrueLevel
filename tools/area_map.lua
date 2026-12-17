@@ -24,6 +24,22 @@ M.areaToMap = {
   [16591]=2548,[16606]=2524,[16848]=2482,[392]=1413,[976]=1446,
 }
 
+-- AreaTable ids that share their number with a uiMapID but are not that
+-- map: QuestieDB zones.lua SUNKEN_TEMPLE = 1417 is an instance, while
+-- uiMapID 1417 is Arathi Highlands. The only collision in zones.lua
+-- (zone audit 2026-12-17). Read as an area, such an id has no zone map.
+M.AREA_NOT_UI = { [1417] = true }
+
+-- Whether a bare number is already a Forever uiMapID (the fallback every
+-- toUi uses when Forever patches key spawns or zones by uiMapID). An id in
+-- AREA_NOT_UI never is: the caller is holding an AreaTable id.
+function M.isUiMapId(n)
+  if type(n) ~= "number" or M.AREA_NOT_UI[n] then
+    return false
+  end
+  return (n >= 1411 and n <= 1465) or n == 2482 or n == 2524 or n == 2548
+end
+
 function M.toUi(area)
   if type(area) ~= "number" then
     return nil
@@ -32,7 +48,7 @@ function M.toUi(area)
     return M.areaToMap[area]
   end
   -- Forever patches sometimes key spawns by uiMapID already.
-  if (area >= 1411 and area <= 1465) or area == 2482 or area == 2524 or area == 2548 then
+  if M.isUiMapId(area) then
     return area
   end
   return nil

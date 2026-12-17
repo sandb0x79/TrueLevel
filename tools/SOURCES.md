@@ -132,8 +132,19 @@ luajit tools/build_areas.lua --out DB
 # refresh_item_links.lua apply it after spawn_drops; the repair route below
 # rewrites only the rows that change (a second run moves nothing).
 # tests/refile_spawns_spec.lua fails if the committed DB is not its output.
+# Points the vote cannot move (a capital-city tag, a giver kept by another
+# zone's quest, no clear vote) go in tools/spawn_refile_exceptions.lua, one
+# row per entity with the QuestieDB point that agrees; apply moves those
+# first, through the same onMap guard.
 luajit tools/apply_spawn_refile.lua --out DB
 luajit tools/build_areas.lua --out DB
+
+# 2026-12-17: repair route for stored quest zones the build now writes
+# differently (Sunken Temple sort 1417 is not Arathi's uiMapID; Q92841's
+# fallback reads its re-filed giver). Rewrites only the listed Q rows and
+# the Z lines they move between; run after apply_spawn_refile. A second run
+# repairs nothing. tests/quest_zone_spec.lua fails if 1417 is back.
+luajit tools/apply_quest_zone_repair.lua --out DB [--dry-run]
 
 # Coordinate self-check: exits non-zero when a reference NPC (Benedictus,
 # Dungar Longdrink, read on the Forever minimap) converts more than 1.0 off.

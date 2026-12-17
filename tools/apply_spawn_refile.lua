@@ -57,8 +57,9 @@ for _, mv in ipairs(moves) do
     touched[k] = true
     entities = entities + 1
   end
-  print(string.format("refile %s%d: %d %.1f,%.1f -> %d %.1f,%.1f (%s vote)",
-    mv.kind, mv.id, mv.from, mv.x, mv.y, mv.to, mv.nx, mv.ny, mv.how))
+  print(string.format("refile %s%d: %d %.1f,%.1f -> %d %.1f,%.1f (%s)",
+    mv.kind, mv.id, mv.from, mv.x, mv.y, mv.to, mv.nx, mv.ny,
+    mv.how == "exception" and "exception list" or mv.how .. " vote"))
 end
 
 local f = assert(io.open(path, "rb"))
