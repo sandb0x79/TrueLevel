@@ -96,6 +96,11 @@ class SpawnReader:
         # Filled by resolve(): entry -> [(map, x, y)], maps 0 and 1 only.
         self.npc_raw: Dict[int, List[Tuple[int, float, float]]] = defaultdict(list)
         self.obj_raw: Dict[int, List[Tuple[int, float, float]]] = defaultdict(list)
+        # Also filled by resolve(): kind -> entry -> map -> spawn count, every
+        # map (instances too). tools/nospawn_sources.py reads it to tell an
+        # instance-only entity from one with no spawn row at all.
+        self.maps: Dict[str, Dict[int, Dict[int, int]]] = {
+            k: defaultdict(lambda: defaultdict(int)) for k in self.kinds}
 
     def feed(self, table: str, rows: Iterable[List[Any]]) -> None:
         """Read the parsed rows of one INSERT into a table in self.tables."""
@@ -145,6 +150,8 @@ class SpawnReader:
                         entries.update(self.group_entries.get(gid, []))
                 if not entries:
                     unresolved += 1
+            for e in entries:
+                self.maps[kind][e][mmap] += 1
             if mmap in (0, 1):
                 for e in sorted(entries):
                     raw[e].append((mmap, wx, wy))
