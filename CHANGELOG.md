@@ -2,6 +2,9 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.69
+- Zone audit closed out: every row is fixed, auto-classified as an expected kind, or reviewed with a reason (tools/audit_reviewed.lua); weak classes (rect, giver chain) need QuestieDB agreement. tools/spawn_refile_exceptions.lua re-files 14 NPCs onto their QuestieDB zones (Gazz'uz, Venture Co. at Boulder Lode Mine, south Darkshore naga and satyrs, Khan Jehn, Weldon Barov, Overlord Ror, Angus Stern, Warug, Felpaw furbolgs), read by spawn_refile.apply and build_questdb before the zone fallback. Quest zone 1417 is the Sunken Temple AreaTable id, not a uiMapID (tools/area_map.lua isUiMapId for every toUi fallback); tools/apply_quest_zone_repair.lua re-zoned 10 rows. The dungeon bit now follows QuestieDB's instance-area sort (tools/quest_zone.lua; exceptions 1489, 1490): 100 rows set, stats dungeonOrRaid 1005, Chains.lua rebuilt. A full build differs from DB only by known drift. Tests: quest_zone_spec, refile_spawns_spec.
+
 ## 0.17.68
 - DB/MapBounds.lua gains captured rows for 2482 Mount Hyjal, 2521 and 2665 Zephras Isle (continent 2991), 2524 Darkspear Islands (2997), 2548 Riverglades and 2652 Shen'dralas (tools/ingest_mapbounds.lua; controls 1431 and 1411 matched in game). 311 quests on zones with no bounds become routable; refresh_forever filled 30 giver and ender rows; refile moved 0. Zone 2524 joins QuestDB BATTLEGROUND_MAP, so its battle quests are never route pickups or auto-accepted. Travel.crossing returns nil for a continent with no dock row. Tests: battleground_spec (Q98895, Q98903), clarity_spec crossing case.
 
