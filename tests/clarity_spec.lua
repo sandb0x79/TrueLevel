@@ -186,6 +186,14 @@ H.describe("0.11.0 crossing caption and nearest dock", function()
     -- Negative control: no position, first listed.
     H.eq(ns.Travel.crossing(1438, step, "Alliance").where.mapID, DUST)
   end)
+
+  H.it("no crossing to a continent with no dock row (Darkspear Islands, 2997)", function()
+    local island = { id = "i", kind = "goto", title = "Island",
+      where = { mapID = 2524, map = "Darkspear Islands", x = 50, y = 50 } }
+    H.isNil(ns.Travel.crossing(DUST, island, "Alliance"))
+    -- Negative control: a Kalimdor to Eastern Kingdoms trip still crosses.
+    H.isTrue(ns.Travel.crossing(DUST, step, "Alliance") ~= nil)
+  end)
 end)
 
 H.describe("0.11.0 A3 guide-author notes are dev-only", function()

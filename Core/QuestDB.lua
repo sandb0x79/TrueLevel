@@ -126,11 +126,12 @@ end
 -- 0.17.50: a battleground quest needs a battleground or its marks, so it
 -- is never a route pickup or an auto-accept, and in the log it is skipped
 -- like a dungeon quest. From data, not titles: the quest's zone is a
--- battleground map (Alterac Valley, Warsong Gulch, Arathi Basin), or an
+-- battleground map (Alterac Valley, Warsong Gulch, Arathi Basin, and the
+-- Darkspear Islands, Forever's PvP island, 2524), or an
 -- objective item is a battleground mark (Concerted Efforts in Ironforge).
 -- Alterac Mountains (1416) is ordinary questing and is not caught.
 -- The one predicate the planner, Automate and Cleanup share.
-local BATTLEGROUND_MAP = { [1459] = true, [1460] = true, [1461] = true }
+local BATTLEGROUND_MAP = { [1459] = true, [1460] = true, [1461] = true, [2524] = true }
 local BATTLEGROUND_MARK = { [20558] = true, [20559] = true, [20560] = true }
 
 function QuestDB.isBattleground(id)

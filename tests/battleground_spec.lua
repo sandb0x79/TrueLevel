@@ -79,6 +79,23 @@ H.describe("0.17.50 battleground quests leave the route", function()
     H.isFalse(Q.isBattleground(999999), "not in DB")
   end)
 
+  H.it("Darkspear Islands (2524, Forever's PvP island) quests are battleground quests", function()
+    withSettings(function()
+      local w = world()
+      local r = ns.Engine.resolve(guide(), w, ns.Progress.newEmpty())
+      for _, id in ipairs({ 98895, 98903 }) do
+        H.isTrue(Q.isBattleground(id), "isBattleground " .. id)
+        H.isFalse(ns.Automate.isRouteQuest(id, r), "routed " .. id)
+        for _, st in ipairs(Q.candidates(w)) do
+          H.isFalse(st.kind == "accept" and st.quest == id, "candidate pickup " .. id)
+        end
+        local ok, why = ns.Automate.shouldAccept(id, { route = true, level = 20, qlevel = 19, mode = "all" })
+        H.isFalse(ok, "accepted " .. id)
+        H.eq(why, "battleground", tostring(id))
+      end
+    end)
+  end)
+
   for _, where in ipairs({ { "Dun Morogh gates", DUN_MOROGH }, { "Ironforge", IRONFORGE } }) do
     H.it("Gregg's world (" .. where[1] .. "): no battleground quest on the route, ordinary pickups still are", function()
       withSettings(function()
