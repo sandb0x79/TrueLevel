@@ -146,11 +146,11 @@ H.describe("0.11.0 A2 no yards between continents", function()
     local step = { id = "s", kind = "goto", title = "Badlands",
       where = { mapID = BADLANDS, map = "Badlands", x = 42.2, y = 52.7 } }
     local aim = ns.Travel.arrowStep({ current = step }, w)
-    H.eq(aim.travelCaption, "Eastern Kingdoms: Boat from Theramore to Menethil Harbor (dock location approximate)")
+    H.eq(aim.travelCaption, "Eastern Kingdoms: Boat from Theramore to Menethil Harbor (dock location approximate) > Go to Badlands")
     H.eq(aim.where.mapID, DUST, "aims at the Theramore docks")
     -- A guide-provided travel hint wins over the table.
     step.travel = "Portal from Theramore"
-    H.eq(ns.Travel.arrowStep({ current = step }, w).travelCaption, "Eastern Kingdoms: Portal from Theramore (dock location approximate)")
+    H.eq(ns.Travel.arrowStep({ current = step }, w).travelCaption, "Eastern Kingdoms: Portal from Theramore (dock location approximate) > Go to Badlands")
     -- Negative control: same continent keeps the plain step.
     local near = { id = "n", kind = "goto", title = "Tanaris", where = { mapID = 1446, x = 51, y = 29 } }
     H.isNil(ns.Travel.arrowStep({ current = near }, w).travelCaption)

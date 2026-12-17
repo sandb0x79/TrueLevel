@@ -809,7 +809,11 @@ function Travel.arrowStep(result, world)
     for k, v in pairs(step) do
       copy[k] = v
     end
-    copy.travelCaption = cross.caption
+    -- fix/note-quest: like the 0.17.66 fly caption, the crossing caption
+    -- ends with the step the trip serves ("Kalimdor: Boat from Booty Bay
+    -- to Ratchet > Turn in ... and that note you found").
+    local why = Travel.stepCaption(step)
+    copy.travelCaption = cross.caption .. (why ~= "" and (" > " .. why) or "")
     copy.crossContinent = cross.continent
     if cross.where then
       copy.where = cross.where
