@@ -2447,6 +2447,77 @@ local function objectiveNoDataUncached(id)
 end
 QuestDB.objectiveNoData = perResolveById("noData", objectiveNoDataUncached)
 
+-- 0.17.62: true when the quest lists kill, object or item objectives and
+-- the DB has a spawn for none of them anywhere: no N/O row with points,
+-- no item dropped by a spawned NPC or object, none sold by a vendor, and
+-- not crafted. Such a step used to fall back to the ender (when the giver
+-- and ender differ) or the giver, so the arrow and the route sent the
+-- player to an NPC that has nothing to do with the objective. Learned
+-- spots (Recorder) are not read here; Areas.applyToStep merges them.
+local function hasPoints(row)
+  return type(row) == "table" and type(row[2]) == "table" and #row[2] > 0
+end
+local function objectiveUnlocatedUncached(id)
+  local q = QuestDB.row(id)
+  local QD = ns._QD
+  if not q or not QD then
+    return false
+  end
+  if not (nonemptyIds(q[17]) or nonemptyIds(q[18]) or nonemptyIds(q[19])) then
+    return false
+  end
+  if QuestDB.isCraftedObjective(id) then
+    return false
+  end
+  local N, O, I = QD.N or {}, QD.O or {}, QD.I or {}
+  for _, nid in ipairs(q[17] or {}) do
+    if hasPoints(N[nid]) then
+      return false
+    end
+  end
+  for _, oid in ipairs(q[18] or {}) do
+    if hasPoints(O[oid]) then
+      return false
+    end
+  end
+  for _, itemId in ipairs(q[19] or {}) do
+    if QuestDB.vendorRow(itemId) then
+      return false
+    end
+    local drop = I[itemId]
+    if drop then
+      for _, nid in ipairs(drop[1] or {}) do
+        if hasPoints(N[nid]) then
+          return false
+        end
+      end
+      for _, oid in ipairs(drop[2] or {}) do
+        if hasPoints(O[oid]) then
+          return false
+        end
+      end
+    end
+  end
+  return true
+end
+QuestDB.objectiveUnlocated = perResolveById("unlocated", objectiveUnlocatedUncached)
+
+-- 0.17.62: the where of an unlocated objective (objectiveUnlocated): the
+-- quest's stored zone, else the map of the giver's (or ender's) spot, with
+-- no point and no NPC, so nothing aims or measures yards to it.
+function QuestDB.unlocatedWhere(id, world)
+  local q = QuestDB.row(id)
+  local ui = q and tonumber(q[6])
+  if not ui or ui == 0 or not QuestDB.mapName(ui) then
+    local s = QuestDB.starterWhere(id, world) or QuestDB.enderWhere(id, world)
+    ui = s and s.mapID
+  end
+  if not ui then
+    return nil
+  end
+  return { mapID = ui, map = QuestDB.mapName(ui), unlocated = true }
+end
+
 -- The exploration (area-trigger) point of a quest from DB/Triggers.lua
 -- (tools/build_triggers.lua): { text = "Locate the haunted island",
 -- points = { { mapID, x, y }, ... } }, or nil when the data has none.
@@ -2521,6 +2592,11 @@ function QuestDB.objectiveWhere(id, world)
       return ah.where
     end
     return nil
+  end
+  -- 0.17.62: objectives listed but none has a spawn: the zone, no point.
+  -- Neither the ender nor the giver is where they are.
+  if QuestDB.objectiveUnlocated(id) then
+    return QuestDB.unlocatedWhere(id, world)
   end
   -- No kill/collect list: "complete" means talk to the ender when the
   -- giver and ender differ. Falling back to the starter pointed Deserters
@@ -2617,7 +2693,11 @@ function QuestDB.makeStep(kind, id, world)
       where.reaim = "ender"
     end
   else
-    where = QuestDB.objectiveWhere(id, world) or QuestDB.starterWhere(id, world)
+    where = QuestDB.objectiveWhere(id, world)
+    -- 0.17.62: an unlocated objective never falls back to the giver.
+    if not where and not QuestDB.objectiveUnlocated(id) then
+      where = QuestDB.starterWhere(id, world)
+    end
   end
   if where and not where.map then
     where.map = QuestDB.mapName(where.mapID)

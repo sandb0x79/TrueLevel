@@ -1402,10 +1402,13 @@ function Areas.pinTrigger(step, world, trig)
   return copy
 end
 
--- A copy of step with no coords and the "location not in data" flags
--- (0.17.20). dropNpc also drops the pin's NPC name (the giver).
-local function noDataStep(step, world, dropNpc)
+-- A copy of step with no coords and the "location unknown" flags
+-- (0.17.20). dropNpc also drops the pin's NPC name (the giver). 0.17.62:
+-- unlocated (QuestDB.objectiveUnlocated) also moves the where onto the
+-- quest's zone (QuestDB.unlocatedWhere), never the giver's or ender's map.
+local function noDataStep(step, world, dropNpc, unlocated)
   local copy = copyStep(step)
+  copy.unlocated = unlocated or nil
   copy.locationUnverified = true
   copy.preciseArrow = false
   copy.area = nil
@@ -1419,6 +1422,13 @@ local function noDataStep(step, world, dropNpc)
   if dropNpc or where.coordsVerified ~= true then
     where.npc = nil
     where.npcId = nil
+  end
+  if unlocated and ns.QuestDB and ns.QuestDB.unlocatedWhere then
+    local zone = ns.QuestDB.unlocatedWhere(step.quest, world)
+    if zone then
+      where.mapID = zone.mapID
+      labelWhere(where, step.quest)
+    end
   end
   copy.where = where
   return copy
@@ -1444,7 +1454,12 @@ function Areas.applyToStep(step, world, headingWhere)
       return noDataStep(step, world, true)
     end
   end
-  if step.quest and ns.QuestDB and ns.QuestDB.talkToOtherNpc and ns.QuestDB.talkToOtherNpc(step.quest) then
+  -- 0.17.62: listed objectives with no spawn anywhere. A DB step neither
+  -- keeps the ender's spot (talk-to-other below) nor the giver's.
+  local unlocated = step.fromDB and step.quest and ns.QuestDB and ns.QuestDB.objectiveUnlocated
+    and ns.QuestDB.objectiveUnlocated(step.quest) or false
+  if not unlocated and step.quest and ns.QuestDB and ns.QuestDB.talkToOtherNpc
+    and ns.QuestDB.talkToOtherNpc(step.quest) then
     return step
   end
 
@@ -1508,11 +1523,11 @@ function Areas.applyToStep(step, world, headingWhere)
     -- for the Drums of Crude Oil. A guide step keeps its own loc.
     local noData = not kill and step.fromDB and ns.QuestDB and ns.QuestDB.objectiveNoData
       and ns.QuestDB.objectiveNoData(step.quest)
-    if not kill and not noData then
+    if not kill and not noData and not unlocated then
       -- Vendor / talk / hand-in-at-giver completes keep the curated pin.
       return step
     end
-    return noDataStep(step, world, noData)
+    return noDataStep(step, world, noData or unlocated, unlocated)
   end
 
   if #pts == 1 and hunt then

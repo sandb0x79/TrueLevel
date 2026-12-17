@@ -111,6 +111,11 @@ python3 tools/coords.py
 # Refresh only Forever objective data (quest ids >= 80000) from a QuestieDB
 # download when server.lua and recorded.lua are not at hand. Rows a quest
 # below 80000 references are never edited. --dry-run prints counts only.
+# 0.17.62: it also fills the N/O rows of Forever quests' givers and enders
+# (same rules: add missing, fill rows with no spawns), skipping quests the
+# planner never routes (dungeon flag, or a stored zone with no MapBounds
+# row: the Forever instance areas). Each filled giver/ender row is listed
+# with its maps in the output; 77 on the 2026-12-08 download.
 QDB_REF=<commit sha> tools/fetch_questdb.sh /tmp/qdb-src
 luajit tools/refresh_forever.lua --src /tmp/qdb-src --out DB --dry-run
 luajit tools/refresh_forever.lua --src /tmp/qdb-src --out DB

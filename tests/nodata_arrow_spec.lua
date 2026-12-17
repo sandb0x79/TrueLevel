@@ -88,7 +88,7 @@ H.describe("no-data objective: the giver's spot is not the objective", function(
     H.isTrue(s.where.x == nil and s.where.y == nil, "no giver coords")
     H.isTrue(s.where.npc == nil, "no giver name")
     local hint = ns.Display.whereHint(s, w, { mapID = STV, x = 51.1, y = 34.1 }, true)
-    H.isTrue(hint:find("Drum of Crude Oil: location not in data", 1, true) ~= nil, hint)
+    H.isTrue(hint:find("Drum of Crude Oil: location unknown", 1, true) ~= nil, hint)
     H.isFalse(hint:find("51.0", 1, true) ~= nil, "giver x not shown: " .. hint)
     H.isFalse(hint:find("35.2", 1, true) ~= nil, "giver y not shown: " .. hint)
     H.isFalse(hint:find("yd", 1, true) ~= nil, "no yards: " .. hint)
@@ -97,7 +97,7 @@ H.describe("no-data objective: the giver's spot is not the objective", function(
   H.it("the arrow shows no heading and the same words", function()
     local s = ns.QuestDB.makeStep("complete", QUEST, stvWorld())
     local a = arrowFor(s)
-    H.eq(a.dist, "Drum of Crude Oil: location not in data")
+    H.eq(a.dist, "Drum of Crude Oil: location unknown")
     H.isTrue(a.rot == nil and a.aim == nil, "no heading")
   end)
 
