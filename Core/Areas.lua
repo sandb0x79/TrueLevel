@@ -1151,26 +1151,41 @@ local function cloneWhere(src)
 end
 
 -- 0.17.61: the zone label of a where whose point was just set. The label
--- names the zone whose rectangle holds the point (QuestDB.remapPointRect,
--- no client ask while planning). Keeping the old label paired the giver's
--- "Duskwood" with a kill area stored on the Westfall map (Proving Your
--- Worth, 323). Every `where.mapID =` in this file is followed by this call
+-- names the zone that holds the point: the quest's stored zone (q[6]) when
+-- its rectangle holds it, else the smallest rectangle (remapPointRect, no
+-- client ask while planning). The smallest rectangle alone picks the wrong
+-- zone where rectangles overlap (Elaine Carevin, Duskwood vs Deadwind
+-- Pass); the quest zone settles that, the same rule QuestDB.indexPoint
+-- follows. Keeping the old label paired the giver's "Duskwood" with a
+-- kill area stored on the Westfall map (Proving Your Worth, 323). The
+-- header (Display.whereLabel) reads this label and labelMapID, so the two
+-- always agree; labelSrc is the mapID the label was made for. Every
+-- `where.mapID =` in this file is followed by this call
 -- (tests/kill_header_spec.lua checks it).
-local function labelWhere(where)
+local function labelWhere(where, quest)
   local QuestDB = ns.QuestDB
   if not where or not where.mapID or not QuestDB or not QuestDB.mapName then
     return
   end
-  local name
-  if where.x and where.y and QuestDB.remapPointRect then
+  local q = quest and QuestDB.row and QuestDB.row(quest)
+  local prefer = q and q[6]
+  local ui = where.mapID
+  if where.x and where.y and prefer ~= ui and QuestDB.remapPointRect then
     local px, py = ns.Util.toPercent(where.x, where.y)
-    name = QuestDB.mapName((QuestDB.remapPointRect(where.mapID, px, py)))
+    ui = QuestDB.remapPointRect(where.mapID, px, py, prefer) or ui
   end
-  name = name or QuestDB.mapName(where.mapID)
+  local name = QuestDB.mapName(ui)
+  if not name then
+    ui = where.mapID
+    name = QuestDB.mapName(ui)
+  end
   if name then
     where.map = name
+    where.labelMapID = ui
+    where.labelSrc = where.mapID
   end
 end
+Areas.labelWhere = labelWhere
 
 local function leakedMap(step, world, targetMap)
   local mapID = world and world.mapID
@@ -1369,7 +1384,7 @@ function Areas.pinTrigger(step, world, trig)
   where.mapID = best.mapID
   where.x = best.x
   where.y = best.y
-  labelWhere(where)
+  labelWhere(where, step.quest)
   where.npc = nil
   where.npcId = nil
   where.coordsVerified = true
@@ -1511,7 +1526,7 @@ function Areas.applyToStep(step, world, headingWhere)
     where.x = p.x
     where.y = p.y
     where.coordsVerified = true
-    labelWhere(where)
+    labelWhere(where, step.quest)
     copy.where = where
     copy.singleSpawn = true
     copy.areaNote = pointNote
@@ -1546,7 +1561,7 @@ function Areas.applyToStep(step, world, headingWhere)
     where.x = math.floor((sx / n) * 10 + 0.5) / 10
     where.y = math.floor((sy / n) * 10 + 0.5) / 10
     where.coordsVerified = true
-    labelWhere(where)
+    labelWhere(where, step.quest)
     copy.where = where
     copy.areaNote = pointNote
     copy.locationUnverified = false
@@ -1572,7 +1587,7 @@ function Areas.applyToStep(step, world, headingWhere)
     where.x = edge.x
     where.y = edge.y
     where.coordsVerified = true
-    labelWhere(where)
+    labelWhere(where, step.quest)
     copy.where = where
     copy.inArea = edge.inside and true or false
   end
@@ -1670,10 +1685,16 @@ function Areas.aimStep(step, world, headingWhere)
     return step
   end
   step.where = step.where or {}
+  -- 0.17.61 (review): this runs on every arrow tick, and inside the area
+  -- the edge is the player's own position, a new point each tick. Relabel
+  -- only when the map changes; on the same map keep the label
+  -- Areas.applyToStep set from the stable cluster point.
   step.where.mapID = edge.mapID or step.where.mapID
   step.where.x = edge.x
   step.where.y = edge.y
-  labelWhere(step.where)
+  if step.where.labelSrc ~= step.where.mapID then
+    labelWhere(step.where, step.quest)
+  end
   step.inArea = edge.inside and true or false
   return step
 end
@@ -1726,7 +1747,7 @@ function Areas.caveEntranceStep(step, mapID, x, y)
   where.mapID = cave.mapID
   where.x = cave.entrance.x
   where.y = cave.entrance.y
-  labelWhere(where)
+  labelWhere(where, step.quest)
   copy.where = where
   copy.area = nil
   copy.inArea = false

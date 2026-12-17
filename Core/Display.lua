@@ -395,25 +395,33 @@ end
 -- which the DB may store on a neighbour's map: Proving Your Worth (323)
 -- aims at Raven Hill Cemetery, stored on the Westfall map at 70.7, 37.8,
 -- and the header read "Duskwood  ·  70.7, 37.8", a spot near Darkshire.
--- For those steps the same point is named in the zone that holds it
--- (QuestDB.remapPoint: the client's answer, else the smallest map), so it
--- reads "Duskwood  ·  10.8, 31.4". The yards still come from where itself
--- (Display.stepYards), the point the arrow and route use. Accept and
--- turn-in steps show where as stored.
+-- For those steps the header reads the label Areas set (where.map, with
+-- where.labelMapID, see labelWhere in Core/Areas.lua) and shows the same
+-- point on that map, so it reads "Duskwood  ·  10.8, 31.4" and always
+-- agrees with where.map. Review: this runs on every redraw with live
+-- coords, so it never remaps: QuestDB.pointOnMap is bounds arithmetic
+-- only (no search, no memo, no client ask). The yards still come from
+-- where itself (Display.stepYards), the point the arrow and route use.
+-- A where no labelWhere named (most accept and turn-in steps), or whose
+-- mapID moved since (labelSrc differs), shows as stored.
 function Display.whereLabel(step)
   local w = step and step.where
   if not w then
     return nil
   end
   local label, x, y = w.map, w.x, w.y
-  local kind = step.kind
-  if (kind == "complete" or kind == "use") and w.mapID and x and y
-    and ns.QuestDB and ns.QuestDB.remapPoint then
+  local QuestDB = ns.QuestDB
+  if w.mapID and x and y
+    and w.labelMapID and w.labelSrc == w.mapID and w.labelMapID ~= w.mapID
+    and QuestDB and QuestDB.pointOnMap and QuestDB.mapName(w.labelMapID) == label then
     local px, py = ns.Util.toPercent(x, y)
-    local ui, zx, zy = ns.QuestDB.remapPoint(w.mapID, px, py)
-    if ui and zx and zy then
-      label = ns.QuestDB.mapName(ui) or label
+    local zx, zy = QuestDB.pointOnMap(w.mapID, px, py, w.labelMapID)
+    if zx and zy then
       x, y = zx, zy
+    else
+      -- The point moved off the labelled zone's map (a live aim on the
+      -- same stored map): name the stored map rather than mismatch.
+      label = (QuestDB.mapName and QuestDB.mapName(w.mapID)) or label
     end
   end
   return label, x, y

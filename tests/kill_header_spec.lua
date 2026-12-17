@@ -72,6 +72,89 @@ H.describe("0.17.61 kill header: the kill step names the point the route uses", 
     local moved = ns.Areas.aimStep(step, world())
     H.eq(moved.where.map, "Duskwood")
   end)
+
+  -- Review (item 2): one rule for the zone label. The header reads the
+  -- label Areas set, and Areas prefers the quest's stored zone (q[6]).
+  H.it("the header label is where.map, made with the quest zone preferred", function()
+    Q.resetZoneLabels()
+    local step = Q.makeStep("complete", PROVING, world())
+    H.eq(step.where.labelMapID, DUSKWOOD, "labelled on the quest zone")
+    H.eq(step.where.labelSrc, step.where.mapID)
+    local label = D.whereLabel(step)
+    H.eq(label, step.where.map, "header and where.map agree")
+  end)
+
+  H.it("a point stored on the quest zone keeps that zone (no smaller rectangle wins)", function()
+    -- Elaine Carevin's spot: Duskwood 75.3, 48.7, which Deadwind Pass's
+    -- smaller rectangle also holds (QuestDB.indexPoint's rule).
+    local where = { mapID = DUSKWOOD, x = 75.3, y = 48.7 }
+    ns.Areas.labelWhere(where, PROVING)
+    H.eq(where.map, "Duskwood")
+    local bare = { mapID = DUSKWOOD, x = 75.3, y = 48.7 }
+    ns.Areas.labelWhere(bare, nil)
+    H.eq(bare.map, "Deadwind Pass", "control: without the quest zone the smallest rectangle wins")
+  end)
+end)
+
+-- Review (item 1): Arrow:tick calls Areas.aimStep and the window and
+-- minimap call whereHint with live coords; inside the area the aim is the
+-- player's own position, a new float every tick. Neither may remap per
+-- tick (QuestDB.remapComputed counts every remap memo miss, which is
+-- also every memo entry added).
+H.describe("0.17.61 kill header: no remap work per tick", function()
+  local function insideStep()
+    Q.resetZoneLabels()
+    local step = Q.makeStep("complete", PROVING, world())
+    local c = step.area[1]
+    H.eq(c.mapID or c.ui or c[1], WESTFALL, "the first cluster is on the Westfall map")
+    return step, c.x or c[2], c.y or c[3]
+  end
+
+  H.it("repeated aimStep with a moving live position does no remap work", function()
+    local step, x0, y0 = insideStep()
+    local before, asks = Q.remapComputed, Q.clientZoneAsks
+    for i = 1, 50 do
+      local live = { mapID = WESTFALL, x = x0 + i * 0.0137, y = y0 - i * 0.0091 }
+      ns.Areas.aimStep(step, live)
+      H.isTrue(step.inArea, "the live aim is inside the area")
+      H.eq(step.where.map, "Duskwood")
+      D.whereHint(step, world(), live, true)
+    end
+    H.eq(Q.remapComputed - before, 0, "no remap memo growth")
+    H.eq(Q.clientZoneAsks - asks, 0, "no client asks")
+    local label, x = D.whereLabel(step)
+    H.eq(label, "Duskwood")
+    H.isTrue(x < 30, "still west Duskwood: " .. tostring(x))
+  end)
+
+  H.it("negative control: relabelling every tick does grow the memo", function()
+    local step, x0, y0 = insideStep()
+    local before = Q.remapComputed
+    for i = 1, 5 do
+      step.where.labelSrc = nil
+      ns.Areas.aimStep(step, { mapID = WESTFALL, x = x0 + i * 0.0137, y = y0 - i * 0.0091 })
+    end
+    H.isTrue(Q.remapComputed - before > 0, "the counter sees per-tick relabels")
+  end)
+end)
+
+-- Review (item 3): Planner.hearthWouldHelp compares where.map with the
+-- bind zone. Kept: a relabelled kill point really is in that zone, so a
+-- hearth bound there helps; the 45 s run floor and the bind-coords check
+-- still guard it. A subzone bind name (Darkshire) does not match by name.
+H.describe("0.17.61 kill header: hearth reads the relabelled zone", function()
+  H.it("a Duskwood bind helps reach Raven Hill; another zone's does not", function()
+    Q.resetZoneLabels()
+    local step = Q.makeStep("complete", PROVING, world())
+    H.eq(step.where.map, "Duskwood")
+    local w = world()
+    w.bindZone = "Duskwood"
+    H.isTrue(ns.Planner.hearthWouldHelp(w, step), "bound in the labelled zone")
+    w.bindZone = "Darkshire"
+    H.isFalse(ns.Planner.hearthWouldHelp(w, step), "subzone name, no bind map")
+    w.bindZone = "Elwynn Forest"
+    H.isFalse(ns.Planner.hearthWouldHelp(w, step), "another zone")
+  end)
 end)
 
 H.describe("0.17.61 kill header: accept and turn-in unchanged", function()
@@ -91,8 +174,20 @@ H.describe("0.17.61 kill header: accept and turn-in unchanged", function()
   end
 end)
 
--- Guard: every `where.mapID =` in Core/Areas.lua is followed within five
--- lines by labelWhere(, so a new aim site cannot keep a stale zone name.
+-- Guard: every assignment to where.mapID (`where.mapID =` or a multiple
+-- assignment `where.mapID, where.x, ... =`) in the files that aim a where
+-- (Core/Areas.lua, Core/Availability.lua) is followed within five lines
+-- by labelWhere(, so a new aim site cannot keep a stale zone name.
+local GUARDED = { "Core/Areas.lua", "Core/Availability.lua" }
+
+local function setsMapID(line)
+  if line:find("^%s*%-%-") then
+    return false
+  end
+  return line:find("where%.mapID%s*=[^=]") ~= nil
+    or line:find("^%s*[%w_%.]*where%.mapID%s*,[^=]*=[^=]") ~= nil
+end
+
 local function unlabelled(text)
   local lines = {}
   for line in (text .. "\n"):gmatch("([^\n]*)\n") do
@@ -100,7 +195,7 @@ local function unlabelled(text)
   end
   local bad = {}
   for i = 1, #lines do
-    if lines[i]:find("where%.mapID%s*=[^=]") and not lines[i]:find("^%s*%-%-") then
+    if setsMapID(lines[i]) then
       local ok = false
       for j = i, math.min(#lines, i + 5) do
         if lines[j]:find("labelWhere%(") then
@@ -117,19 +212,26 @@ local function unlabelled(text)
 end
 
 H.describe("0.17.61 kill header: guard", function()
-  H.it("every where.mapID assignment in Areas is relabelled", function()
-    local root = TrueLevelRoot or "."
-    local f = assert(io.open(root .. "/Core/Areas.lua", "rb"))
-    local text = f:read("*a"):gsub("\r", "")
-    f:close()
-    local bad = unlabelled(text)
-    H.eq(#bad, 0, "unlabelled where.mapID at Core/Areas.lua lines " .. table.concat(bad, ","))
-  end)
+  for _, file in ipairs(GUARDED) do
+    H.it("every where.mapID assignment in " .. file .. " is relabelled", function()
+      local root = TrueLevelRoot or "."
+      local f = assert(io.open(root .. "/" .. file, "rb"))
+      local text = f:read("*a"):gsub("\r", "")
+      f:close()
+      local bad = unlabelled(text)
+      H.eq(#bad, 0, "unlabelled where.mapID at " .. file .. " lines " .. table.concat(bad, ","))
+    end)
+  end
 
   H.it("negative control: a site without labelWhere fails", function()
     local text = "  where.mapID = cave.mapID\n  where.x = 1\n  where.y = 2\n  copy.where = where\n\n\n\n"
     H.eq(#unlabelled(text), 1)
     H.eq(#unlabelled(text .. "  labelWhere(where)\n"), 1, "too far below still fails")
     H.eq(#unlabelled("  where.mapID = 1\n  labelWhere(where)\n"), 0)
+    local multi = "  where.mapID, where.x, where.y = best.mapID, best.x, best.y\n"
+      .. "  where.map = ns.QuestDB.mapName(best.mapID)\n"
+    H.eq(#unlabelled(multi), 1, "the Availability multiple assignment is caught")
+    H.eq(#unlabelled(multi .. "  ns.Areas.labelWhere(where, step.quest)\n"), 0)
+    H.eq(#unlabelled("  local ui = f(where.mapID, x)\n  if where.mapID == 1 then\n"), 0, "reads are not sites")
   end)
 end)
