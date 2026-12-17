@@ -31,6 +31,17 @@
 ]]
 
 --[[
+  Triage (2026-12-17). Every row of checks 2a-2d, the givers outside their
+  quest zone and check 4 gets a class: the first expected kind that explains
+  it (dungeon, event, class quest, capital, travel or delivery, chain,
+  QuestieDB agrees, ...), else a hand-reviewed reason from
+  tools/audit_reviewed.lua, else [suspicious] at the top of its list. The
+  Status section at the top of the report also comes from that file. Fix a
+  suspicious row through the pipeline (tools/spawn_refile_exceptions.lua for
+  a misfiled spawn) or review it there; the goal is 0 unexplained rows.
+]]
+
+--[[
   No-spawn triage (the last section). Two optional inputs sharpen it:
     --sources tools/cache/nospawn_sources.lua   (tools/nospawn_sources.py,
         what the cMaNGOS dump knows: spawn rows per map, summon scripts)
@@ -309,6 +320,89 @@ for _, g in ipairs(c1) do
   end
 end
 
+---------------------------------------------------------------- inputs
+-- Mask helpers and the optional source inputs (--sources, --questie), read
+-- before check 2 so its classifier and the no-spawn triage both use them.
+local function hasBit(mask, b)
+  mask = tonumber(mask) or 0
+  return math.floor(mask / b) % 2 == 1
+end
+local function factionOf(races)
+  races = tonumber(races) or 0
+  -- Same bits as Core/QuestDB.lua factionOf, Forever's added races included.
+  local a = hasBit(races, 1) or hasBit(races, 4) or hasBit(races, 8) or hasBit(races, 64) or hasBit(races, 4294967296)
+  local h = hasBit(races, 2) or hasBit(races, 16) or hasBit(races, 32) or hasBit(races, 128) or hasBit(races, 8589934592)
+  if a and not h then return "A" end
+  if h and not a then return "H" end
+  return "AH"
+end
+
+-- Optional inputs.
+local SRC = { N = {}, O = {} }
+if SOURCES then
+  local chunk = assert(loadfile(SOURCES))
+  setfenv(chunk, {})
+  SRC = chunk()
+end
+local QZ, QDUNGEON, QDB = {}, {}, nil
+-- Area ids tools/vendor/conversion.json can turn into a zone map.
+local AREA_UI = {}
+do
+  local cf = assert(io.open("tools/vendor/conversion.json", "rb"))
+  local text = cf:read("*a")
+  cf:close()
+  for ui, area in text:gmatch('"ui_map_id":%s*(%d+).-"area_id":%s*(%d+)') do
+    AREA_UI[tonumber(area)] = tonumber(ui)
+  end
+end
+if QUESTIE then
+  -- Questie zone ids: names for all, and the "Classic dungeons and raids"
+  -- block of zones.lua as the instance set.
+  local zf = assert(io.open(QUESTIE .. "/zones.lua", "rb"))
+  local inDungeons = false
+  for line in zf:lines() do
+    if line:match("^%s*%-%-") then
+      inDungeons = (line:match("Classic dungeons and raids") or line:match("Forever: instance areas")) ~= nil
+    end
+    local nm, id = line:match("^%s*([%u%d_]+)%s*=%s*(%d+)")
+    if nm then
+      QZ[tonumber(id)] = nm
+      if inDungeons then QDUNGEON[tonumber(id)] = true end
+    end
+  end
+  zf:close()
+  QDB = dofile("tools/questie_forever.lua").load(QUESTIE)
+end
+
+-- Questie's view of one entity: open-world points by zone, instance points,
+-- its zone guess, and whether it only has a patrol path.
+local function questieView(key)
+  if not QDB then return nil end
+  local kind, id = key:sub(1, 1), tonumber(key:sub(2))
+  local row = (kind == "N" and QDB.npcs or QDB.objects)[id]
+  if not row then return { missing = true } end
+  local spawns = row[kind == "N" and 7 or 4]
+  local v = { open = {}, nOpen = 0, nInst = 0, zone = row[kind == "N" and 9 or 5], name = row[1] }
+  if type(spawns) == "table" then
+    for z, list in pairs(spawns) do
+      for _, p in ipairs(type(list) == "table" and list or {}) do
+        if type(p) == "table" and tonumber(p[1]) and p[1] >= 0 then
+          if QDUNGEON[z] then
+            v.nInst = v.nInst + 1
+          else
+            v.open[z] = (v.open[z] or 0) + 1
+            v.nOpen = v.nOpen + 1
+          end
+        elseif QDUNGEON[z] then
+          v.nInst = v.nInst + 1
+        end
+      end
+    end
+  end
+  v.waypoints = kind == "N" and type(row[8]) == "table" and next(row[8]) ~= nil
+  return v
+end
+
 ---------------------------------------------------------------- check 2
 local function nearestPair(listA, listB)
   local best, a0, b0 = nil, nil, nil
@@ -407,8 +501,9 @@ for _, qid in ipairs(sortedKeys(Q)) do
       if #gIn == 0 then
         local zl = {}
         for _, z in ipairs(sortedKeys(zones)) do zl[#zl + 1] = mapLabel(z) end
-        c3giver[#c3giver + 1] = string.format("Q%d %s: zone %s, giver %s stands in %s",
-          qid, q[1], mapLabel(qz), table.concat(giverKeys, ","), table.concat(zl, ", "))
+        c3giver[#c3giver + 1] = { id = qid, gpts = gpts, zones = zones, keys = giverKeys,
+          line = string.format("Q%d %s: zone %s, giver %s stands in %s",
+            qid, q[1], mapLabel(qz), table.concat(giverKeys, ","), table.concat(zl, ", ")) }
       end
     end
     for _, obj in ipairs(objectives(q, missingRefs, qid)) do
@@ -430,7 +525,7 @@ for _, qid in ipairs(sortedKeys(Q)) do
         end
         local row = { id = qid, name = q[1], qz = qz, obj = obj.label, tags = lbl(tags), trues = lbl(trues) }
         local d, a = nearestPair(#inZone > 0 and inZone or pts, #gIn > 0 and gIn or gpts)
-        row.d = d
+        row.d, row.pt, row.pts, row.gpts, row.keys, row.trueSet = d, a, pts, gpts, obj.keys, trues
         if a then
           row.at = string.format("%s %s,%s", mapLabel(a.ui), fmt1(a.x), fmt1(a.y))
           if a.zone ~= a.ui then
@@ -452,6 +547,375 @@ for _, qid in ipairs(sortedKeys(Q)) do
 end
 table.sort(c2.far, function(a, b) return a.d > b.d end)
 
+---------------------------------------------------------------- check 4
+-- Check 4 (fix/note-quest): quests that share a name (usually one row per
+-- faction) where every ender point is on another continent from both the
+-- quest zone and every starter point. Swapped enders between the pair look
+-- like this, but so does a real cross-faction trip: 79007 / 79008 "... and
+-- that note you found" send each faction to the other's zone, and Questie's
+-- base, fixes and in-game traces all agree. Confirm in the source before
+-- changing a row; fix through tools/forever_overlay.lua, never DB/ by hand.
+local function contsOf(keys)
+  local set = {}
+  for _, k in ipairs(keys) do
+    for _, pt in ipairs(byEnt[k] or {}) do
+      set[pt.cont] = true
+    end
+  end
+  return set
+end
+
+local byName = {}
+for _, qid in ipairs(sortedKeys(Q)) do
+  local nm = Q[qid][1]
+  if nm then
+    byName[nm] = byName[nm] or {}
+    local list = byName[nm]
+    list[#list + 1] = qid
+  end
+end
+local c4, c4mutual = {}, 0
+for _, nm in ipairs(sortedKeys(byName)) do
+  local ids = byName[nm]
+  if #ids >= 2 then
+    for _, qid in ipairs(ids) do
+      local q = Q[qid]
+      local enders = contsOf(idsTo(q[12], "N", idsTo(q[13], "O", {})))
+      local starters = contsOf(idsTo(q[9], "N", idsTo(q[10], "O", {})))
+      local _, _, zoneCont = toWorld(q[6] or 0, 50, 50)
+      if zoneCont then
+        starters[zoneCont] = true
+      end
+      local anyEnd, near = false, false
+      for c in pairs(enders) do
+        anyEnd = true
+        if starters[c] then
+          near = true
+        end
+      end
+      if anyEnd and not near then
+        -- Mutual: a namesake ends where this one starts and starts where
+        -- this one ends, the shape a swap between the pair would leave.
+        local others, mutual = {}, false
+        for _, o in ipairs(ids) do
+          if o ~= qid then
+            others[#others + 1] = "Q" .. o
+            local oq = Q[o]
+            local oEnd = contsOf(idsTo(oq[12], "N", idsTo(oq[13], "O", {})))
+            local oStart = contsOf(idsTo(oq[9], "N", idsTo(oq[10], "O", {})))
+            for c in pairs(enders) do
+              for s in pairs(starters) do
+                if oStart[c] and oEnd[s] then
+                  mutual = true
+                end
+              end
+            end
+          end
+        end
+        c4[#c4 + 1] = { id = qid, line = string.format("Q%d %s: zone %s, enders %s, same name as %s%s",
+          qid, nm, mapLabel(q[6]), table.concat(idsTo(q[12], "N", idsTo(q[13], "O", {})), " "),
+          table.concat(others, " "), mutual and " (mutual)" or "") }
+        if mutual then
+          c4mutual = c4mutual + 1
+        end
+      end
+    end
+  end
+end
+---------------------------------------------------------------- classifier
+-- Every row of checks 2a, 2b, 2d, the givers outside their quest zone and
+-- check 4 gets a class: the first expected kind that explains it, or a
+-- reviewed reason from tools/audit_reviewed.lua, or "suspicious". The
+-- report lists the suspicious rows first; the goal is none.
+local REVIEWED_FILE = dofile("tools/audit_reviewed.lua")
+local REVIEWED = REVIEWED_FILE.rows
+local AM = dofile("tools/area_map.lua")
+local QF_KEYS = dofile("tools/questie_forever.lua").questKeys
+
+local CLASS_TEXT = {
+  event = "holiday, War Effort or Questie-hidden quest",
+  battleground = "battleground quest",
+  dungeon = "dungeon quest: the objective is inside an instance",
+  class = "class quest (one or two classes): class quests send you far",
+  capital = "capital-city quest or giver: the city map sits inside its zone",
+  ender = "travel or delivery: the objective (or giver) is where the quest ends",
+  chain = "in the zone of a quest in the same chain",
+  giverzone = "objective in the zone the giver stands in; the stored zone names another",
+  near = "objective within the far limit of the giver: a camp across a border",
+  objective = "quest zone is the zone of its objectives, not of its giver",
+  rect = "quest zone's map rectangle holds the giver: a border the vote decides the other way",
+  sorted = "QuestieDB sorts the quest to the same zone and puts the giver at the same place: the zone names where the quest is about",
+  source = "QuestieDB Forever puts it at the same place: the sources agree",
+  reviewed = "reviewed by hand, reason given",
+  suspicious = "no reason found: check it",
+}
+local CLASS_ORDER = { "event", "battleground", "dungeon", "class", "capital", "ender", "chain",
+  "giverzone", "near", "objective", "rect", "sorted", "source", "reviewed", "suspicious" }
+local BG_MAPS = { [1459] = true, [1460] = true, [1461] = true, [2524] = true }
+
+-- One or two class bits, as Core/QuestDB.lua isClassMask.
+local function classQuest(q)
+  local mask, n, b = tonumber(q[5]) or 0, 0, 1
+  for _ = 1, 12 do
+    if hasBit(mask, b) then n = n + 1 end
+    b = b * 2
+  end
+  return n >= 1 and n <= 2
+end
+
+-- Chain neighbours: q[8] next, q[14] and q[15] prerequisites, and every
+-- quest that names this one in those fields.
+local chainOf = {}
+local function link(a, b)
+  if a and b and a ~= 0 and b ~= 0 and Q[a] and Q[b] then
+    chainOf[a] = chainOf[a] or {}
+    chainOf[b] = chainOf[b] or {}
+    chainOf[a][b], chainOf[b][a] = true, true
+  end
+end
+for qid, q in pairs(Q) do
+  link(qid, tonumber(q[8]))
+  for _, f in ipairs({ 14, 15 }) do
+    if type(q[f]) == "table" then
+      for _, p in ipairs(q[f]) do link(qid, p) end
+    elseif tonumber(q[f]) then
+      link(qid, tonumber(q[f]))
+    end
+  end
+end
+
+-- Zones a set of entity keys stands in (true zone of each point).
+local function zonesOf(keys)
+  local set = {}
+  for _, pt in ipairs(entPoints(keys)) do set[trueZone(pt)] = true end
+  return set
+end
+local function enderKeys(q) return idsTo(q[12], "N", idsTo(q[13], "O", {})) end
+local function giverKeysOf(q) return idsTo(q[9], "N", idsTo(q[10], "O", {})) end
+local function chainZones(qid)
+  local set = {}
+  for o in pairs(chainOf[qid] or {}) do
+    if Q[o][6] then set[Q[o][6]] = true end
+    for z in pairs(zonesOf(giverKeysOf(Q[o]))) do set[z] = true end
+  end
+  return set
+end
+local function anyIn(a, b)
+  for k in pairs(a) do
+    if b[k] then return true end
+  end
+  return false
+end
+
+-- QuestieDB points of one entity in world yards, via the area to map
+-- table (tools/vendor/conversion.json).
+local qPts = {}
+local function questiePoints(key)
+  if qPts[key] then return qPts[key] end
+  local out = {}
+  if QDB then
+    local kind, id = key:sub(1, 1), tonumber(key:sub(2))
+    local row = (kind == "N" and QDB.npcs or QDB.objects)[id]
+    local spawns = row and row[kind == "N" and 7 or 4]
+    for area, list in pairs(type(spawns) == "table" and spawns or {}) do
+      local ui = AM.toUi(area) or AREA_UI[area]
+      if ui and B[ui] then
+        for _, p in ipairs(type(list) == "table" and list or {}) do
+          if type(p) == "table" and tonumber(p[1]) and tonumber(p[2]) and p[1] >= 0 then
+            local wx, wy, cont = toWorld(ui, p[1], p[2])
+            out[#out + 1] = { wx = wx, wy = wy, cont = cont, ui = ui }
+          end
+        end
+      end
+    end
+  end
+  qPts[key] = out
+  return out
+end
+-- True when QuestieDB has a point of the same entity within 75 yd.
+local function sourceAgrees(pt)
+  for _, q in ipairs(questiePoints(pt.ent)) do
+    if q.cont == pt.cont and dist(q, pt) <= 75 then return true end
+  end
+  return false
+end
+local function instanceOnly(keys)
+  if not QDB then return false end
+  for _, k in ipairs(keys) do
+    local v = questieView(k)
+    if v and v.nInst > 0 then return true end
+  end
+  return false
+end
+
+local function common(qid)
+  local q = Q[qid]
+  if (QD.EV or {})[qid] or (QD.WE or {})[qid] or (QD.HID or {})[qid] then return "event" end
+  if BG_MAPS[q[6]] then return "battleground" end
+  if hasBit(q[7], 1) then return "dungeon" end
+  if classQuest(q) then return "class" end
+  if CITIES[q[6]] then return "capital" end
+  return nil
+end
+
+-- Check 2 row (2a, 2b, 2d).
+local function classifyObjective(r)
+  local q = Q[r.id]
+  local c = common(r.id)
+  if c then return c end
+  if instanceOnly(r.keys) then return "dungeon" end
+  -- 2c: the point does stand in the quest zone; only its tag is off. No
+  -- geography class explains a wrong tag, so the row is fixed or reviewed.
+  if r.list == "tag" then return nil end
+  local gz = zonesOf(giverKeysOf(q))
+  for z in pairs(gz) do
+    if CITIES[z] then return "capital" end
+  end
+  local list = r.list
+  local ez = zonesOf(enderKeys(q))
+  if list ~= "far" then
+    if anyIn(r.trueSet, ez) and not ez[q[6]] then return "ender" end
+    if anyIn(r.trueSet, chainZones(r.id)) then return "chain" end
+    if anyIn(r.trueSet, gz) then return "giverzone" end
+    if list == "zone" and r.d and r.d <= FAR_YARDS then return "near" end
+  else
+    -- In zone but far from the giver: the quest ends near the work.
+    local epts = entPoints(enderKeys(q))
+    if r.pt and #epts > 0 and (nearestPair({ r.pt }, epts) or math.huge) <= FAR_YARDS then return "ender" end
+  end
+  -- The reported point, or (no giver on that continent, so no nearest
+  -- pair) any objective point, confirmed by QuestieDB.
+  if r.pt then
+    if sourceAgrees(r.pt) then return "source" end
+  else
+    for _, pt in ipairs(r.pts) do
+      if sourceAgrees(pt) then return "source" end
+    end
+  end
+  return nil
+end
+
+-- Giver standing outside its quest zone.
+local function classifyGiver(g)
+  local q = Q[g.id]
+  local c = common(g.id)
+  if c then return c end
+  for z in pairs(g.zones) do
+    if CITIES[z] then return "capital" end
+  end
+  local qz = q[6]
+  if zonesOf(enderKeys(q))[qz] then return "ender" end
+  if chainZones(g.id)[qz] then return "chain" end
+  local saved = extras.itemNoI -- objectives() counts items with no drop row
+  local objs = objectives(q, {}, g.id)
+  extras.itemNoI = saved
+  for _, obj in ipairs(objs) do
+    if zonesOf(obj.keys)[qz] then return "objective" end
+  end
+  for _, pt in ipairs(g.gpts) do
+    if holders(pt.cont, pt.wx, pt.wy)[qz] then return "rect" end
+  end
+  for _, pt in ipairs(g.gpts) do
+    for _, sp in ipairs(questiePoints(pt.ent)) do
+      if sp.ui == qz then return "source" end
+    end
+  end
+  -- QuestieDB sorts the quest to the same zone (a zone, not a dungeon sort
+  -- that happens to share a map id) and puts the giver where the DB does.
+  local qq = QDB and QDB.quests[g.id]
+  local qzs = qq and qq[QF_KEYS.zoneOrSort]
+  if qzs and not QDUNGEON[qzs] and AM.toUi(qzs) == qz then
+    for _, pt in ipairs(g.gpts) do
+      if sourceAgrees(pt) then return "sorted" end
+    end
+  end
+  return nil
+end
+
+-- Check 4 row: Questie's enders for the quest are the DB's.
+local function classifyNamesake(r)
+  local c = common(r.id)
+  if c then return c end
+  local qq = QDB and QDB.quests[r.id]
+  local fin = qq and qq[3]
+  if type(fin) == "table" then
+    -- finishedBy = { npcIds, objectIds }; the DB's q[12] NPCs, q[13] objects.
+    for _, pair in ipairs({ { 1, 12 }, { 2, 13 } }) do
+      local mine = {}
+      for _, id in ipairs(type(Q[r.id][pair[2]]) == "table" and Q[r.id][pair[2]] or {}) do mine[id] = true end
+      for _, id in ipairs(type(fin[pair[1]]) == "table" and fin[pair[1]] or {}) do
+        if mine[id] then return "source" end
+      end
+    end
+  end
+  return nil
+end
+
+-- Classify a list: r.class and r.why on each row, counts per class.
+-- reviewedSeen: reviewed keys whose row still appears unexplained; any
+-- other key in tools/audit_reviewed.lua is stale.
+local reviewedSeen = {}
+local function classifyList(rows, listName, fn, keyOf)
+  local counts = {}
+  for _, r in ipairs(rows) do
+    r.list = listName
+    local c = fn(r)
+    local key = keyOf(r)
+    if not c and REVIEWED[key] then
+      reviewedSeen[key] = true
+      c, r.why = "reviewed", REVIEWED[key]
+    end
+    r.class = c or "suspicious"
+    r.key = key
+    counts[r.class] = (counts[r.class] or 0) + 1
+  end
+  return counts
+end
+local function objKey(list)
+  return function(r) return list .. " Q" .. r.id .. " " .. r.obj:match("^(%S+)") end
+end
+local triageCounts = {
+  ["2a"] = classifyList(c2.continent, "continent", classifyObjective, objKey("2a")),
+  ["2b"] = classifyList(c2.zone, "zone", classifyObjective, objKey("2b")),
+  ["2c"] = classifyList(c2.tag, "tag", classifyObjective, objKey("2c")),
+  ["2d"] = classifyList(c2.far, "far", classifyObjective, objKey("2d")),
+  giver = classifyList(c3giver, "giver", classifyGiver, function(r) return "giver Q" .. r.id end),
+  ["4"] = classifyList(c4, "namesake", classifyNamesake, function(r) return "4 Q" .. r.id end),
+}
+
+local function countLine(counts)
+  local out = {}
+  for _, c in ipairs(CLASS_ORDER) do
+    if counts[c] then out[#out + 1] = c .. " " .. counts[c] end
+  end
+  return table.concat(out, ", ")
+end
+local function total(counts)
+  local n = 0
+  for _, v in pairs(counts) do n = n + v end
+  return n
+end
+
+-- Suspicious rows first, then by class order (stable within a class).
+local RANK = {}
+for i, c in ipairs(CLASS_ORDER) do RANK[c] = i end
+local function byClass(rows)
+  local out = {}
+  for i, r in ipairs(rows) do out[i] = { r = r, i = i } end
+  table.sort(out, function(a, b)
+    local ra = a.r.class == "suspicious" and 0 or RANK[a.r.class]
+    local rb = b.r.class == "suspicious" and 0 or RANK[b.r.class]
+    if ra ~= rb then return ra < rb end
+    return a.i < b.i
+  end)
+  for i, e in ipairs(out) do out[i] = e.r end
+  return out
+end
+local function tagOf(r)
+  if r.class == "reviewed" then return "[reviewed: " .. r.why .. "] " end
+  return "[" .. r.class .. "] "
+end
+
 ---------------------------------------------------------------- report
 local L = {}
 local function w(s) L[#L + 1] = s or "" end
@@ -459,6 +923,31 @@ local function w(s) L[#L + 1] = s or "" end
 w("# Zone audit")
 w()
 w("Generated by `tools/audit_zones.lua` from DB/Quest.lua, DB/Spawns.lua and DB/MapBounds.lua. Read-only; regenerate after a DB rebuild.")
+w()
+w("## Status")
+w()
+for _, s in ipairs(REVIEWED_FILE.status or {}) do w("- " .. s) end
+w()
+w("Triage of the review lists. Each row gets the first class that explains it (tags in the lists below); a row no class explains is either reviewed by hand in `tools/audit_reviewed.lua`, with its reason, or shown as `[suspicious]` at the top of its list.")
+w()
+local unexplained = 0
+for _, e in ipairs({ { "2a", "2a different continent" }, { "2b", "2b different zone" },
+  { "2c", "2c misleading map tag" }, { "2d", "2d far from the giver" },
+  { "giver", "givers outside their quest zone" }, { "4", "check 4 same-name pairs" } }) do
+  local counts = triageCounts[e[1]]
+  unexplained = unexplained + (counts.suspicious or 0)
+  w(string.format("- %s: %d (%s)", e[2], total(counts), countLine(counts)))
+end
+local stale = {}
+for _, k in ipairs(sortedKeys(REVIEWED)) do
+  if not reviewedSeen[k] then stale[#stale + 1] = k end
+end
+w(string.format("- Unexplained rows: %d. Stale reviewed keys (row gone, remove the line): %s", unexplained,
+  #stale > 0 and table.concat(stale, ", ") or "none"))
+w()
+w("Classes:")
+w()
+for _, c in ipairs(CLASS_ORDER) do w(string.format("- `%s`: %s", c, CLASS_TEXT[c])) end
 w()
 w("The no-spawn triage at the end also reads the cMaNGOS dump and QuestieDB Forever when given:")
 w()
@@ -508,8 +997,8 @@ for _, g in ipairs(c1city) do w(c1line(g)) end
 w()
 
 local function c2line(r)
-  return string.format("- Q%d %s [zone %s]: %s; filed %s; stands in %s; nearest %s%s",
-    r.id, r.name, mapLabel(r.qz), r.obj, r.tags, r.trues, r.at or "?",
+  return string.format("- %sQ%d %s [zone %s]: %s; filed %s; stands in %s; nearest %s%s",
+    r.class and tagOf(r) or "", r.id, r.name, mapLabel(r.qz), r.obj, r.tags, r.trues, r.at or "?",
     r.d and string.format(", %d yd from giver", math.floor(r.d + 0.5)) or ", no giver point")
 end
 
@@ -517,19 +1006,19 @@ w("## Check 2: quest objectives away from the quest's zone")
 w()
 w("### 2a. Different continent")
 w()
-for _, r in ipairs(c2.continent) do w(c2line(r)) end
+for _, r in ipairs(byClass(c2.continent)) do w(c2line(r)) end
 w()
 w("### 2b. Different zone (no objective point stands in the quest zone)")
 w()
-for _, r in ipairs(c2.zone) do w(c2line(r)) end
+for _, r in ipairs(byClass(c2.zone)) do w(c2line(r)) end
 w()
 w("### 2c. In zone only through a point filed on another map (misleading map tag)")
 w()
-for _, r in ipairs(c2.tag) do w(c2line(r)) end
+for _, r in ipairs(byClass(c2.tag)) do w(c2line(r)) end
 w()
 w(string.format("### 2d. Same zone but more than %d yd from the giver (farthest first)", FAR_YARDS))
 w()
-for _, r in ipairs(c2.far) do w(c2line(r)) end
+for _, r in ipairs(byClass(c2.far)) do w(c2line(r)) end
 w()
 
 w("## Check 3: mechanical")
@@ -554,7 +1043,7 @@ end
 w()
 w("### Giver stands outside the stored quest zone")
 w()
-for _, s in ipairs(c3giver) do w("- " .. s) end
+for _, r in ipairs(byClass(c3giver)) do w("- " .. tagOf(r) .. r.line) end
 w()
 w("### Givers not in Spawns")
 w()
@@ -564,86 +1053,6 @@ w()
 -- Every entity with no points that a quest uses, the quests and how, and
 -- one class: (c) unavailable, (a) instance-only, (b) summoned / event /
 -- escort, (d) open-world spawn missing. First match in that order wins.
-local function hasBit(mask, b)
-  mask = tonumber(mask) or 0
-  return math.floor(mask / b) % 2 == 1
-end
-local function factionOf(races)
-  races = tonumber(races) or 0
-  -- Same bits as Core/QuestDB.lua factionOf, Forever's added races included.
-  local a = hasBit(races, 1) or hasBit(races, 4) or hasBit(races, 8) or hasBit(races, 64) or hasBit(races, 4294967296)
-  local h = hasBit(races, 2) or hasBit(races, 16) or hasBit(races, 32) or hasBit(races, 128) or hasBit(races, 8589934592)
-  if a and not h then return "A" end
-  if h and not a then return "H" end
-  return "AH"
-end
-
--- Optional inputs.
-local SRC = { N = {}, O = {} }
-if SOURCES then
-  local chunk = assert(loadfile(SOURCES))
-  setfenv(chunk, {})
-  SRC = chunk()
-end
-local QZ, QDUNGEON, QDB = {}, {}, nil
--- Area ids tools/vendor/conversion.json can turn into a zone map.
-local AREA_UI = {}
-do
-  local cf = assert(io.open("tools/vendor/conversion.json", "rb"))
-  local text = cf:read("*a")
-  cf:close()
-  for ui, area in text:gmatch('"ui_map_id":%s*(%d+).-"area_id":%s*(%d+)') do
-    AREA_UI[tonumber(area)] = tonumber(ui)
-  end
-end
-if QUESTIE then
-  -- Questie zone ids: names for all, and the "Classic dungeons and raids"
-  -- block of zones.lua as the instance set.
-  local zf = assert(io.open(QUESTIE .. "/zones.lua", "rb"))
-  local inDungeons = false
-  for line in zf:lines() do
-    if line:match("^%s*%-%-") then
-      inDungeons = (line:match("Classic dungeons and raids") or line:match("Forever: instance areas")) ~= nil
-    end
-    local nm, id = line:match("^%s*([%u%d_]+)%s*=%s*(%d+)")
-    if nm then
-      QZ[tonumber(id)] = nm
-      if inDungeons then QDUNGEON[tonumber(id)] = true end
-    end
-  end
-  zf:close()
-  QDB = dofile("tools/questie_forever.lua").load(QUESTIE)
-end
-
--- Questie's view of one entity: open-world points by zone, instance points,
--- its zone guess, and whether it only has a patrol path.
-local function questieView(key)
-  if not QDB then return nil end
-  local kind, id = key:sub(1, 1), tonumber(key:sub(2))
-  local row = (kind == "N" and QDB.npcs or QDB.objects)[id]
-  if not row then return { missing = true } end
-  local spawns = row[kind == "N" and 7 or 4]
-  local v = { open = {}, nOpen = 0, nInst = 0, zone = row[kind == "N" and 9 or 5], name = row[1] }
-  if type(spawns) == "table" then
-    for z, list in pairs(spawns) do
-      for _, p in ipairs(type(list) == "table" and list or {}) do
-        if type(p) == "table" and tonumber(p[1]) and p[1] >= 0 then
-          if QDUNGEON[z] then
-            v.nInst = v.nInst + 1
-          else
-            v.open[z] = (v.open[z] or 0) + 1
-            v.nOpen = v.nOpen + 1
-          end
-        elseif QDUNGEON[z] then
-          v.nInst = v.nInst + 1
-        end
-      end
-    end
-  end
-  v.waypoints = kind == "N" and type(row[8]) == "table" and next(row[8]) ~= nil
-  return v
-end
-
 -- Quest uses of each no-point entity.
 local uses, noPointSet = {}, {}
 for _, e in ipairs(extras.noPoints) do noPointSet[e.key] = true end
@@ -866,85 +1275,11 @@ for _, e in ipairs(triage.c) do w(triageLine(e)) end
 w()
 print(string.format("no-spawn triage: c %d, a %d, b %d, d %d (fill %d)", #triage.c, #triage.a, #triage.b, #triage.d, nFill) .. string.format(", convertible %d", nTool))
 
--- Check 4 (fix/note-quest): quests that share a name (usually one row per
--- faction) where every ender point is on another continent from both the
--- quest zone and every starter point. Swapped enders between the pair look
--- like this, but so does a real cross-faction trip: 79007 / 79008 "... and
--- that note you found" send each faction to the other's zone, and Questie's
--- base, fixes and in-game traces all agree. Confirm in the source before
--- changing a row; fix through tools/forever_overlay.lua, never DB/ by hand.
-local function contsOf(keys)
-  local set = {}
-  for _, k in ipairs(keys) do
-    for _, pt in ipairs(byEnt[k] or {}) do
-      set[pt.cont] = true
-    end
-  end
-  return set
-end
-
-local byName = {}
-for _, qid in ipairs(sortedKeys(Q)) do
-  local nm = Q[qid][1]
-  if nm then
-    byName[nm] = byName[nm] or {}
-    local list = byName[nm]
-    list[#list + 1] = qid
-  end
-end
-local c4, c4mutual = {}, 0
-for _, nm in ipairs(sortedKeys(byName)) do
-  local ids = byName[nm]
-  if #ids >= 2 then
-    for _, qid in ipairs(ids) do
-      local q = Q[qid]
-      local enders = contsOf(idsTo(q[12], "N", idsTo(q[13], "O", {})))
-      local starters = contsOf(idsTo(q[9], "N", idsTo(q[10], "O", {})))
-      local _, _, zoneCont = toWorld(q[6] or 0, 50, 50)
-      if zoneCont then
-        starters[zoneCont] = true
-      end
-      local anyEnd, near = false, false
-      for c in pairs(enders) do
-        anyEnd = true
-        if starters[c] then
-          near = true
-        end
-      end
-      if anyEnd and not near then
-        -- Mutual: a namesake ends where this one starts and starts where
-        -- this one ends, the shape a swap between the pair would leave.
-        local others, mutual = {}, false
-        for _, o in ipairs(ids) do
-          if o ~= qid then
-            others[#others + 1] = "Q" .. o
-            local oq = Q[o]
-            local oEnd = contsOf(idsTo(oq[12], "N", idsTo(oq[13], "O", {})))
-            local oStart = contsOf(idsTo(oq[9], "N", idsTo(oq[10], "O", {})))
-            for c in pairs(enders) do
-              for s in pairs(starters) do
-                if oStart[c] and oEnd[s] then
-                  mutual = true
-                end
-              end
-            end
-          end
-        end
-        c4[#c4 + 1] = string.format("- Q%d %s: zone %s, enders %s, same name as %s%s",
-          qid, nm, mapLabel(q[6]), table.concat(idsTo(q[12], "N", idsTo(q[13], "O", {})), " "),
-          table.concat(others, " "), mutual and " (mutual)" or "")
-        if mutual then
-          c4mutual = c4mutual + 1
-        end
-      end
-    end
-  end
-end
 w("## Check 4: same-name quest whose enders are all on another continent")
 w()
 w("From both the quest zone and every starter. (mutual): a namesake ends where this one starts and starts where this one ends, the shape a swap would leave; a real cross-faction trip looks the same. Confirm in the source first.")
 w()
-for _, s in ipairs(c4) do w(s) end
+for _, r in ipairs(byClass(c4)) do w("- " .. tagOf(r) .. r.line) end
 w()
 print(string.format("check 4: %d same-name quests with every ender on another continent, %d mutual", #c4, c4mutual))
 

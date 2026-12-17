@@ -613,17 +613,26 @@ local function list_or_nil(v)
   return v
 end
 
+-- Quest zone sorts that are instance AreaTable ids inside the uiMapID
+-- range 1411..1465 (QuestieDB zones.lua SUNKEN_TEMPLE = 1417).
+local AREA_NOT_UI = { [1417] = true }
+
 local function server_quest_row(id, q)
   local zone = tonumber(q.zone) or 0
   local ui = 0
   if zone > 0 then
     ui = areaToMap[zone] or 0
   end
-  if ui == 0 and zone >= 1411 then
+  -- A quest zone sort is an AreaTable id, and one of those, 1417 (Sunken
+  -- Temple), shares its number with Arathi Highlands' uiMapID. The uiMapID
+  -- fallback (Forever patches) must not read an area id: before this, the
+  -- ten Sunken Temple quests were stored on Arathi, and Zapper Fuel (4146,
+  -- no dungeon flag of its own) was routable there (zone audit 2026-12-17).
+  if ui == 0 and zone >= 1411 and not AREA_NOT_UI[zone] then
     ui = toUi(zone) or 0
   end
   local packedFlags = 0
-  if q.dungeon then
+  if q.dungeon or AREA_NOT_UI[zone] then
     packedFlags = packedFlags + 1
   end
   if q.repeatable then

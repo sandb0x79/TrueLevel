@@ -30,6 +30,11 @@
   taken on the table as it stands; apply repeats until nothing moves, so a
   second run changes nothing.
 
+  Exceptions: tools/spawn_refile_exceptions.lua lists entities the vote
+  cannot move (a capital-city tag, a giver kept by another zone's quest, no
+  clear vote) with the source evidence for each; M.apply moves those first,
+  through the same onMap guard.
+
   Used by:
     tools/build_questdb.lua, tools/refresh_forever.lua,
       tools/refresh_spawns.lua and tools/refresh_item_links.lua, after
@@ -313,10 +318,73 @@ local function pass(N, O, I, Q, B)
   return moves
 end
 
--- Re-file in place until a pass moves nothing (at most 5 passes). Returns
--- every move made, in order.
-function M.apply(N, O, I, Q, B)
-  local all = {}
+-- Explicit re-files (tools/spawn_refile_exceptions.lua): every point of
+-- the row's entity filed on `from` moves to `to` when onMap holds it there.
+-- Returns the moves, in the same shape as a vote pass (how = "exception").
+function M.applyExceptions(N, O, B, list)
+  local moves = {}
+  for _, ex in ipairs(list or {}) do
+    local row = (ex.kind == "N" and N or O)[ex.id]
+    local groups = type(row) == "table" and row[2]
+    if type(groups) == "table" then
+      local target
+      for _, grp in ipairs(groups) do
+        if grp[1] == ex.to then target = grp end
+      end
+      local kept = {}
+      for _, grp in ipairs(groups) do
+        if grp[1] == ex.from then
+          local stay = {}
+          for _, p in ipairs(grp[2]) do
+            local nx, ny = M.onMap(B, ex.from, p[1], p[2], ex.to)
+            if nx then
+              if not target then
+                target = { ex.to, {} }
+              end
+              nx, ny = round1(nx), round1(ny)
+              table.insert(target[2], { nx, ny })
+              moves[#moves + 1] = { kind = ex.kind, id = ex.id, from = ex.from, to = ex.to,
+                x = p[1], y = p[2], nx = nx, ny = ny, how = "exception" }
+            else
+              stay[#stay + 1] = p
+            end
+          end
+          if #stay > 0 then
+            kept[#kept + 1] = { grp[1], stay }
+          end
+        else
+          kept[#kept + 1] = grp
+        end
+      end
+      if target and target[2][1] then
+        local present = false
+        for _, grp in ipairs(kept) do
+          if grp == target then present = true end
+        end
+        if not present then
+          kept[#kept + 1] = target
+        end
+      end
+      row[2] = kept
+    end
+  end
+  return moves
+end
+
+M.EXCEPTIONS_PATH = "tools/spawn_refile_exceptions.lua"
+
+-- The exception rows, read from EXCEPTIONS_PATH (relative to the addon
+-- root, where every route runs).
+function M.exceptions()
+  local root = TrueLevelRoot or "."
+  return dofile(root .. "/" .. M.EXCEPTIONS_PATH)
+end
+
+-- Re-file in place: first the explicit exceptions, then the vote until a
+-- pass moves nothing (at most 5 passes). Returns every move made, in
+-- order. `exceptions` defaults to M.exceptions(); pass {} for none.
+function M.apply(N, O, I, Q, B, exceptions)
+  local all = M.applyExceptions(N, O, B, exceptions or M.exceptions())
   for _ = 1, 5 do
     local moves = pass(N, O, I, Q, B)
     if #moves == 0 then

@@ -132,6 +132,10 @@ luajit tools/build_areas.lua --out DB
 # refresh_item_links.lua apply it after spawn_drops; the repair route below
 # rewrites only the rows that change (a second run moves nothing).
 # tests/refile_spawns_spec.lua fails if the committed DB is not its output.
+# Points the vote cannot move (a capital-city tag, a giver kept by another
+# zone's quest, no clear vote) go in tools/spawn_refile_exceptions.lua, one
+# row per entity with the QuestieDB point that agrees; apply moves those
+# first, through the same onMap guard.
 luajit tools/apply_spawn_refile.lua --out DB
 luajit tools/build_areas.lua --out DB
 

@@ -169,3 +169,69 @@ H.describe("0.17.63 refile: never across continents or outside the target map", 
     H.eq(table.concat(bad, ","), "N101,N102")
   end)
 end)
+
+-- 2026-12-17 zone audit triage: tools/spawn_refile_exceptions.lua lists the
+-- objective points the vote cannot move (a capital-city tag, a giver kept by
+-- another zone's quest, no clear vote), each with the QuestieDB point that
+-- agrees. Gazz'uz (Q832) was filed on Orgrimmar at Skull Rock, the Boulder
+-- Lode Mine Venture Co. (Q896) on Durotar.
+
+-- Exception rows whose entity still has a point on `from` (the committed DB
+-- is not the pipeline's output for that row).
+local function leftOnFrom(N, O, list)
+  local out = {}
+  for _, ex in ipairs(list) do
+    local row = (ex.kind == "N" and N or O)[ex.id]
+    for _, grp in ipairs(row and row[2] or {}) do
+      if grp[1] == ex.from then out[#out + 1] = ex.kind .. ex.id end
+    end
+  end
+  return out
+end
+
+H.describe("zone audit triage: the refile exception list", function()
+  H.it("every row names its evidence and is applied in the committed DB", function()
+    local QD = ns._QD
+    local list = REFILE.exceptions()
+    H.isTrue(#list >= 12, "rows: " .. #list)
+    for _, ex in ipairs(list) do
+      H.isTrue(type(ex.why) == "string" and ex.why:match("QuestieDB") ~= nil, ex.kind .. ex.id .. " cites its source")
+      local row = (ex.kind == "N" and QD.N or QD.O)[ex.id]
+      local onTo = false
+      for _, grp in ipairs(row[2]) do
+        if grp[1] == ex.to then onTo = true end
+      end
+      H.isTrue(onTo, ex.kind .. ex.id .. " has a point on " .. ex.to)
+    end
+    H.eq(table.concat(leftOnFrom(QD.N, QD.O, list), ","), "",
+      "run luajit tools/apply_spawn_refile.lua --out DB, then tools/build_areas.lua")
+  end)
+
+  H.it("Gazz'uz is on Durotar at Skull Rock, where QuestieDB has him", function()
+    local at = nearest(3204, { 1454, 72.8, 87.6 })
+    H.eq(at[1], 1411)
+    H.isTrue(math.abs(at[2] - 51.8) < 0.3 and math.abs(at[3] - 10.0) < 0.3,
+      string.format("%.1f,%.1f", at[2], at[3]))
+  end)
+
+  H.it("an exception moves only points the target map holds, once", function()
+    local N = {
+      [200] = { "Two points", { { 1, { { 25, 25 }, { 75, 75 } } } } },
+    }
+    local list = { { kind = "N", id = 200, from = 1, to = 2, why = "test" } }
+    local moves = REFILE.applyExceptions(N, {}, B, list)
+    H.eq(#moves, 1, "the point outside map 2 stays")
+    H.eq(N[200][2][1][1], 1)
+    H.eq(N[200][2][1][2][1][1], 75)
+    H.eq(N[200][2][2][1], 2)
+    H.eq(N[200][2][2][2][1][1], 50)
+    H.eq(#REFILE.applyExceptions(N, {}, B, list), 0, "a second run moves nothing")
+    H.eq(table.concat(leftOnFrom(N, {}, list), ","), "N200", "the kept point is reported")
+  end)
+
+  H.it("negative control: an exception row the DB has not applied is caught", function()
+    local N = { [3204] = { "Gazz'uz", { { 1454, { { 72.8, 87.6 } } } } } }
+    local list = { { kind = "N", id = 3204, from = 1454, to = 1411, why = "QuestieDB" } }
+    H.eq(table.concat(leftOnFrom(N, {}, list), ","), "N3204")
+  end)
+end)
