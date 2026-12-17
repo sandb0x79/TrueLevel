@@ -2,6 +2,9 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.68
+- DB/MapBounds.lua gains captured rows for 2482 Mount Hyjal, 2521 and 2665 Zephras Isle (continent 2991), 2524 Darkspear Islands (2997), 2548 Riverglades and 2652 Shen'dralas (tools/ingest_mapbounds.lua; controls 1431 and 1411 matched in game). 311 quests on zones with no bounds become routable; refresh_forever filled 30 giver and ender rows; refile moved 0. Zone 2524 joins QuestDB BATTLEGROUND_MAP, so its battle quests are never route pickups or auto-accepted. Travel.crossing returns nil for a continent with no dock row. Tests: battleground_spec (Q98895, Q98903), clarity_spec crossing case.
+
 ## 0.17.67
 - Engine.stepDismissed (skipped or Next) is the one check Planner, Trainer, Travel and Vendor use; before, Planner.dropSkipped and classOffers ignored forceDone, so Next on a db-* step (db-79008-t) was forgotten at re-plan. Next on a non-guide step is listed in Skipped as "(Next)" and cleared by unskipEntry, /tl unskip and Previous. App:markDone and App:previous act on App:shownStep: the Next button had re-resolved, so with the window showing a Next-ed step each skip hit a different quest. Crossing captions end with the step. tools/audit_zones.lua Check 4: same-name quests whose enders are all on another continent (79007/79008 confirmed correct by source). Tests: `tests/forcedone_db_spec.lua` (git ls-files guard over Core, UI and root).
 
