@@ -933,10 +933,57 @@ function Engine.pruneStaleSkips(progress, guide)
   end
 end
 
+-- fix/note-quest: readable titles for the generated trainer and bind ids.
+local function generatedTitle(id)
+  local s = tostring(id)
+  if s:find("^tl%-train%-") then
+    return "Trainer visit"
+  end
+  local bind = s:match("^tl%-bind%-(.+)$")
+  if bind then
+    return "Hearth bind (" .. bind .. ")"
+  end
+  return nil
+end
+
+-- fix/note-quest: a step id Next (forceDone) dismissed that only Skipped
+-- can bring back: the planner built it (db-*, tl-*), so Previous, which
+-- walks guide.steps, never reaches it. Guide steps stay with Previous;
+-- generated-every-resolve ids (zone done, in flight) hide nothing.
+function Engine.isNextDismissal(guide, id)
+  if type(id) ~= "string" or Engine.isGeneratedId(id) then
+    return false
+  end
+  if not (id:find("^db%-") or id:find("^tl%-")) then
+    return false
+  end
+  return not (guide and Engine.findStep(guide, id))
+end
+
+-- A Next'd generated step that can no longer come back is left out of the
+-- list (world optional): its quest is turned in, or a vendor stop is from
+-- a lower level band (the stop id carries the level it was made for).
+local function nextEntryLive(id, world)
+  if not world then
+    return true
+  end
+  local q = tonumber(id:match("^db%-(%d+)%-") or "")
+  if q and world.completed and Engine.questDone(world, q) then
+    return false
+  end
+  local lvl = tonumber(id:match("^tl%-vendor%-%a+%-(%d+)$") or "")
+  if lvl and world.level and lvl < world.level then
+    return false
+  end
+  return true
+end
+
 -- 0.11.0 Skipped (N): one entry per skipped quest, plus one per skipped
 -- step that is not part of a skipped quest. Sorted by title.
+-- fix/note-quest: plus one per generated step dismissed with Next
+-- (Engine.isNextDismissal), titled "<title> (Next)" and flagged next = true.
 -- Each entry: { key, title, quest = q } or { key, title, id = stepId }.
-function Engine.skipList(progress, guide)
+function Engine.skipList(progress, guide, world)
   local out = {}
   if not progress then
     return out
@@ -946,12 +993,20 @@ function Engine.skipList(progress, guide)
     out[#out + 1] = { key = "q" .. tostring(q), quest = q, title = questTitle(guide, q) }
   end
   Engine.pruneStaleSkips(progress, guide)
-  for id in pairs(progress.skipped or {}) do
+  local skipped = progress.skipped or {}
+  for id in pairs(skipped) do
     local q = questOfId(guide, id)
     if not (q and quests[q]) then
       local step = guide and Engine.findStep(guide, id)
-      local title = vendorSkipTitle(id) or (step and (step.title or step.text)) or (q and questTitle(guide, q)) or tostring(id)
+      local title = vendorSkipTitle(id) or generatedTitle(id) or (step and (step.title or step.text)) or (q and questTitle(guide, q)) or tostring(id)
       out[#out + 1] = { key = "s" .. tostring(id), id = id, title = title }
+    end
+  end
+  for id in pairs(progress.forceDone or {}) do
+    local q = questOfId(guide, id)
+    if not skipped[id] and not (q and quests[q]) and Engine.isNextDismissal(guide, id) and nextEntryLive(id, world) then
+      local base = vendorSkipTitle(id) or generatedTitle(id) or (q and questTitle(guide, q)) or tostring(id)
+      out[#out + 1] = { key = "n" .. tostring(id), id = id, title = base .. " (Next)", next = true }
     end
   end
   table.sort(out, function(a, b)
@@ -976,11 +1031,20 @@ function Engine.unskipEntry(progress, guide, entry)
         progress.skipped[id] = nil
       end
     end
+    -- A Next on one of its generated steps is part of the same dismissal.
+    for id in pairs(progress.forceDone or {}) do
+      if questOfId(guide, id) == q and Engine.isNextDismissal(guide, id) then
+        progress.forceDone[id] = nil
+      end
+    end
     if ns.Availability and ns.Availability.unmark then
       ns.Availability.unmark(q)
     end
   elseif entry.id then
     progress.skipped[entry.id] = nil
+    if progress.forceDone then
+      progress.forceDone[entry.id] = nil
+    end
   end
   local order = progress.skipOrder or {}
   for i = #order, 1, -1 do
@@ -1025,6 +1089,14 @@ function Engine.unskip(progress, guide)
   end
   progress.skipOrder[#progress.skipOrder] = nil
   local scope = rec.scope
+  if scope == "next" then
+    -- fix/note-quest: Next on a generated step (Engine.markDone).
+    if rec.id and progress.forceDone then
+      progress.forceDone[rec.id] = nil
+    end
+    progress.pinnedStepId = nil
+    return rec
+  end
   if not scope then
     -- Legacy records set both skipped[id] and skippedQuests[quest].
     scope = rec.quest and "quest" or "step"
@@ -1054,7 +1126,19 @@ function Engine.unskip(progress, guide)
   return rec
 end
 
-function Engine.markDone(progress, step)
+-- One predicate for "the player dismissed this step id": /tl skip
+-- (progress.skipped) or Next / Done (progress.forceDone). Every filter over
+-- generated steps (db-*, tl-train-*, tl-bind-*, vendor stops) asks this, so
+-- a Next on a step the guide does not own is not forgotten at the next
+-- re-plan (fix/note-quest; tests/forcedone_db_spec.lua guards the sites).
+function Engine.stepDismissed(progress, id)
+  if not progress or id == nil then
+    return false
+  end
+  return ((progress.skipped and progress.skipped[id]) or (progress.forceDone and progress.forceDone[id])) and true or false
+end
+
+function Engine.markDone(progress, step, guide)
   if not step then
     return
   end
@@ -1063,11 +1147,40 @@ function Engine.markDone(progress, step)
   -- markDone on a live step records a user override so travel/train/bind
   -- steps can advance without a matching quest event.
   progress.forceDone[step.id] = true
+  -- fix/note-quest: Next on a generated step goes on the undo stack too,
+  -- so /tl unskip and Previous can bring it back (Previous never reaches
+  -- it through guide.steps).
+  if guide and Engine.isNextDismissal(guide, step.id) then
+    pushUndo(progress, { id = step.id, quest = step.quest, scope = "next" })
+  end
 end
 
-function Engine.previous(guide, world, progress)
-  local result = Engine.resolve(guide, world, progress)
-  local showing = result.current
+-- fix/note-quest: Previous first undoes a Next on a generated step when
+-- that is the newest record on the undo stack. Returns true when it did.
+local function previousUndoesNext(progress)
+  local order = progress.skipOrder
+  local rec = order and order[#order]
+  if not rec or rec.scope ~= "next" then
+    return false
+  end
+  order[#order] = nil
+  if rec.id then
+    progress.forceDone[rec.id] = nil
+  end
+  progress.pinnedStepId = nil
+  return true
+end
+
+-- shown (optional): the step the window shows (App:shownStep); without it
+-- a fresh resolve stands in.
+function Engine.previous(guide, world, progress, shown)
+  if previousUndoesNext(progress) then
+    return
+  end
+  local showing = shown
+  if not showing then
+    showing = Engine.resolve(guide, world, progress).current
+  end
   if not showing then
     -- Guide finished: pin the last applicable step.
     for i = #guide.steps, 1, -1 do

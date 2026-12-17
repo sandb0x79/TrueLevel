@@ -866,6 +866,88 @@ for _, e in ipairs(triage.c) do w(triageLine(e)) end
 w()
 print(string.format("no-spawn triage: c %d, a %d, b %d, d %d (fill %d)", #triage.c, #triage.a, #triage.b, #triage.d, nFill) .. string.format(", convertible %d", nTool))
 
+-- Check 4 (fix/note-quest): quests that share a name (usually one row per
+-- faction) where every ender point is on another continent from both the
+-- quest zone and every starter point. Swapped enders between the pair look
+-- like this, but so does a real cross-faction trip: 79007 / 79008 "... and
+-- that note you found" send each faction to the other's zone, and Questie's
+-- base, fixes and in-game traces all agree. Confirm in the source before
+-- changing a row; fix through tools/forever_overlay.lua, never DB/ by hand.
+local function contsOf(keys)
+  local set = {}
+  for _, k in ipairs(keys) do
+    for _, pt in ipairs(byEnt[k] or {}) do
+      set[pt.cont] = true
+    end
+  end
+  return set
+end
+
+local byName = {}
+for _, qid in ipairs(sortedKeys(Q)) do
+  local nm = Q[qid][1]
+  if nm then
+    byName[nm] = byName[nm] or {}
+    local list = byName[nm]
+    list[#list + 1] = qid
+  end
+end
+local c4, c4mutual = {}, 0
+for _, nm in ipairs(sortedKeys(byName)) do
+  local ids = byName[nm]
+  if #ids >= 2 then
+    for _, qid in ipairs(ids) do
+      local q = Q[qid]
+      local enders = contsOf(idsTo(q[12], "N", idsTo(q[13], "O", {})))
+      local starters = contsOf(idsTo(q[9], "N", idsTo(q[10], "O", {})))
+      local _, _, zoneCont = toWorld(q[6] or 0, 50, 50)
+      if zoneCont then
+        starters[zoneCont] = true
+      end
+      local anyEnd, near = false, false
+      for c in pairs(enders) do
+        anyEnd = true
+        if starters[c] then
+          near = true
+        end
+      end
+      if anyEnd and not near then
+        -- Mutual: a namesake ends where this one starts and starts where
+        -- this one ends, the shape a swap between the pair would leave.
+        local others, mutual = {}, false
+        for _, o in ipairs(ids) do
+          if o ~= qid then
+            others[#others + 1] = "Q" .. o
+            local oq = Q[o]
+            local oEnd = contsOf(idsTo(oq[12], "N", idsTo(oq[13], "O", {})))
+            local oStart = contsOf(idsTo(oq[9], "N", idsTo(oq[10], "O", {})))
+            for c in pairs(enders) do
+              for s in pairs(starters) do
+                if oStart[c] and oEnd[s] then
+                  mutual = true
+                end
+              end
+            end
+          end
+        end
+        c4[#c4 + 1] = string.format("- Q%d %s: zone %s, enders %s, same name as %s%s",
+          qid, nm, mapLabel(q[6]), table.concat(idsTo(q[12], "N", idsTo(q[13], "O", {})), " "),
+          table.concat(others, " "), mutual and " (mutual)" or "")
+        if mutual then
+          c4mutual = c4mutual + 1
+        end
+      end
+    end
+  end
+end
+w("## Check 4: same-name quest whose enders are all on another continent")
+w()
+w("From both the quest zone and every starter. (mutual): a namesake ends where this one starts and starts where this one ends, the shape a swap would leave; a real cross-faction trip looks the same. Confirm in the source first.")
+w()
+for _, s in ipairs(c4) do w(s) end
+w()
+print(string.format("check 4: %d same-name quests with every ender on another continent, %d mutual", #c4, c4mutual))
+
 local f = assert(io.open(OUT, "w"))
 f:write(table.concat(L, "\n"))
 f:close()

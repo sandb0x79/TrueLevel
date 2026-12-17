@@ -367,7 +367,7 @@ function App:skipList()
   if not guide then
     return {}
   end
-  return ns.Engine.skipList(ns.Progress.forGuide(guide.id), guide)
+  return ns.Engine.skipList(ns.Progress.forGuide(guide.id), guide, ns.lastWorld)
 end
 
 function App:unskipEntry(entry)
@@ -388,9 +388,11 @@ function App:markDone()
     return
   end
   local progress = ns.Progress.forGuide(guide.id)
-  local result = ns.Engine.resolve(guide, world, progress)
-  if result.current then
-    ns.Engine.markDone(progress, result.current)
+  -- fix/note-quest: Next acts on the step the window shows, like skip; a
+  -- fresh resolve could pick another step than the one on screen.
+  local step = self:shownStep(guide, world, progress)
+  if step then
+    ns.Engine.markDone(progress, step, guide)
     ns.Progress.saveGuide(guide.id, progress)
   end
   return self:resolve("done")
@@ -416,7 +418,7 @@ function App:previous()
     return
   end
   local progress = ns.Progress.forGuide(guide.id)
-  ns.Engine.previous(guide, world, progress)
+  ns.Engine.previous(guide, world, progress, self:shownStep(guide, world, progress))
   ns.Progress.saveGuide(guide.id, progress)
   return self:resolve("prev")
 end

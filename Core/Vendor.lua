@@ -441,7 +441,7 @@ function Vendor.needText(need)
 end
 
 local function isSkipped(progress, id)
-  return progress and ((progress.skipped and progress.skipped[id]) or (progress.forceDone and progress.forceDone[id])) and true or false
+  return ns.Engine.stepDismissed(progress, id)
 end
 
 -- Planner steps for needs with a known merchant in the player's own zone.

@@ -64,8 +64,8 @@ function Display.stepNote(step, world)
 end
 
 -- 0.11.0 "Skipped (N)" window line; nil when nothing is skipped.
-function Display.skippedLine(progress, guide)
-  local n = #ns.Engine.skipList(progress, guide)
+function Display.skippedLine(progress, guide, world)
+  local n = #ns.Engine.skipList(progress, guide, world)
   if n == 0 then
     return nil
   end
@@ -1369,7 +1369,7 @@ function Display.windowModel(result, world, opts)
   add("party", partyText, nil, Display.partyMemberCount(result))
   add("partyNeed", needText)
   if opts.progress and guide then
-    local skipText = Display.skippedLine(opts.progress, guide)
+    local skipText = Display.skippedLine(opts.progress, guide, world)
     add("skipped", skipText, nil, skipText and tonumber(skipText:match("%((%d+)%)")))
   end
   if opts.infoCollapsed then

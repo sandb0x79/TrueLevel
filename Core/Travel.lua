@@ -669,7 +669,7 @@ function Travel.bindSuggestion(world, progress, cands, focus)
     local k = keepers[name]
     local key = Travel.key(name)
     local id = "tl-bind-" .. tostring(key)
-    local skipped = progress and ((progress.skipped and progress.skipped[id]) or (progress.forceDone and progress.forceDone[id]))
+    local skipped = ns.Engine.stepDismissed(progress, id)
     if inns[name] == here and not handled[key] and not skipped and world.bindZone ~= name
       and Travel.innSideOk(k, world.faction) then
       local where = { mapID = here, x = k[2], y = k[3], map = name, npc = k[1] }
@@ -809,7 +809,11 @@ function Travel.arrowStep(result, world)
     for k, v in pairs(step) do
       copy[k] = v
     end
-    copy.travelCaption = cross.caption
+    -- fix/note-quest: like the 0.17.66 fly caption, the crossing caption
+    -- ends with the step the trip serves ("Kalimdor: Boat from Booty Bay
+    -- to Ratchet > Turn in ... and that note you found").
+    local why = Travel.stepCaption(step)
+    copy.travelCaption = cross.caption .. (why ~= "" and (" > " .. why) or "")
     copy.crossContinent = cross.continent
     if cross.where then
       copy.where = cross.where
