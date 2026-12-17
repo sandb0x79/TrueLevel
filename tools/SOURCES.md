@@ -94,6 +94,22 @@ luajit tools/fix_forever_coef.lua --before /tmp/before --server-spawns /tmp/serv
 luajit tools/build_areas.lua --out DB
 python3 tools/build_mapbounds.py
 
+# Map bounds captured in game. conversion.json lists Forever's added maps
+# (Mount Hyjal 2482, Zephras Isle 2521 and 2665, Darkspear Islands 2524,
+# Riverglades 2548, Shen'dralas 2652) with no transform, so DB/MapBounds.lua
+# had no row for them. In game, /tl mapbounds asks the client
+# (C_Map.GetWorldPosFromMapPos at the map's corners) and saves the rows
+# with the client build and a timestamp in TrueLevelAccountDB.mapBoundsCapture
+# (WTF/Account/<ACCOUNT>/SavedVariables/TrueLevel.lua after /reload or
+# logout). The ingest adds those rows, marked "-- captured in game, build
+# <build>", and never replaces a vendored row; build_mapbounds.py keeps
+# the captured rows when it regenerates the file. A quest whose zone gains
+# a row stops being skipped by refresh_forever.lua (see below):
+# Before the ingest, check the in-game chat: both control maps (1431, 1411)
+# must print "matches vendored row"; a "DIFFERS" line means the capture axes
+# are wrong and nothing may be ingested.
+luajit tools/ingest_mapbounds.lua --sv "<WoW>/WTF/Account/<ACCOUNT>/SavedVariables/TrueLevel.lua" --out DB [--dry-run]
+
 # 0.17.47 TrueLevel-owned spawn corrections: tools/spawn_drops.lua lists
 # spawn points the upstream data copied onto the wrong entity (one row per
 # dropped map group: entity, map, points, the entity they belong to, a

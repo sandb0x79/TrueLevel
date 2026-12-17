@@ -39,6 +39,7 @@ local function printHelp()
   ns.print("  /tl addons       other loaded addons that overlap TrueLevel (off <feature>, on <feature>, mute)")
   ns.print("  /tl why          print the top 5 planner candidates (distance, score, flags)")
   ns.print("  /tl perf         time re-plans (n, default 3) into the saved perf log; chat shows the last run, clear empties it")
+  ns.print("  /tl mapbounds    save world bounds of Forever maps TrueLevel has none for (developer data)")
   ns.print("  /tl crowd        crowd signals for the current kill / loot area")
   ns.print("  /tl target       quest mobs for this step; /tl target macro writes the TLTarget macro")
   ns.print("  /tl avail        nearby pickups offered vs excluded, with reasons")
@@ -484,6 +485,12 @@ function ns.Slash.run(msg)
     -- 0.16.3: one instrumented resolve; everything is restored afterwards.
     -- 0.16.5: /tl perf [n | chat | clear]; results go to TrueLevelAccountDB.perfLog.
     local lines = ns.Perf.command(rest)
+    for i = 1, #lines do
+      ns.print(lines[i])
+    end
+  elseif cmd == "mapbounds" then
+    -- Saved to TrueLevelAccountDB.mapBoundsCapture; tools/ingest_mapbounds.lua writes the rows.
+    local lines = ns.MapCapture.command(rest)
     for i = 1, #lines do
       ns.print(lines[i])
     end

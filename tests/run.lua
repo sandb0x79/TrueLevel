@@ -123,5 +123,6 @@ dofile(root .. "/tests/not_offered_lapse_spec.lua")
 dofile(root .. "/tests/questie_hidden_spec.lua")
 dofile(root .. "/tests/kill_header_spec.lua")
 dofile(root .. "/tests/refile_spawns_spec.lua")
+dofile(root .. "/tests/mapbounds_capture_spec.lua")
 
 harness.summary()

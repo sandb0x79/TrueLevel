@@ -67,6 +67,7 @@ local files = {
   "Core/Engine.lua",
   "Core/Planner.lua",
   "Core/Perf.lua",
+  "Core/MapCapture.lua",
   "Core/Replan.lua",
   "Core/Cleanup.lua",
   "Guides/Format.lua",
