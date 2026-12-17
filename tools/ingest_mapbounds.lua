@@ -100,7 +100,14 @@ function M.merge(text, cap)
     tail[#tail] = nil
   end
 
-  local report = { added = {}, replaced = {}, skipped = {}, bad = {} }
+  local report = { added = {}, replaced = {}, skipped = {}, bad = {}, newContinents = {} }
+  local known = {}
+  for _, line in pairs(rows) do
+    local c = line:match("^B%[%d+%]={(%-?%d+),")
+    if c then
+      known[tonumber(c)] = true
+    end
+  end
   local ids = {}
   for id in pairs(cap.maps or {}) do
     if type(id) == "number" then
@@ -116,7 +123,11 @@ function M.merge(text, cap)
     elseif old and not old:find(M.MARK, 1, true) then
       report.skipped[#report.skipped + 1] = id
     else
-      rows[id] = M.rowLine(id, row, cap.build)
+      local build = type(cap.builds) == "table" and cap.builds[id] or cap.build
+      rows[id] = M.rowLine(id, row, build)
+      if not known[row[1]] then
+        report.newContinents[#report.newContinents + 1] = id
+      end
       local list = old and report.replaced or report.added
       list[#list + 1] = id
     end
@@ -179,6 +190,10 @@ if isScript() then
   end
   io.stderr:write(string.format("build %s: added %s; replaced %s; skipped (vendored row) %s; unusable %s\n",
     tostring(cap.build), ids(rep.added), ids(rep.replaced), ids(rep.skipped), ids(rep.bad)))
+  for _, id in ipairs(rep.newContinents) do
+    io.stderr:write(string.format("WARNING: map %d has continent %s, which no row in %s uses; check it before committing\n",
+      id, tostring(cap.maps[id][1]), path))
+  end
   if type(cap.failed) == "table" then
     for id, reason in pairs(cap.failed) do
       io.stderr:write(string.format("client could not answer %s: %s\n", tostring(id), tostring(reason)))

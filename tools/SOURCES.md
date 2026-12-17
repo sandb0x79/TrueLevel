@@ -105,6 +105,9 @@ python3 tools/build_mapbounds.py
 # <build>", and never replaces a vendored row; build_mapbounds.py keeps
 # the captured rows when it regenerates the file. A quest whose zone gains
 # a row stops being skipped by refresh_forever.lua (see below):
+# Before the ingest, check the in-game chat: both control maps (1431, 1411)
+# must print "matches vendored row"; a "DIFFERS" line means the capture axes
+# are wrong and nothing may be ingested.
 luajit tools/ingest_mapbounds.lua --sv "<WoW>/WTF/Account/<ACCOUNT>/SavedVariables/TrueLevel.lua" --out DB [--dry-run]
 
 # 0.17.47 TrueLevel-owned spawn corrections: tools/spawn_drops.lua lists

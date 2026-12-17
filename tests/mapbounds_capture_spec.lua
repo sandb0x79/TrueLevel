@@ -156,3 +156,91 @@ H.describe("mapbounds ingest round trip", function()
     H.eq(cap.maps[2482][2], 100.5)
   end)
 end)
+
+H.describe("mapbounds review fixes", function()
+  local function has(lines, needle)
+    for _, l in ipairs(lines) do
+      if l:find(needle, 1, true) then
+        return true
+      end
+    end
+    return false
+  end
+
+  H.it("controls print matches for a faithful client and DIFFERS for swapped axes", function()
+    local B = ns._QD.B
+    withClient(clientFrom({ [1431] = B[1431], [1411] = B[1411] }), function()
+      local lines = ns.MapCapture.command("2482")
+      H.isTrue(has(lines, "1431 matches vendored row"), table.concat(lines, "|"))
+      H.isTrue(has(lines, "1411 matches vendored row"), table.concat(lines, "|"))
+      H.isNil(TrueLevelAccountDB.mapBoundsCapture.maps[1431], "control not stored")
+    end)
+    local b = B[1431]
+    local swapped = { b[1], b[4], b[5], b[2], b[3] }
+    withClient(clientFrom({ [1431] = swapped, [1411] = B[1411] }), function()
+      local lines = ns.MapCapture.command("")
+      H.isTrue(has(lines, "1431 DIFFERS from vendored row (max diff"), table.concat(lines, "|"))
+      H.isTrue(has(lines, "1411 matches vendored row"), table.concat(lines, "|"))
+    end)
+  end)
+
+  H.it("ingest uses the per-map build, falling back to the capture build", function()
+    local text = "-- h\nB[1]={0,1,2,3,4}\n"
+    local cap = {
+      build = "old",
+      builds = { [2482] = "new" },
+      maps = { [2482] = { 1, 5, -5, 5, -5 }, [2548] = { 1, 6, -6, 6, -6 } },
+    }
+    local merged = INGEST.merge(text, cap)
+    H.isTrue(merged:find("B[2482]={1,5,-5,5,-5} " .. INGEST.MARK .. ", build new", 1, true) ~= nil, "per-map")
+    H.isTrue(merged:find("B[2548]={1,6,-6,6,-6} " .. INGEST.MARK .. ", build old", 1, true) ~= nil, "fallback")
+  end)
+
+  H.it("command stores per-map build and drops failures outside the target list", function()
+    withClient(clientFrom({ [2482] = { 1, 100, -900, 5000, 4000 } }), function()
+      ns.MapCapture.command("2548 2652")
+      ns.MapCapture.command("2482")
+      local cap = TrueLevelAccountDB.mapBoundsCapture
+      H.eq(cap.builds[2482], "1.60.1.69893")
+      H.isNil(cap.failed[2548], "pruned")
+      H.isNil(cap.failed[2652], "pruned")
+    end)
+  end)
+
+  H.it("ingest reports a continent no row uses", function()
+    local _, rep = INGEST.merge("B[1]={0,1,2,3,4}\n", { maps = { [2482] = { 1, 5, -5, 5, -5 }, [2548] = { 0, 6, -6, 6, -6 } } })
+    H.eq(#rep.newContinents, 1)
+    H.eq(rep.newContinents[1], 2482)
+  end)
+
+  H.it("parseIds caps at 20 ids and rejects huge or zero ids", function()
+    withClient(clientFrom({}), function()
+      local words = { "0", "99999999999", "2147483648" }
+      for i = 1, 30 do
+        words[#words + 1] = tostring(100 + i)
+      end
+      ns.MapCapture.command(table.concat(words, " "))
+      local failed = TrueLevelAccountDB.mapBoundsCapture.failed
+      local n = 0
+      for id in pairs(failed) do
+        n = n + 1
+        H.isTrue(id >= 1 and id <= 2147483647, "id in range")
+      end
+      H.eq(n, 20)
+      H.isNil(failed[0], "zero ignored")
+    end)
+  end)
+
+  H.it("a continent mismatch between the two corners rejects the map", function()
+    local n = 0
+    local client = { GetWorldPosFromMapPos = function()
+      n = n + 1
+      return n % 2 == 1 and 0 or 1, { x = n * 10, y = n * 7 }
+    end }
+    withClient(client, function()
+      ns.MapCapture.command("2482")
+      H.eq(TrueLevelAccountDB.mapBoundsCapture.failed[2482], "continent mismatch")
+      H.isNil(TrueLevelAccountDB.mapBoundsCapture.maps[2482], "not stored")
+    end)
+  end)
+end)
