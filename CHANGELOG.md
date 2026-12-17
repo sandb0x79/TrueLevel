@@ -2,6 +2,9 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.66
+- Planner.pickFocus counts a quest in the log by its own quest zone as well as its step spot, and capitals stand where their home zone does (Planner.CITY_ZONE, Planner.standIndex; also Core/Cleanup.lua). Root cause of the Darkshire to Ironforge to Goldshire detour: from Duskwood, Elwynn (Stalvan turn-in) was skipped as behind so Wetlands (Unrequited Love) led; Ironforge is off the zone order, so on landing Elwynn won. The arrow fly caption ends with the step. Travel.PASSES (Dun Algaz, point unverified) makes flight and trainer walks to the Wetlands go through the pass; ranking still uses straight lines. Trainer.pickSpot names the recorded trainer with the smallest detour and says how far off route over 400 yd. Tests: `tests/route_legs_spec.lua`.
+
 ## 0.17.65
 - `tools/apply_recorded_spawns.lua` adds in-game recorder sightings (tools/cache/recorded.lua from `tools/ingest_recorded.lua`) to DB/Spawns.lua N rows only, for maps an entity has no points on (at most 4 per map, 10 yd dedupe, drops no-MapBounds maps, other continents and >1000 yd outliers), never touching givers or enders that already have points; then spawn refile and build_areas. 18 points on 13 entities, mostly Dustwallow; N539 refiled Westfall to Duskwood; class (d) no-spawn 764 to 758. Points are the player position, so approximate. `tests/mob_level_spec.lua` pins Hungry! at 34 reading easiest 36 (Mirefin Puddlejumper L[4358]=36; correct it if the mob proves 37+); `tests/areas_spec.lua` Mudrock checks the largest cluster radius.
 
