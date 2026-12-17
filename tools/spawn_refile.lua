@@ -342,7 +342,17 @@ function M.applyExceptions(N, O, B, list)
                 target = { ex.to, {} }
               end
               nx, ny = round1(nx), round1(ny)
-              table.insert(target[2], { nx, ny })
+              -- The target group may already hold this point (QuestieDB
+              -- listed it on both maps): keep one copy.
+              local dup = false
+              for _, q in ipairs(target[2]) do
+                if math.abs(q[1] - nx) <= 0.1 and math.abs(q[2] - ny) <= 0.1 then
+                  dup = true
+                end
+              end
+              if not dup then
+                table.insert(target[2], { nx, ny })
+              end
               moves[#moves + 1] = { kind = ex.kind, id = ex.id, from = ex.from, to = ex.to,
                 x = p[1], y = p[2], nx = nx, ny = ny, how = "exception" }
             else
@@ -421,18 +431,21 @@ end
 -- The pipeline call: bounds from <dir>/MapBounds.lua (DB/ when the build's
 -- output dir has none yet), quests from <dir>/Quest.lua when Q is nil.
 -- Prints one summary line and returns the moves.
-function M.applyFromDir(N, O, I, Q, dir)
-  local function exists(p)
-    local f = io.open(p, "r")
-    if f then f:close() end
-    return f ~= nil
-  end
+-- Bounds from <dir>/MapBounds.lua, or DB/ when the output dir has none yet.
+function M.boundsFromDir(dir)
   local bpath = dir .. "/MapBounds.lua"
-  if not exists(bpath) then
+  local f = io.open(bpath, "r")
+  if f then
+    f:close()
+  else
     bpath = "DB/MapBounds.lua"
   end
+  return M.loadBounds(bpath)
+end
+
+function M.applyFromDir(N, O, I, Q, dir)
   Q = Q or M.loadQuests(dir .. "/Quest.lua")
-  local moves = M.apply(N, O, I, Q, M.loadBounds(bpath))
+  local moves = M.apply(N, O, I, Q, M.boundsFromDir(dir))
   local ents = {}
   local n = 0
   for _, mv in ipairs(moves) do

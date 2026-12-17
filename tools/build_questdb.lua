@@ -365,6 +365,8 @@ local function ids_of(list)
   return out
 end
 
+local AM = dofile("tools/area_map.lua")
+
 local function toUi(area)
   if type(area) ~= "number" then
     return nil
@@ -372,8 +374,9 @@ local function toUi(area)
   if areaToMap[area] then
     return areaToMap[area]
   end
-  -- Forever NPC/object patches sometimes key spawns by uiMapID already.
-  if (area >= 1411 and area <= 1465) or area == 2482 or area == 2524 or area == 2548 then
+  -- Forever NPC/object patches sometimes key spawns by uiMapID already;
+  -- never for an area id that only shares a uiMapID's number (1417).
+  if AM.isUiMapId(area) then
     return area
   end
   return nil
@@ -614,8 +617,9 @@ local function list_or_nil(v)
 end
 
 -- Quest zone sorts that are instance AreaTable ids inside the uiMapID
--- range 1411..1465 (QuestieDB zones.lua SUNKEN_TEMPLE = 1417).
-local AREA_NOT_UI = { [1417] = true }
+-- range 1411..1465 (QuestieDB zones.lua SUNKEN_TEMPLE = 1417); shared with
+-- every other toUi in tools/area_map.lua.
+local AREA_NOT_UI = AM.AREA_NOT_UI
 
 local function server_quest_row(id, q)
   local zone = tonumber(q.zone) or 0
@@ -628,8 +632,8 @@ local function server_quest_row(id, q)
   -- fallback (Forever patches) must not read an area id: before this, the
   -- ten Sunken Temple quests were stored on Arathi, and Zapper Fuel (4146,
   -- no dungeon flag of its own) was routable there (zone audit 2026-12-17).
-  if ui == 0 and zone >= 1411 and not AREA_NOT_UI[zone] then
-    ui = toUi(zone) or 0
+  if ui == 0 and AM.isUiMapId(zone) then
+    ui = zone
   end
   local packedFlags = 0
   if q.dungeon or AREA_NOT_UI[zone] then
@@ -868,38 +872,24 @@ end
 -- another (tools/spawn_drops.lua), before anything reads a spawn map.
 print("spawn_drops: removed " .. tostring(dofile("tools/spawn_drops.lua").apply(Nout, Oout)) .. " points")
 
-local function first_spawn_ui(list, lookup)
-  if type(list) ~= "table" then
-    return 0
-  end
-  for i = 1, #list do
-    local row = lookup[list[i]]
-    if row and row[2] and row[2][1] then
-      return row[2][1][1]
-    end
-  end
-  return 0
-end
-
+-- Zone fallback for a quest with no stored zone: the first spawn map of its
+-- givers, then start objects, enders, kill targets (tools/quest_zone.lua,
+-- shared with tools/apply_quest_zone_repair.lua).
+-- The explicit re-files go first, so the fallback reads a giver's real map
+-- (Warug, N5398, was filed on Mulgore and put Q92841 there; 2026-12-17).
+-- M.apply below finds them done and moves nothing more for them.
+local REFILE = dofile("tools/spawn_refile.lua")
+REFILE.applyExceptions(Nout, Oout, REFILE.boundsFromDir(OUT), REFILE.exceptions())
+local QZONE = dofile("tools/quest_zone.lua")
 for _, q in pairs(Qout) do
   if not q[6] or q[6] == 0 then
-    local ui = first_spawn_ui(q[9], Nout)
-    if ui == 0 then
-      ui = first_spawn_ui(q[10], Oout)
-    end
-    if ui == 0 then
-      ui = first_spawn_ui(q[12], Nout)
-    end
-    if ui == 0 then
-      ui = first_spawn_ui(q[17], Nout)
-    end
-    q[6] = ui
+    q[6] = QZONE.fallbackUi(q, Nout, Oout)
   end
 end
 
 -- 0.17.63: re-file objective points onto the zone they stand in (tools/spawn_refile.lua).
 -- After the zone fallback above: the rule reads each quest's stored zone.
-dofile("tools/spawn_refile.lua").applyFromDir(Nout, Oout, Iout, Qout, OUT)
+REFILE.applyFromDir(Nout, Oout, Iout, Qout, OUT)
 
 -- Zone index: uiMapID -> quest ids that start there.
 local Zout = {}

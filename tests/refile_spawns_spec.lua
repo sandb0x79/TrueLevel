@@ -235,3 +235,36 @@ H.describe("zone audit triage: the refile exception list", function()
     H.eq(table.concat(leftOnFrom(N, {}, list), ","), "N3204")
   end)
 end)
+
+-- The list is a real input to REFILE.apply: the same table with the row
+-- moves the point, with {} it stays (no quest votes for N300).
+H.describe("zone audit triage: REFILE.apply reads the exception list it is given", function()
+  local function lone()
+    return { [300] = { "No vote", { { 1, { { 25, 25 } } } } } }
+  end
+  local row = { kind = "N", id = 300, from = 1, to = 2, why = "test" }
+
+  H.it("with the row, apply moves the point onto map 2", function()
+    local N = lone()
+    local moves = REFILE.apply(N, {}, {}, {}, B, { row })
+    H.eq(#moves, 1)
+    H.eq(moves[1].how, "exception")
+    H.eq(N[300][2][1][1], 2)
+    H.eq(N[300][2][1][2][1][1], 50)
+  end)
+
+  H.it("control: with an empty list, apply leaves it on map 1", function()
+    local N = lone()
+    H.eq(#REFILE.apply(N, {}, {}, {}, B, {}), 0)
+    H.eq(N[300][2][1][1], 1)
+    H.eq(N[300][2][1][2][1][1], 25)
+  end)
+
+  H.it("a point the target group already holds is not duplicated", function()
+    local N = { [301] = { "Both maps", { { 1, { { 25, 25 } } }, { 2, { { 50.05, 50 } } } } } }
+    local moves = REFILE.applyExceptions(N, {}, B, { { kind = "N", id = 301, from = 1, to = 2, why = "test" } })
+    H.eq(#moves, 1)
+    H.eq(#N[301][2], 1, "only the map 2 group is left")
+    H.eq(#N[301][2][1][2], 1, "one point, not two")
+  end)
+end)

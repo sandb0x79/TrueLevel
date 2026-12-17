@@ -55,4 +55,17 @@ return {
   -- Angus Stern stands in the Blue Recluse, Stormwind City. QuestieDB:
   -- Stormwind City 51.8,93.6. The city map sits inside Elwynn's rectangle.
   { kind = "N", id = 1141, from = 1429, to = 1453, why = "Q1271 giver: the Blue Recluse (QuestieDB Stormwind City 51.8,93.6)" },
+
+  -- Q8461 Deadwood of the North: the Felpaw Village furbolgs and Nafien at
+  -- the Timbermaw tunnel stand in north Felwood; Darkshore's and
+  -- Winterspring's rectangles hold the points (weak-match review 2026-12-17).
+  { kind = "N", id = 7156, from = 1439, to = 1448, why = "Q8461: Felpaw Village (QuestieDB Felwood 60.1-63.7,5.8-13.2)" },
+  { kind = "N", id = 7157, from = 1439, to = 1448, why = "Q8461: Felpaw Village (QuestieDB Felwood 59.8-63.7,5.6-13.0)" },
+  { kind = "N", id = 7158, from = 1439, to = 1448, why = "Q8461: Felpaw Village (QuestieDB Felwood 60.1-64.0,5.9-12.7)" },
+  { kind = "N", id = 15395, from = 1452, to = 1448, why = "Q8461 giver: Timbermaw tunnel, Felwood side (QuestieDB Felwood 64.8,8.1)" },
+
+  -- Q92743/Q92841: Warug stands in east Desolace (Q92743 is stored on
+  -- Desolace); Mulgore's rectangle holds the point. The zone fallback had
+  -- put Q92841 on Mulgore from this point (weak-match review 2026-12-17).
+  { kind = "N", id = 5398, from = 1412, to = 1443, why = "Q92743/Q92841 giver: east Desolace (QuestieDB Desolace 75.0,68.2)" },
 }

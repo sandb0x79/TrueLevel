@@ -139,6 +139,13 @@ luajit tools/build_areas.lua --out DB
 luajit tools/apply_spawn_refile.lua --out DB
 luajit tools/build_areas.lua --out DB
 
+# 2026-12-17: repair route for stored quest zones the build now writes
+# differently (Sunken Temple sort 1417 is not Arathi's uiMapID; Q92841's
+# fallback reads its re-filed giver). Rewrites only the listed Q rows and
+# the Z lines they move between; run after apply_spawn_refile. A second run
+# repairs nothing. tests/quest_zone_spec.lua fails if 1417 is back.
+luajit tools/apply_quest_zone_repair.lua --out DB [--dry-run]
+
 # Coordinate self-check: exits non-zero when a reference NPC (Benedictus,
 # Dungar Longdrink, read on the Forever minimap) converts more than 1.0 off.
 python3 tools/coords.py

@@ -637,20 +637,21 @@ local CLASS_TEXT = {
   battleground = "battleground quest",
   dungeon = "dungeon quest: the objective is inside an instance",
   class = "class quest (one or two classes): class quests send you far",
-  capital = "capital-city quest or giver: the city map sits inside its zone",
+  capital = "capital-city quest or giver: the city map sits inside its zone (an objective row only when its points stand in a city or the quest zone)",
   ender = "travel or delivery: the objective (or giver) is where the quest ends",
-  chain = "in the zone of a quest in the same chain",
+  chain = "in the zone of a quest in the same chain (a giver row only when QuestieDB sorts the quest there or files the giver on that map)",
   giverzone = "objective in the zone the giver stands in; the stored zone names another",
   near = "objective within the far limit of the giver: a camp across a border",
   objective = "quest zone is the zone of its objectives, not of its giver",
-  rect = "quest zone's map rectangle holds the giver: a border the vote decides the other way",
+  rect = "quest zone's map rectangle holds the giver: a border the vote decides the other way (only when QuestieDB sorts the quest there or files the giver on that map)",
+  weak = "only a giver `chain` or `rect` match, with no QuestieDB sort or point agreeing: listed under Weak matches, counted as unexplained until fixed or reviewed",
   sorted = "QuestieDB sorts the quest to the same zone and puts the giver at the same place: the zone names where the quest is about",
   source = "QuestieDB Forever puts it at the same place: the sources agree",
   reviewed = "reviewed by hand, reason given",
   suspicious = "no reason found: check it",
 }
 local CLASS_ORDER = { "event", "battleground", "dungeon", "class", "capital", "ender", "chain",
-  "giverzone", "near", "objective", "rect", "sorted", "source", "reviewed", "suspicious" }
+  "giverzone", "near", "objective", "rect", "sorted", "source", "reviewed", "weak", "suspicious" }
 local BG_MAPS = { [1459] = true, [1460] = true, [1461] = true, [2524] = true }
 
 -- One or two class bits, as Core/QuestDB.lua isClassMask.
@@ -758,18 +759,28 @@ local function common(qid)
   return nil
 end
 
+-- A true zone of the row's points that is neither a city nor the quest
+-- zone: a capital-city giver or quest zone does not explain that point.
+local function strayZone(r, q)
+  for z in pairs(r.trueSet or {}) do
+    if not CITIES[z] and z ~= q[6] then return true end
+  end
+  return false
+end
+
 -- Check 2 row (2a, 2b, 2d).
 local function classifyObjective(r)
   local q = Q[r.id]
+  local stray = strayZone(r, q)
   local c = common(r.id)
-  if c then return c end
+  if c and not (c == "capital" and stray) then return c end
   if instanceOnly(r.keys) then return "dungeon" end
   -- 2c: the point does stand in the quest zone; only its tag is off. No
   -- geography class explains a wrong tag, so the row is fixed or reviewed.
   if r.list == "tag" then return nil end
   local gz = zonesOf(giverKeysOf(q))
   for z in pairs(gz) do
-    if CITIES[z] then return "capital" end
+    if CITIES[z] and not stray then return "capital" end
   end
   local list = r.list
   local ez = zonesOf(enderKeys(q))
@@ -795,7 +806,18 @@ local function classifyObjective(r)
   return nil
 end
 
--- Giver standing outside its quest zone.
+-- QuestieDB sorts the quest to zone qz (a zone, not a dungeon sort that
+-- happens to share a map id).
+local function sortAgrees(qid, qz)
+  local qq = QDB and QDB.quests[qid]
+  local qzs = qq and qq[QF_KEYS.zoneOrSort]
+  return qzs ~= nil and not QDUNGEON[qzs] and AM.toUi(qzs) == qz
+end
+
+-- Giver standing outside its quest zone. `chain` and `rect` are weak on
+-- their own: they count only when QuestieDB sorts the quest to its zone or
+-- files a point of the giver on that zone's map;
+-- otherwise the row is marked g.weak and falls through to the later classes.
 local function classifyGiver(g)
   local q = Q[g.id]
   local c = common(g.id)
@@ -804,8 +826,20 @@ local function classifyGiver(g)
     if CITIES[z] then return "capital" end
   end
   local qz = q[6]
+  local function backed()
+    if sortAgrees(g.id, qz) then return true end
+    for _, pt in ipairs(g.gpts) do
+      for _, sp in ipairs(questiePoints(pt.ent)) do
+        if sp.ui == qz then return true end
+      end
+    end
+    return false
+  end
   if zonesOf(enderKeys(q))[qz] then return "ender" end
-  if chainZones(g.id)[qz] then return "chain" end
+  if chainZones(g.id)[qz] then
+    if backed() then return "chain" end
+    g.weak = g.weak or "chain"
+  end
   local saved = extras.itemNoI -- objectives() counts items with no drop row
   local objs = objectives(q, {}, g.id)
   extras.itemNoI = saved
@@ -813,7 +847,11 @@ local function classifyGiver(g)
     if zonesOf(obj.keys)[qz] then return "objective" end
   end
   for _, pt in ipairs(g.gpts) do
-    if holders(pt.cont, pt.wx, pt.wy)[qz] then return "rect" end
+    if holders(pt.cont, pt.wx, pt.wy)[qz] then
+      if backed() then return "rect" end
+      g.weak = g.weak or "rect"
+      break
+    end
   end
   for _, pt in ipairs(g.gpts) do
     for _, sp in ipairs(questiePoints(pt.ent)) do
@@ -822,9 +860,7 @@ local function classifyGiver(g)
   end
   -- QuestieDB sorts the quest to the same zone (a zone, not a dungeon sort
   -- that happens to share a map id) and puts the giver where the DB does.
-  local qq = QDB and QDB.quests[g.id]
-  local qzs = qq and qq[QF_KEYS.zoneOrSort]
-  if qzs and not QDUNGEON[qzs] and AM.toUi(qzs) == qz then
+  if sortAgrees(g.id, qz) then
     for _, pt in ipairs(g.gpts) do
       if sourceAgrees(pt) then return "sorted" end
     end
@@ -855,6 +891,7 @@ end
 -- reviewedSeen: reviewed keys whose row still appears unexplained; any
 -- other key in tools/audit_reviewed.lua is stale.
 local reviewedSeen = {}
+local weakRows = {}
 local function classifyList(rows, listName, fn, keyOf)
   local counts = {}
   for _, r in ipairs(rows) do
@@ -864,6 +901,10 @@ local function classifyList(rows, listName, fn, keyOf)
     if not c and REVIEWED[key] then
       reviewedSeen[key] = true
       c, r.why = "reviewed", REVIEWED[key]
+    end
+    if not c and r.weak then
+      c = "weak"
+      weakRows[#weakRows + 1] = r
     end
     r.class = c or "suspicious"
     r.key = key
@@ -903,8 +944,8 @@ local function byClass(rows)
   local out = {}
   for i, r in ipairs(rows) do out[i] = { r = r, i = i } end
   table.sort(out, function(a, b)
-    local ra = a.r.class == "suspicious" and 0 or RANK[a.r.class]
-    local rb = b.r.class == "suspicious" and 0 or RANK[b.r.class]
+    local ra = (a.r.class == "suspicious" or a.r.class == "weak") and 0 or RANK[a.r.class]
+    local rb = (b.r.class == "suspicious" or b.r.class == "weak") and 0 or RANK[b.r.class]
     if ra ~= rb then return ra < rb end
     return a.i < b.i
   end)
@@ -935,7 +976,7 @@ for _, e in ipairs({ { "2a", "2a different continent" }, { "2b", "2b different z
   { "2c", "2c misleading map tag" }, { "2d", "2d far from the giver" },
   { "giver", "givers outside their quest zone" }, { "4", "check 4 same-name pairs" } }) do
   local counts = triageCounts[e[1]]
-  unexplained = unexplained + (counts.suspicious or 0)
+  unexplained = unexplained + (counts.suspicious or 0) + (counts.weak or 0)
   w(string.format("- %s: %d (%s)", e[2], total(counts), countLine(counts)))
 end
 local stale = {}
@@ -945,6 +986,12 @@ end
 w(string.format("- Unexplained rows: %d. Stale reviewed keys (row gone, remove the line): %s", unexplained,
   #stale > 0 and table.concat(stale, ", ") or "none"))
 w()
+w(string.format("Weak matches (%d): rows only a giver `chain` or `rect` match explains, with no QuestieDB sort or point agreeing. Fix each through `tools/spawn_refile_exceptions.lua` or review it in `tools/audit_reviewed.lua`.", #weakRows))
+w()
+for _, r in ipairs(weakRows) do
+  w(string.format("- `%s` (%s): %s", r.key, r.weak, Q[r.id][1] or ""))
+end
+if #weakRows > 0 then w() end
 w("Classes:")
 w()
 for _, c in ipairs(CLASS_ORDER) do w(string.format("- `%s`: %s", c, CLASS_TEXT[c])) end
