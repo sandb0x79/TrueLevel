@@ -950,10 +950,15 @@ function Availability.repointGiver(step, world)
     where[k] = v
   end
   where.mapID, where.x, where.y, where.npcId = best.mapID, best.x, best.y, best.npcId
+  -- 0.17.61 (review): named by the one rule Areas uses (labelWhere).
+  if ns.Areas and ns.Areas.labelWhere then
+    ns.Areas.labelWhere(where, step.quest)
+  else
+    where.map = ns.QuestDB.mapName and ns.QuestDB.mapName(best.mapID) or where.map
+  end
   -- 0.17.52: the checked spots own this aim; the nearest-spot re-aim
   -- (QuestDB.aimNearestSpot) must not send it back to a checked one.
   where.reaim, where.reaimCache = nil, nil
-  where.map = ns.QuestDB.mapName and ns.QuestDB.mapName(best.mapID) or where.map
   local row = ns._QD and ns._QD.N and ns._QD.N[best.npcId]
   where.npc = (row and row[1]) or where.npc
   copy.where = where
