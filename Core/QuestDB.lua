@@ -1221,6 +1221,23 @@ function QuestDB.remapPointRect(ui, x, y, preferMap)
   return r[1], r[2], r[3]
 end
 
+-- 0.17.61 (review): the same point on another map, by the bounds table
+-- alone: no remap search, no memo entry, no client ask. Returns x, y in
+-- percent, or nil when target is on another continent or does not hold
+-- the point. The header uses it every redraw (Display.whereLabel), so it
+-- must stay this cheap.
+function QuestDB.pointOnMap(ui, x, y, target)
+  if ui == target then
+    return x, y
+  end
+  local worldX, worldY, cont = pctToWorld(ui, x, y)
+  local b = boundsRow(target)
+  if not worldX or not b or b[1] ~= cont then
+    return nil
+  end
+  return worldToPct(target, worldX, worldY)
+end
+
 -- 0.17.55 (review): where a whole-DB index files one stored spawn point,
 -- the rule starterWhere follows. `zones` lists the stored quest zones
 -- (q[6]) that apply: a spawn stored on one of them, or inside its
