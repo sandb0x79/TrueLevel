@@ -1,5 +1,5 @@
 --[[
-  What's new notes (0.17.66).
+  What's new notes (0.17.67).
 
   After an update, one short chat line per version the player has not seen
   yet. NOTES is the only data: add a row at the top for each release.
@@ -13,6 +13,7 @@ ns.News = News
 
 -- Newest first. One plain-words line each, player language.
 News.NOTES = {
+  { v = "0.17.67", text = "Next on a quest step now keeps it away (a far turn-in like ... and that note you found no longer comes back at every update) and is undoable: it shows in Skipped as (Next), and Unskip or Previous brings it back. Skip and Next always act on the step the window shows, and the boat or zeppelin line under the arrow says which step the trip is for." },
   { v = "0.17.66", text = "Routes no longer send you to a city and back: a quest chain that ends in an earlier zone counts where it started, and landing in a capital keeps the same plan. The flight caption names the step it is for, walks to the Wetlands go through Dun Algaz (fly to Thelsamar for Menethil), and the trainer reminder names the trainer nearest your route and how far off it is." },
   { v = "0.17.65", text = "Mobs you have targeted in game now fill gaps in the spawn data: Dustwallow murlocs, spiders, Darkfang and Mudrock mobs, so Hungry!, Jarl Needs Eyes, Soothing Turtle Bisque and The Black Shield point into Dustwallow, not the Barrens. These spots are where you stood, so they are close, not exact." },
   { v = "0.17.64", text = "/tl mapbounds saves the map size of Mount Hyjal, Riverglades, Darkspear Islands, Zephras Isle and Shen'dralas from your client, so a later update can route quests there. It also checks Duskwood and Durotar against known data and says matches or DIFFERS." },

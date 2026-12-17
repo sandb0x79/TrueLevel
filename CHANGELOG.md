@@ -2,6 +2,9 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.67
+- Engine.stepDismissed (skipped or Next) is the one check Planner, Trainer, Travel and Vendor use; before, Planner.dropSkipped and classOffers ignored forceDone, so Next on a db-* step (db-79008-t) was forgotten at re-plan. Next on a non-guide step is listed in Skipped as "(Next)" and cleared by unskipEntry, /tl unskip and Previous. App:markDone and App:previous act on App:shownStep: the Next button had re-resolved, so with the window showing a Next-ed step each skip hit a different quest. Crossing captions end with the step. tools/audit_zones.lua Check 4: same-name quests whose enders are all on another continent (79007/79008 confirmed correct by source). Tests: `tests/forcedone_db_spec.lua` (git ls-files guard over Core, UI and root).
+
 ## 0.17.66
 - Planner.pickFocus counts a quest in the log by its own quest zone as well as its step spot, and capitals stand where their home zone does (Planner.CITY_ZONE, Planner.standIndex; also Core/Cleanup.lua). Root cause of the Darkshire to Ironforge to Goldshire detour: from Duskwood, Elwynn (Stalvan turn-in) was skipped as behind so Wetlands (Unrequited Love) led; Ironforge is off the zone order, so on landing Elwynn won. The arrow fly caption ends with the step. Travel.PASSES (Dun Algaz, point unverified) makes flight and trainer walks to the Wetlands go through the pass; ranking still uses straight lines. Trainer.pickSpot names the recorded trainer with the smallest detour and says how far off route over 400 yd. Tests: `tests/route_legs_spec.lua`.
 
