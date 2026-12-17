@@ -102,7 +102,9 @@ function Display.trainLine(result)
   local r = tr.reminder
   if r.exact then
     local where = tr.step and tr.step.where and tr.step.where.map
-    return "Train" .. (where and (" at " .. where) or "") .. ": " .. r.text
+    -- 0.17.66: a trainer off the route says how far off it is.
+    local off = where and tr.offRoute and string.format(" (%d yd off your route)", tr.offRoute) or ""
+    return "Train" .. (where and (" at " .. where) or "") .. ": " .. r.text .. off
   end
   return r.text
 end

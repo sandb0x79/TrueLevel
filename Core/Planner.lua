@@ -139,6 +139,25 @@ function Planner.backboneIndex(backbone, mapID)
   return nil
 end
 
+-- 0.17.66: the capital cities are not on the backbone. A player standing
+-- in one stands where its home zone does, so the route ahead and behind
+-- is the same as just outside the gate (Bram landed in Ironforge on the
+-- way to Wetlands and, with no place on the route, was sent back to
+-- Elwynn).
+Planner.CITY_ZONE = {
+  [1453] = 1429, -- Stormwind City: Elwynn Forest
+  [1455] = 1426, -- Ironforge: Dun Morogh
+  [1457] = 1438, -- Darnassus: Teldrassil
+  [1454] = 1411, -- Orgrimmar: Durotar
+  [1456] = 1412, -- Thunder Bluff: Mulgore
+  [1458] = 1420, -- Undercity: Tirisfal Glades
+}
+
+-- Backbone index of where the player stands: the zone, or a city's home zone.
+function Planner.standIndex(backbone, mapID)
+  return Planner.backboneIndex(backbone, mapID) or Planner.backboneIndex(backbone, Planner.CITY_ZONE[mapID or 0])
+end
+
 -- The guide's own requiresQuest list (all-of). A quest the player skipped
 -- with /tl skip is NOT done here (fix/skip-cascade), the same as the DB
 -- gate (QuestDB.prereqsOpen); like that gate, a live offer of this quest
@@ -3034,7 +3053,7 @@ function Planner.pickFocus(world, byMap, backbone, eliteOk)
     return here, "here"
   end
 
-  local hereIdx = Planner.backboneIndex(backbone, here)
+  local hereIdx = Planner.standIndex(backbone, here)
   local sameWork = Planner.continentHasWork(world, byMap, eliteOk)
   local function held(mapID)
     return Planner.holdFarContinent(world, mapID, byMap[mapID], sameWork, eliteOk)
@@ -3049,18 +3068,30 @@ function Planner.pickFocus(world, byMap, backbone, eliteOk)
     if held(mapID) then
       skippedFar = true
     elseif zoneHasQuestWork(cands, world, true, eliteOk) then
-      local hasLog = false
+      -- 0.17.66: a log quest's place on the route is the later of its
+      -- step's zone and its quest zone (DB row field 6). The Stalvan chain
+      -- is Duskwood work that ends at Innkeeper Farley in Goldshire; it is
+      -- not an Elwynn leftover, so Darkshire does not skip it for Wetlands.
+      local hasLog, ahead = false, nil
+      local zoneIdx = Planner.backboneIndex(backbone, mapID) or 1000
       for i = 1, #cands do
         local q = cands[i].step.quest
         if q and ns.Engine.questOn(world, q) then
           hasLog = true
-          break
+          local row = ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(q)
+          local home = row and Planner.backboneIndex(backbone, row[6])
+          local place = home and math.max(zoneIdx, home) or zoneIdx
+          if (not hereIdx or place >= hereIdx) and (not ahead or place < ahead) then
+            ahead = place
+          end
         end
       end
       if hasLog then
-        local idx = Planner.backboneIndex(backbone, mapID) or 1000
+        local idx = ahead or zoneIdx
         if not hereIdx or idx >= hereIdx then
-          if not bestIdx or idx < bestIdx then
+          -- Equal places (two zones holding one zone's chain) break on mapID,
+          -- so the pick does not depend on table order.
+          if not bestIdx or idx < bestIdx or (idx == bestIdx and mapID < bestMap) then
             bestIdx = idx
             bestMap = mapID
           end
@@ -3413,7 +3444,7 @@ function Planner.recommendZones(world, guide, skipMap)
         end
         local prior = 1
         local idx = Planner.backboneIndex(backbone, h.mapID)
-        local hereIdx = Planner.backboneIndex(backbone, here)
+        local hereIdx = Planner.standIndex(backbone, here)
         if idx and hereIdx and idx == hereIdx + 1 then
           prior = 1.45
         elseif idx then
@@ -4666,6 +4697,7 @@ function Planner.plan(guide, world, progress, reasons)
       current = train.step
       currentIndex = 950000
       whyPick = "Train: " .. (train.reminder.text or "")
+        .. (train.offRoute and string.format(" (%d yd off your route)", train.offRoute) or "")
       train.isCurrent = true
     end
   end
