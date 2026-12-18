@@ -3579,6 +3579,7 @@ function Planner.travelAdvice(world, step, byMap)
     kind = "taxi",
     node = plan.node,
     origin = plan.origin,
+    learn = plan.learn,
     seconds = plan.seconds,
     runSeconds = plan.runSeconds,
     originWhere = plan.originWhere,
@@ -3682,7 +3683,7 @@ local function legText(world, target, byMap)
   end
   local adv = Planner.travelAdvice(world, target, byMap)
   if adv and adv.kind == "taxi" then
-    return adv.caption or ("Walk to flight master " .. tostring(adv.origin) .. " > Fly to " .. tostring(adv.node))
+    return adv.caption or (ns.Travel.originText(adv) .. " > Fly to " .. tostring(adv.node))
   elseif adv and adv.kind == "hearth" then
     return adv.text
   end
