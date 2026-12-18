@@ -2,6 +2,9 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.73
+- Recorder learned spots carry the objective index `o` (C_QuestLog objective order) found by comparing each objective's count with the last read (baseline seeded on accept, from the last snapshot otherwise; progress read before every early return; several risen objectives each get a spot; unsettled samples wait up to 3 QUEST_LOG_UPDATEs). Areas.openLearnedSpots keeps only spots of open objectives; old entries without `o` count only for single-objective quests. Secret objective reads are unreadable; recorder calls from quest events go through a pcall wrapper whose errors print once and list in /tl blocked; forgetQuest on removed and turned-in; resync resets after capture. Tests: `tests/learned_spot_objective_spec.lua`.
+
 ## 0.17.72
 - New Core/SeenSpots.lua: on NPC interaction events (gossip, quest greeting, detail, progress, complete, merchant, trainer, taxi) the player position is stored per account as TrueLevelAccountDB.seenNpc[npcId] (NPCs with DB spawns only; questnpc then npc unit; no secrets, ghosts, taxis, 0,0 readings or escort-quest starters; cap 2000). QuestDB.npcSpawns and npcPoint replace the nearest DB point with the seen spot when on the same map and within 300 yd; routed through entityWhere, starterSpots, reaimSpots and pickVendor; other spawn reads are marked spawn-read and guarded by tests/seen_spots_guard.lua. TOC change: full client restart. Tests: `tests/seen_spots_spec.lua`.
 

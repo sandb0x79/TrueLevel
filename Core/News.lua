@@ -1,5 +1,5 @@
 --[[
-  What's new notes (0.17.72).
+  What's new notes (0.17.73).
 
   After an update, one short chat line per version the player has not seen
   yet. NOTES is the only data: add a row at the top for each release.
@@ -13,6 +13,7 @@ ns.News = News
 
 -- Newest first. One plain-words line each, player language.
 News.NOTES = {
+  { v = "0.17.73", text = "Learned hunting spots now belong to the objective they were learned for: looting one item no longer points the arrow at that spot for another item of the same quest (A Noble Brew's Musquash Root no longer points at Duskwood). If spot recording ever fails, you get one chat line and the details in /tl blocked." },
   { v = "0.17.72", text = "Quest NPCs you talk to are remembered where you found them, so the arrow points where they really stand on Forever (Thomas in the Cathedral of Light), as long as that is within 300 yd of where the data puts them. Shared by all your characters." },
   { v = "0.17.71", text = "Standing beside a flight master you have not learned yet, the route now starts there: \"Talk to the flight master (learn Refuge Pointe) > Fly to Stormwind\" instead of sending you to a known one far away. Once you talk to it the window switches to the usual route." },
   { v = "0.17.70", text = "A quest whose objectives the data does not list no longer sends you to its quest giver: the window shows the quest's zone with \"location unknown\" and the arrow stays still. From the Ashes (Captain Stoutfist, Menethil Keep) now points at the Angerfang Encampment in the Wetlands, where its four Attack Plans are." },
