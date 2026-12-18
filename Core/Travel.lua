@@ -28,6 +28,11 @@ Travel.FLIGHT_OVERHEAD = 30 -- s: talk to the master, take off, land
 Travel.FLY_MARGIN = 0.75 -- a flight must take at most 75% of the run
 Travel.FLY_MIN_SAVING = 60 -- s: and save at least a minute
 Travel.HEARTH_SECONDS = 25 -- s: 10 s cast plus the loading screen
+-- feat/learn-flightpath: an unlearned master this close (yd) may start a
+-- flight, because talking to it learns the node and opens the taxi map.
+-- 150 yd is "in sight in the same town": Refuge Pointe's master stands a
+-- few yards from the inn, and no two listed masters are this close.
+Travel.LEARN_RADIUS = 150
 
 local FACTION_CODE = { Alliance = "A", Horde = "H" }
 
@@ -456,9 +461,56 @@ function Travel.knownNodes(world)
   return out
 end
 
+-- feat/learn-flightpath: the nearest listed master of the player's
+-- faction that this character has NOT learned, within LEARN_RADIUS yd, as
+-- a knownNodes-style entry with learn = true; else nil. Talking to an
+-- Alliance (or Horde) master learns its node for free, so it can start a
+-- flight, but it is never a landing node. The row scan is cached on the
+-- world snapshot per position, so the planner's many flightPlan calls in
+-- one re-plan scan the table once; "not known" is read fresh every call,
+-- so a node captured on TAXIMAP_OPENED stops counting at once.
+function Travel.learnableNode(world)
+  local rows = ns.TravelDB and ns.TravelDB.flightMasters
+  local code = world and FACTION_CODE[world.faction or ""]
+  if not rows or not code or not world.mapID or not world.x or not world.y then
+    return nil
+  end
+  local c = world._learnNear
+  if not c or c.mapID ~= world.mapID or c.x ~= world.x or c.y ~= world.y then
+    -- Every own-faction row within the radius, nearest first.
+    local near = {}
+    for i = 1, #rows do
+      local r = rows[i]
+      if r[2] == code then
+        local mapID, x, y = Travel.masterWhere(r, world)
+        local d = Travel.distance(world.mapID, world.x, world.y, mapID, x, y)
+        if d and d <= Travel.LEARN_RADIUS then
+          near[#near + 1] = { name = r[1], mapID = mapID, x = x, y = y, yards = d, learn = true }
+        end
+      end
+    end
+    table.sort(near, function(a, b)
+      return a.yards < b.yards
+    end)
+    c = { mapID = world.mapID, x = world.x, y = world.y, near = near }
+    world._learnNear = c
+  end
+  local known = type(world.knownTaxi) == "table" and world.knownTaxi or {}
+  for i = 1, #c.near do
+    local n = c.near[i]
+    if not known[Travel.key(n.name)] then
+      return n
+    end
+  end
+  return nil
+end
+
 -- Fly plan for a step in another zone, or nil when flying is not clearly
 -- faster than running (or not possible with the known nodes).
--- Returns { node, origin, seconds, runSeconds }.
+-- The origin may be an unlearned master beside the player
+-- (Travel.learnableNode); the landing node is always a known one.
+-- Returns { node, origin, seconds, runSeconds, learn }; learn is true
+-- when the origin still has to be learned.
 function Travel.flightPlan(world, destStep)
   local dest = destStep and destStep.where
   if not world or not world.mapID or not world.x or not dest or not dest.mapID or not dest.x then
@@ -472,7 +524,15 @@ function Travel.flightPlan(world, destStep)
     return nil
   end
   local nodes = Travel.knownNodes(world)
-  if #nodes < 2 then
+  local origins = nodes
+  local learnable = Travel.learnableNode(world)
+  if learnable then
+    origins = { learnable }
+    for i = 1, #nodes do
+      origins[#origins + 1] = nodes[i]
+    end
+  end
+  if #origins < 2 then
     return nil
   end
   local runYards = Travel.runYards(world.mapID, world.x, world.y, dest.mapID, dest.x, dest.y)
@@ -480,15 +540,17 @@ function Travel.flightPlan(world, destStep)
     return nil
   end
   local origin, toOrigin
-  for i = 1, #nodes do
-    local d = Travel.runYards(world.mapID, world.x, world.y, nodes[i].mapID, nodes[i].x, nodes[i].y)
+  for i = 1, #origins do
+    local d = Travel.runYards(world.mapID, world.x, world.y, origins[i].mapID, origins[i].x, origins[i].y)
     if d and (not toOrigin or d < toOrigin) then
-      origin, toOrigin = nodes[i], d
+      origin, toOrigin = origins[i], d
     end
   end
   if not origin then
     return nil
   end
+  -- Landing nodes come from the known list only: you cannot fly to a node
+  -- you have not learned.
   local target, fromTarget
   for i = 1, #nodes do
     local n = nodes[i]
@@ -516,6 +578,7 @@ function Travel.flightPlan(world, destStep)
   return {
     node = target.name,
     origin = origin.name,
+    learn = origin.learn or nil,
     seconds = seconds,
     runSeconds = runSeconds,
     originWhere = { mapID = origin.mapID, x = origin.x, y = origin.y },
@@ -719,6 +782,18 @@ function Travel.stepCaption(step)
   return title ~= "" and title or (verb or "")
 end
 
+-- The first leg of a fly advice: "Walk to flight master Darkshire", or
+-- for an origin still to be learned "Talk to the flight master (learn
+-- Refuge Pointe)". DB/FlightMasters.lua has no NPC names, so the master
+-- is not named.
+function Travel.originText(advice)
+  local origin = tostring(advice and advice.origin)
+  if advice and advice.learn then
+    return "Talk to the flight master (learn " .. origin .. ")"
+  end
+  return "Walk to flight master " .. origin
+end
+
 -- Ordered legs for a travel advice: each { kind, text, where }.
 -- taxi:   walk to the origin master > fly to the landing node > the step
 -- hearth: hearth to the bind > the step
@@ -730,7 +805,7 @@ function Travel.legs(advice, step)
   if advice.kind == "taxi" then
     legs[#legs + 1] = {
       kind = "walk",
-      text = "Walk to flight master " .. tostring(advice.origin),
+      text = Travel.originText(advice),
       where = advice.originWhere,
     }
     legs[#legs + 1] = {
@@ -833,7 +908,7 @@ function Travel.arrowStep(result, world)
   -- while he thought the step was in Goldshire).
   local why = Travel.stepCaption(step)
   return {
-    travelCaption = "Walk to flight master " .. tostring(t.origin) .. " > Fly to " .. tostring(t.node)
+    travelCaption = Travel.originText(t) .. " > Fly to " .. tostring(t.node)
       .. (why ~= "" and (" > " .. why) or ""),
     id = (step.id or "step") .. "@flight",
     kind = "taxi",
