@@ -165,3 +165,157 @@ H.describe("0.17.73 learned spots belong to their objective (A Noble Brew, real 
     end)
   end)
 end)
+
+-- Review round: secret values, the cache lifecycle, baseline freshness,
+-- one update raising two objectives, and a second event while one waits.
+local function recording(fn)
+  with(function(R)
+    local QD, C = ns.QuestDB, ns.Compat
+    local saved = { kl = QD.isKillLootObjective, ghost = C.isGhost, world = ns.lastWorld,
+      app = ns.App, secret = _G.issecretvalue, update = R.onLogUpdate,
+      events = ns.Events, frame = ns.eventFrame, create = _G.CreateFrame }
+    QD.isKillLootObjective = function()
+      return true
+    end
+    ns.lastWorld = nil
+    -- The real event handlers, on a stub frame.
+    _G.CreateFrame = function()
+      return { RegisterEvent = function() end, SetScript = function() end }
+    end
+    local ok, err = pcall(function()
+      assert(loadfile(_G.TrueLevelRoot .. "/Core/Events.lua"))()
+      fn(R)
+    end)
+    QD.isKillLootObjective, C.isGhost, ns.lastWorld = saved.kl, saved.ghost, saved.world
+    ns.App, _G.issecretvalue, R.onLogUpdate = saved.app, saved.secret, saved.update
+    ns.Events, ns.eventFrame, _G.CreateFrame = saved.events, saved.frame, saved.create
+    if not ok then
+      error(err, 0)
+    end
+  end)
+end
+
+local function log(tear, root)
+  api.accept(QUEST, { objectives = objectives(tear, root) })
+end
+
+-- ns.App with requestResolve counted, so a test sees the re-plan queued.
+local function countReplans()
+  local n, base = { replans = 0 }, ns.App
+  ns.App = setmetatable({ requestResolve = function()
+    n.replans = n.replans + 1
+  end }, { __index = base })
+  return n
+end
+
+H.describe("0.17.73 learned spots: review round", function()
+  H.it("a secret count is unreadable: no throw, no spot, and the re-plan still runs", function()
+    recording(function(R)
+      _G.issecretvalue = function(v)
+        return v == 777
+      end
+      log(0, 0)
+      R.seedProgress(QUEST)
+      R.onObjective(QUEST) -- parks a sample: the log shows nothing yet
+      local secretObjs = objectives(0, 0)
+      secretObjs[1].numFulfilled = 777
+      api.accept(QUEST, { objectives = secretObjs })
+      R.onObjective(QUEST)
+      R.onLogUpdate()
+      H.eq(#R.learnedSpots(QUEST), 0, "a secret count credits nothing")
+      local n = countReplans()
+      ns.Events.handlers.QUEST_LOG_UPDATE()
+      H.eq(n.replans, 1, "QUEST_LOG_UPDATE still queues the re-plan")
+    end)
+  end)
+
+  H.it("a recorder that throws on QUEST_LOG_UPDATE does not stop the re-plan", function()
+    recording(function(R)
+      local savedUpdate = R.onLogUpdate
+      R.onLogUpdate = function()
+        error("boom")
+      end
+      local n = countReplans()
+      local ok = pcall(ns.Events.handlers.QUEST_LOG_UPDATE)
+      R.onLogUpdate = savedUpdate
+      H.isTrue(ok, "the handler does not throw")
+      H.eq(n.replans, 1, "the re-plan is queued")
+    end)
+  end)
+
+  H.it("abandon then re-accept: the first spot of the new attempt is recorded", function()
+    recording(function(R)
+      countReplans()
+      log(0, 0)
+      R.seedProgress(QUEST)
+      log(1, 0)
+      R.onObjective(QUEST)
+      H.eq(#R.learnedSpots(QUEST, 1), 1, "first attempt's Tear")
+      api.abandon(QUEST)
+      ns.Events.handlers.QUEST_REMOVED(QUEST)
+      -- Re-accepted; the planner snapshot shows it fresh. No accept seed
+      -- here, so only QUEST_REMOVED can have dropped the stale (1, 0).
+      ns.lastWorld = world(0, 0)
+      standAt(20, 20)
+      log(1, 0)
+      R.onObjective(QUEST)
+      H.eq(#R.learnedSpots(QUEST, 1), 2, "the re-accepted Tear is recorded")
+    end)
+  end)
+
+  H.it("one update raising two objectives files a spot under each", function()
+    recording(function(R)
+      log(0, 0)
+      R.seedProgress(QUEST)
+      log(1, 1)
+      R.onObjective(QUEST)
+      H.eq(#R.learnedSpots(QUEST, 1), 1, "the Tear")
+      H.eq(#R.learnedSpots(QUEST, 2), 1, "the Root")
+    end)
+  end)
+
+  H.it("the first count after login has a baseline from the last snapshot", function()
+    recording(function(R)
+      ns.lastWorld = world(0, 0)
+      log(1, 0)
+      R.onObjective(QUEST)
+      H.eq(#R.learnedSpots(QUEST, 1), 1)
+    end)
+  end)
+
+  H.it("progress while dead moves the baseline and is not credited later", function()
+    recording(function(R)
+      log(0, 0)
+      R.seedProgress(QUEST)
+      ns.Compat.isGhost = function()
+        return true
+      end
+      R.onObjective(QUEST) -- Classic: the log shows the Tear only afterwards
+      log(1, 0)
+      R.onLogUpdate()
+      ns.Compat.isGhost = function()
+        return false
+      end
+      standAt(20, 20)
+      log(1, 1)
+      R.onObjective(QUEST)
+      H.eq(#R.learnedSpots(QUEST, 1), 0, "the Tear counted while dead: no spot")
+      H.eq(#R.learnedSpots(QUEST, 2), 1, "the Root counted alive")
+    end)
+  end)
+
+  H.it("a second event for the same quest does not replace the waiting sample", function()
+    recording(function(R)
+      log(0, 0)
+      R.seedProgress(QUEST)
+      R.onObjective(QUEST) -- waits at 78.3, 36.0
+      standAt(20, 20)
+      R.onObjective(QUEST)
+      log(1, 0)
+      R.onLogUpdate()
+      local spots = R.learnedSpots(QUEST, 1)
+      H.eq(#spots, 1)
+      H.isTrue(math.abs(spots[1].x - HERE[1]) < 0.2, "the first event's spot")
+    end)
+  end)
+end)

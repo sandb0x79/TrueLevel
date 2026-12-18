@@ -231,6 +231,10 @@ function App:apply(reason, plan)
 end
 
 function App:resync(reason)
+  -- A full resync rereads the log: learned-spot baselines start over too.
+  if ns.Recorder and ns.Recorder.resetProgress then
+    ns.Recorder.resetProgress()
+  end
   local world, guide = self:capture()
   if not guide then
     return self:resolve(reason or "resync")

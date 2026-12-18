@@ -310,10 +310,21 @@ local function questEvent(reason)
   end
 end
 
+-- 0.17.73: the learned-spot bookkeeping on quest events runs protected, so
+-- a value the recorder cannot read never stops the re-plan that follows.
+local function recorderProgress(name, ...)
+  local R = ns.Recorder
+  if R and R[name] then
+    pcall(R[name], ...)
+  end
+end
+Events.recorderProgress = recorderProgress
+
 handlers.QUEST_ACCEPTED = function(a, b)
   if ns.Recorder then
     ns.Recorder.onQuestAccepted(a, b or a)
   end
+  recorderProgress("seedProgress", b or a)
   Events.statsProgress(b or a)
   return resolveNow("accept")
 end
@@ -325,6 +336,7 @@ handlers.QUEST_TURNED_IN = function(questID)
   if ns.Recorder then
     ns.Recorder.onQuestTurnedIn(questID)
   end
+  recorderProgress("forgetQuest", questID)
   Events.statsProgress(questID)
   return resolveNow("turnin")
 end
@@ -493,29 +505,27 @@ handlers.QUEST_ACCEPT_CONFIRM = function()
   -- Party-share / escort confirmation. Never auto-accept.
   return resolveNow("accept-confirm")
 end
-handlers.QUEST_REMOVED = questEvent("removed")
+handlers.QUEST_REMOVED = function(questID)
+  -- Abandoned or turned in: a re-accept starts from a fresh baseline.
+  recorderProgress("forgetQuest", questID)
+  return questEvent("removed")()
+end
 handlers.QUEST_LOG_UPDATE = function()
   -- 0.17.73: settles a learned spot whose objective the log shows late.
-  if ns.Recorder and ns.Recorder.onLogUpdate then
-    ns.Recorder.onLogUpdate()
-  end
+  recorderProgress("onLogUpdate")
   return questEvent("log")()
 end
 -- 0.17.31: a quest timer started, stopped or expired; the planner pins
 -- the soonest running timer (Planner.timedStep).
 handlers.QUEST_TIMERS_CHANGED = questEvent("timers")
 handlers.QUEST_WATCH_UPDATE = function(questID)
-  if ns.Recorder then
-    ns.Recorder.onObjective(questID)
-  end
+  recorderProgress("onObjective", questID)
   Events.statsProgress(questID, true)
   arrowProgress(questID)
   return questEvent("watch")()
 end
 handlers.QUEST_LOG_CRITERIA_UPDATE = function(questID)
-  if ns.Recorder then
-    ns.Recorder.onObjective(questID)
-  end
+  recorderProgress("onObjective", questID)
   Events.statsProgress(questID)
   arrowProgress(questID)
   return questEvent("criteria")()

@@ -245,8 +245,14 @@ function Recorder.logTurnin(questID, npcID, objID, ui, x, y)
   return true
 end
 
-local function objKey(questID, kind, entity, ui, x, y)
-  return string.format("%d:%s:%d:%d:%.1f:%.1f", questID, kind or "?", entity or 0, ui or 0, x or 0, y or 0)
+-- objIndex (0.17.73) joins the key only when given, so one kill that counts
+-- for two objectives keeps a row for each and older keys stay unchanged.
+local function objKey(questID, kind, entity, ui, x, y, objIndex)
+  local key = string.format("%d:%s:%d:%d:%.1f:%.1f", questID, kind or "?", entity or 0, ui or 0, x or 0, y or 0)
+  if objIndex then
+    key = key .. ":" .. objIndex
+  end
+  return key
 end
 
 -- Learned spawn spots: an objective progress sample ("p") is where the
@@ -409,7 +415,7 @@ function Recorder.logObjective(questID, kind, entity, ui, x, y, objIndex)
     return false
   end
   local store = Recorder.store()
-  local key = objKey(questID, kind, entity, ui, x, y)
+  local key = objKey(questID, kind, entity, ui, x, y, kind == "p" and objIndex or nil)
   if store.obj[key] then
     return false
   end
@@ -595,50 +601,113 @@ end
 local lastCounts, pending = {}, {}
 Recorder.PENDING_READS = 3
 
+-- Forget everything: a full resync rereads the log from scratch.
 function Recorder.resetProgress()
   lastCounts, pending = {}, {}
 end
 
+-- Forget one quest: it left the log (abandoned or turned in), so a later
+-- accept starts from a fresh baseline and no stale sample settles into it.
+function Recorder.forgetQuest(questID)
+  if questID then
+    lastCounts[questID] = nil
+    pending[questID] = nil
+  end
+end
+
+local function secret(v)
+  local C = ns.Compat
+  return C and C.isSecret and C.isSecret(v) or false
+end
+
+-- Each objective's count, or nil when any value cannot be read (a Midnight
+-- secret value errors on comparison; an unreadable log is no evidence).
 local function countsOf(objs)
+  if type(objs) ~= "table" or secret(objs) then
+    return nil
+  end
   local out = {}
   for i = 1, #objs do
     local o = objs[i]
-    out[i] = tonumber(o.numFulfilled) or (o.finished and 1 or 0)
+    if type(o) ~= "table" or secret(o) or secret(o.numFulfilled) or secret(o.finished) then
+      return nil
+    end
+    local n = tonumber(o.numFulfilled)
+    if not n then
+      n = o.finished and 1 or 0
+    end
+    out[i] = n
   end
   return out
 end
 
--- The log index of the objective whose count rose since the last read
--- (the first one), or nil. Every read becomes the next baseline.
-local function progressedObjective(questID, objs)
-  local now, before = countsOf(objs), lastCounts[questID]
-  lastCounts[questID] = now
-  if not before then
-    return nil
+-- The last planner snapshot's counts for questID, read when this session
+-- has no baseline yet, so the first kill after login has one. The
+-- snapshot predates the event (the re-plan it triggers is queued).
+local function snapshotCounts(questID)
+  local w = ns.lastWorld
+  local q = type(w) == "table" and type(w.onQuest) == "table" and w.onQuest[questID]
+  return type(q) == "table" and countsOf(q.objectives) or nil
+end
+
+-- The log indices of every objective whose count rose since the last read
+-- (one update can raise two), or an empty list. Every readable read
+-- becomes the next baseline; an unreadable one leaves the baseline alone.
+local function progressedObjectives(questID, objs)
+  local now = countsOf(objs)
+  if not now then
+    return {}
   end
-  for i = 1, #now do
-    if now[i] > (before[i] or 0) then
-      return i
+  local before = lastCounts[questID] or snapshotCounts(questID)
+  lastCounts[questID] = now
+  local risen = {}
+  if before then
+    for i = 1, #now do
+      if now[i] > (before[i] or 0) then
+        risen[#risen + 1] = i
+      end
     end
   end
-  return nil
+  return risen
 end
 
 local function readObjectives(questID)
   local C = ns.Compat
   local objs = C and C.getQuestObjectives and C.getQuestObjectives(questID)
-  return type(objs) == "table" and objs or {}
+  if type(objs) ~= "table" or secret(objs) then
+    return {}
+  end
+  return objs
+end
+
+-- Seed the baseline when a quest is accepted, so its first count has one.
+function Recorder.seedProgress(questID)
+  if not questID then
+    return
+  end
+  Recorder.forgetQuest(questID)
+  local now = countsOf(readObjectives(questID))
+  if now and #now > 0 then
+    lastCounts[questID] = now
+  end
 end
 
 -- A pending sample settles once the log shows which objective counted;
 -- after PENDING_READS log updates that show nothing it is dropped (a spot
--- that cannot be told apart is not saved, see Areas.openLearnedSpots).
+-- that cannot be told apart is not saved, see Areas.openLearnedSpots). A
+-- skip sample (progress while dead, on a taxi, at a service window or on
+-- a quest that is not sampled) only absorbs the late count into the
+-- baseline, so it is never credited to a later spot.
 function Recorder.onLogUpdate()
   for questID, p in pairs(pending) do
-    local idx = progressedObjective(questID, readObjectives(questID))
-    if idx then
+    local risen = progressedObjectives(questID, readObjectives(questID))
+    if #risen > 0 then
       pending[questID] = nil
-      Recorder.logObjective(questID, "p", p.npc, p.ui, p.x, p.y, idx)
+      if not p.skip then
+        for i = 1, #risen do
+          Recorder.logObjective(questID, "p", p.npc, p.ui, p.x, p.y, risen[i])
+        end
+      end
     else
       p.reads = p.reads + 1
       if p.reads >= Recorder.PENDING_READS then
@@ -648,47 +717,68 @@ function Recorder.onLogUpdate()
   end
 end
 
+-- Park a sample until the log shows its count. A sample already waiting
+-- for this quest is kept: the first event is the one that counted.
+local function park(questID, sample)
+  if not pending[questID] then
+    sample.reads = 0
+    pending[questID] = sample
+  end
+end
+
 function Recorder.onObjective(questID)
   if not Recorder.enabled() or not questID then
     return
   end
+  -- Read the log first, before any early return, so progress that is not
+  -- a spot still moves the baseline and is never credited to a later one.
+  local objs = readObjectives(questID)
+  local risen = #objs >= 2 and progressedObjectives(questID, objs) or {}
+  local function skip()
+    if #objs >= 2 and #risen == 0 then
+      park(questID, { skip = true })
+    end
+  end
   local C = ns.Compat
   if C and ((C.isGhost and C.isGhost()) or (C.onTaxi and C.onTaxi())) then
-    return
+    return skip()
   end
   if not Recorder.killLootQuest(questID) then
-    return
+    return skip()
   end
   -- A quest sampled only because the DB has no place for its item: AH,
   -- mail, bank, trade and vendor progress is not a spot.
   local QD = ns.QuestDB
   local isKill = QD and QD.isKillLootObjective and QD.isKillLootObjective(questID)
   if not isKill and C and C.serviceFrameOpen and C.serviceFrameOpen() then
-    return
+    return skip()
   end
   local ui = Recorder.playerPos()
   if not ui then
-    return
+    return skip()
   end
   -- File the sample on the zone map, with the position read on that map.
   local x, y
   ui, x, y = Recorder.playerPos(Recorder.zoneOf(ui))
   local npc = Recorder.unitNpcId("target") or 0
   -- One objective (or a log that cannot be read): the spot is its, or
-  -- unknown as before. Two or more: file it under the one that counted.
-  local objs = readObjectives(questID)
+  -- unknown as before. Two or more: file it under each one that counted.
   if #objs < 2 then
     Recorder.logObjective(questID, "p", npc, ui, x, y, #objs == 1 and 1 or nil)
     return
   end
-  local idx = progressedObjective(questID, objs)
-  if idx then
-    pending[questID] = nil
-    Recorder.logObjective(questID, "p", npc, ui, x, y, idx)
+  if #risen > 0 then
+    -- The log caught up: a waiting skip sample has nothing left to absorb.
+    if pending[questID] and pending[questID].skip then
+      pending[questID] = nil
+    end
+    for i = 1, #risen do
+      Recorder.logObjective(questID, "p", npc, ui, x, y, risen[i])
+    end
     return
   end
   -- Not in the log yet: this read is the baseline; onLogUpdate settles it.
-  pending[questID] = { npc = npc, ui = ui, x = x, y = y, reads = 0 }
+  park(questID, { npc = npc, ui = ui, x = x, y = y })
 end
 
 function Recorder.onUnit(unit)
