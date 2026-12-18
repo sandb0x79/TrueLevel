@@ -313,30 +313,55 @@ function Recorder.invalidateSpots()
   spotCache.obj, spotCache.byQuest = nil, {}
 end
 
+-- 0.17.73: a spot belongs to one objective, e.o (its quest-log index),
+-- so the dedupe and the per-map cap run per objective. Rows saved before
+-- 0.17.73 have no e.o and form one group of their own (obj = nil).
 local function buildSpots(obj, questID)
   local rows = {}
   for key, e in pairs(obj) do
     if usableSpot(e) and e.q == questID then
-      rows[#rows + 1] = { key = key, t = e.t, n = e.n, ui = e.ui, x = e.x, y = e.y }
+      rows[#rows + 1] = { key = key, t = e.t, n = e.n, ui = e.ui, x = e.x, y = e.y, o = e.o }
     end
   end
   table.sort(rows, newerFirst)
-  local kept, perMap = {}, {}
+  local kept, keptBy, perMap = {}, {}, {}
   for i = 1, #rows do
     local r = rows[i]
-    if (perMap[r.ui] or 0) < Recorder.SPOT_CAP and not nearKept(kept, r.ui, r.x, r.y) then
-      perMap[r.ui] = (perMap[r.ui] or 0) + 1
-      kept[#kept + 1] = { mapID = r.ui, x = r.x, y = r.y, t = r.t or 0, key = r.key, learned = true }
+    local group = r.o or "none"
+    keptBy[group] = keptBy[group] or {}
+    perMap[group] = perMap[group] or {}
+    if (perMap[group][r.ui] or 0) < Recorder.SPOT_CAP and not nearKept(keptBy[group], r.ui, r.x, r.y) then
+      perMap[group][r.ui] = (perMap[group][r.ui] or 0) + 1
+      local spot = { mapID = r.ui, x = r.x, y = r.y, t = r.t or 0, key = r.key, obj = r.o, learned = true }
+      keptBy[group][#keptBy[group] + 1] = spot
+      kept[#kept + 1] = spot
     end
   end
   return kept
 end
 
--- The quest's learned spots, deduped and capped per map, newest first
--- (older saved data may hold near-duplicates):
--- { { mapID =, x =, y =, t =, key =, learned = true }, ... }.
--- Reads only; never creates the store. The list is cached: do not modify.
-function Recorder.learnedSpots(questID)
+-- The spots of one objective: objIndex, or false for the spots saved
+-- with no objective.
+local function spotsOf(list, objIndex)
+  local out = {}
+  for i = 1, #list do
+    if (list[i].obj or false) == objIndex then
+      out[#out + 1] = list[i]
+    end
+  end
+  return out
+end
+
+-- The quest's learned spots, deduped and capped per map and objective,
+-- newest first (older saved data may hold near-duplicates):
+-- { { mapID =, x =, y =, t =, key =, obj =, learned = true }, ... }.
+-- obj is the quest-log index of the objective the spot was learned for,
+-- nil for a spot saved before 0.17.73. With objIndex, only that
+-- objective's spots (false: only the spots with no objective). Areas
+-- reads them through Areas.openLearnedSpots, which drops the spots of
+-- finished objectives. Reads only; never creates the store. The full
+-- list is cached: do not modify.
+function Recorder.learnedSpots(questID, objIndex)
   local db = ns.accountDB or TrueLevelAccountDB
   local obj = questID and db and db.recorder and db.recorder.obj
   if type(obj) ~= "table" then
@@ -350,13 +375,17 @@ function Recorder.learnedSpots(questID)
     list = buildSpots(obj, questID)
     spotCache.byQuest[questID] = list
   end
+  if objIndex ~= nil then
+    return spotsOf(list, objIndex)
+  end
   return list
 end
 
--- Room for one more spot of questID on map ui: when the map is full, the
--- oldest kept sample there is deleted. False for a near-duplicate.
-local function makeRoom(store, questID, ui, x, y)
-  local spots = Recorder.learnedSpots(questID)
+-- Room for one more spot of questID's objective objIndex on map ui: when
+-- the map is full, the oldest kept sample there is deleted. False for a
+-- near-duplicate.
+local function makeRoom(store, questID, objIndex, ui, x, y)
+  local spots = Recorder.learnedSpots(questID, objIndex or false)
   if nearKept(spots, ui, x, y) then
     return false
   end
@@ -373,7 +402,9 @@ local function makeRoom(store, questID, ui, x, y)
   return true
 end
 
-function Recorder.logObjective(questID, kind, entity, ui, x, y)
+-- objIndex (optional): the quest-log index of the objective that
+-- progressed, saved as row.o so the spot serves that objective only.
+function Recorder.logObjective(questID, kind, entity, ui, x, y, objIndex)
   if not questID then
     return false
   end
@@ -383,7 +414,7 @@ function Recorder.logObjective(questID, kind, entity, ui, x, y)
     return false
   end
   local spot = kind == "p" and ui and ui ~= 0 and x and y and true or false
-  if spot and not makeRoom(store, questID, ui, x, y) then
+  if spot and not makeRoom(store, questID, objIndex, ui, x, y) then
     return false
   end
   Recorder.invalidateSpots()
@@ -397,6 +428,7 @@ function Recorder.logObjective(questID, kind, entity, ui, x, y)
     store.spotSeq = (store.spotSeq or 0) + 1
     row.t = ns.Compat and ns.Compat.epoch and ns.Compat.epoch() or 0
     row.n = store.spotSeq
+    row.o = objIndex
   end
   store.obj[key] = row
   return true
@@ -554,6 +586,68 @@ function Recorder.killLootQuest(questID)
   return QD and QD.isKillLootObjective and QD.isKillLootObjective(questID) and true or false
 end
 
+-- 0.17.73: which objective a progress event counted. A spot serves only
+-- that objective (A Noble Brew, 335: the Tear of Tilloa looted in Duskwood
+-- is no place to look for the Musquash Root). lastCounts holds each
+-- quest's last read of numFulfilled per objective; pending holds a sample
+-- whose objective the log did not show yet (Classic fires the watch event
+-- before the log has the new count), settled by onLogUpdate.
+local lastCounts, pending = {}, {}
+Recorder.PENDING_READS = 3
+
+function Recorder.resetProgress()
+  lastCounts, pending = {}, {}
+end
+
+local function countsOf(objs)
+  local out = {}
+  for i = 1, #objs do
+    local o = objs[i]
+    out[i] = tonumber(o.numFulfilled) or (o.finished and 1 or 0)
+  end
+  return out
+end
+
+-- The log index of the objective whose count rose since the last read
+-- (the first one), or nil. Every read becomes the next baseline.
+local function progressedObjective(questID, objs)
+  local now, before = countsOf(objs), lastCounts[questID]
+  lastCounts[questID] = now
+  if not before then
+    return nil
+  end
+  for i = 1, #now do
+    if now[i] > (before[i] or 0) then
+      return i
+    end
+  end
+  return nil
+end
+
+local function readObjectives(questID)
+  local C = ns.Compat
+  local objs = C and C.getQuestObjectives and C.getQuestObjectives(questID)
+  return type(objs) == "table" and objs or {}
+end
+
+-- A pending sample settles once the log shows which objective counted;
+-- after PENDING_READS log updates that show nothing it is dropped (a spot
+-- that cannot be told apart is not saved, see Areas.openLearnedSpots).
+function Recorder.onLogUpdate()
+  for questID, p in pairs(pending) do
+    local idx = progressedObjective(questID, readObjectives(questID))
+    if idx then
+      pending[questID] = nil
+      Recorder.logObjective(questID, "p", p.npc, p.ui, p.x, p.y, idx)
+    else
+      p.reads = p.reads + 1
+      if p.reads >= Recorder.PENDING_READS then
+        pending[questID] = nil
+      end
+    end
+  end
+end
+
 function Recorder.onObjective(questID)
   if not Recorder.enabled() or not questID then
     return
@@ -579,8 +673,22 @@ function Recorder.onObjective(questID)
   -- File the sample on the zone map, with the position read on that map.
   local x, y
   ui, x, y = Recorder.playerPos(Recorder.zoneOf(ui))
-  local npc = Recorder.unitNpcId("target")
-  Recorder.logObjective(questID, "p", npc or 0, ui, x, y)
+  local npc = Recorder.unitNpcId("target") or 0
+  -- One objective (or a log that cannot be read): the spot is its, or
+  -- unknown as before. Two or more: file it under the one that counted.
+  local objs = readObjectives(questID)
+  if #objs < 2 then
+    Recorder.logObjective(questID, "p", npc, ui, x, y, #objs == 1 and 1 or nil)
+    return
+  end
+  local idx = progressedObjective(questID, objs)
+  if idx then
+    pending[questID] = nil
+    Recorder.logObjective(questID, "p", npc, ui, x, y, idx)
+    return
+  end
+  -- Not in the log yet: this read is the baseline; onLogUpdate settles it.
+  pending[questID] = { npc = npc, ui = ui, x = x, y = y, reads = 0 }
 end
 
 function Recorder.onUnit(unit)

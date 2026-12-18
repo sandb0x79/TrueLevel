@@ -494,7 +494,13 @@ handlers.QUEST_ACCEPT_CONFIRM = function()
   return resolveNow("accept-confirm")
 end
 handlers.QUEST_REMOVED = questEvent("removed")
-handlers.QUEST_LOG_UPDATE = questEvent("log")
+handlers.QUEST_LOG_UPDATE = function()
+  -- 0.17.73: settles a learned spot whose objective the log shows late.
+  if ns.Recorder and ns.Recorder.onLogUpdate then
+    ns.Recorder.onLogUpdate()
+  end
+  return questEvent("log")()
+end
 -- 0.17.31: a quest timer started, stopped or expired; the planner pins
 -- the soonest running timer (Planner.timedStep).
 handlers.QUEST_TIMERS_CHANGED = questEvent("timers")
