@@ -1434,6 +1434,36 @@ local function noDataStep(step, world, dropNpc, unlocated)
   return copy
 end
 
+-- 0.17.70: the step aimed at a quest's hand-placed objective area
+-- (QuestDB.objectiveArea, DB/ObjectiveAreas.lua): one circle, the arrow on
+-- its nearest edge (Areas.aimStep keeps it there), and the note "somewhere
+-- in <area>" since the objectives' own spots are not in the data.
+function Areas.objectiveAreaStep(step, world, a, headingWhere)
+  local copy = copyStep(step)
+  copy.area = { Areas.packCluster(a.mapID, a.x, a.y, a.r) }
+  copy.areaKind = "area"
+  local fmt = (ns.L and ns.L["OBJECTIVE_AREA"]) or "somewhere in %s"
+  copy.areaNote = string.format(fmt, a.name)
+  copy.locationUnverified = false
+  copy.preciseArrow = false
+  local aim = { mapID = a.mapID, x = a.x, y = a.y }
+  local edge = Areas.nearestEdge(copy.area, world and world.x, world and world.y, world and world.mapID, headingWhere)
+  if edge then
+    aim = { mapID = edge.mapID or a.mapID, x = edge.x, y = edge.y }
+    copy.inArea = edge.inside and true or false
+  end
+  local where = cloneWhere(copy.where)
+  where.npc = nil
+  where.npcId = nil
+  where.x = aim.x
+  where.y = aim.y
+  where.coordsVerified = true
+  where.mapID = aim.mapID
+  labelWhere(where, step.quest)
+  copy.where = where
+  return copy
+end
+
 function Areas.applyToStep(step, world, headingWhere)
   if not step then
     return step
@@ -1450,15 +1480,21 @@ function Areas.applyToStep(step, world, headingWhere)
     if trig then
       return Areas.pinTrigger(step, world, trig)
     end
-    if step.fromDB then
+    -- 0.17.70: a hand-placed objective area (QuestDB.objectiveArea) wins
+    -- over the no-data path; the area branch below aims at it.
+    local hasObjArea = ns.QuestDB and ns.QuestDB.objectiveArea and ns.QuestDB.objectiveArea(step.quest)
+    if step.fromDB and not hasObjArea then
       return noDataStep(step, world, true)
     end
   end
   -- 0.17.62: listed objectives with no spawn anywhere. A DB step neither
-  -- keeps the ender's spot (talk-to-other below) nor the giver's.
-  local unlocated = step.fromDB and step.quest and ns.QuestDB and ns.QuestDB.objectiveUnlocated
-    and ns.QuestDB.objectiveUnlocated(step.quest) or false
-  if not unlocated and step.quest and ns.QuestDB and ns.QuestDB.talkToOtherNpc
+  -- keeps the ender's spot (talk-to-other below) nor the giver's. 0.17.70:
+  -- also open log objectives the DB does not list (QuestDB.isUnlocated).
+  local unlocated = step.fromDB and step.quest and ns.QuestDB and ns.QuestDB.isUnlocated
+    and ns.QuestDB.isUnlocated(step.quest, world) or false
+  local hasArea = step.quest and ns.QuestDB and ns.QuestDB.objectiveArea
+    and ns.QuestDB.objectiveArea(step.quest) ~= nil
+  if not unlocated and not hasArea and step.quest and ns.QuestDB and ns.QuestDB.talkToOtherNpc
     and ns.QuestDB.talkToOtherNpc(step.quest) then
     return step
   end
@@ -1513,6 +1549,15 @@ function Areas.applyToStep(step, world, headingWhere)
   -- A kill-8 objective is not a lone rare: one known point becomes an area
   -- of MIN_AREA_R around it, and a tight learned set is widened to one.
   local hunt = learned or (Areas.requiredCount(step.quest, world) or 0) > 1
+
+  -- 0.17.70: no spawn for the objectives, but a hand-placed area
+  -- (QuestDB.objectiveArea): aim at it, with a note that the exact spots
+  -- are not in the data.
+  local objArea = #pts == 0 and step.quest and ns.QuestDB and ns.QuestDB.objectiveArea
+    and ns.QuestDB.objectiveArea(step.quest)
+  if objArea then
+    return Areas.objectiveAreaStep(step, world, objArea, headingWhere)
+  end
 
   if #pts == 0 then
     local kill = step.kill

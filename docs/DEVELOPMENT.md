@@ -105,7 +105,7 @@ Forever server. Coordinates are converted Classic-era percents on Forever
 uiMapIDs unless a curated step sets `coordsVerified`. 9xxxx / Hyjal /
 Riverglades / Darkspear / Skyborne rows still come from Questie until the
 in-game recorder covers them. TrueLevel’s overlay (`tools/forever_overlay.lua`)
-currently disables Fiora Longears (1132). Boats/travel notes are documented
+currently disables Fiora Longears (1132) and holds `objectiveAreas`: hand-placed areas for quests whose objectives no source places, written to DB/ObjectiveAreas.lua by `tools/build_objective_areas.lua` from the spawns of NPCs that stand there (no source dump needed). Boats/travel notes are documented
 there, not scraped from Wowhead.
 
 ## In-game recorder and feeding data back in

@@ -11,6 +11,24 @@ return {
       verified = "owner",
     },
   },
+  -- Objective areas: quests whose log shows objectives the data cannot place
+  -- (no kill, object or item row anywhere). tools/build_objective_areas.lua
+  -- writes DB/ObjectiveAreas.lua from these rows: the area is the centroid
+  -- of the listed NPCs' spawns on `mapID` in DB/Spawns.lua, its radius the
+  -- mean distance of those spawns from it. List NPCs that stand where the
+  -- objectives are; never invent object ids.
+  objectiveAreas = {
+    -- From the Ashes (Forever-only): "destroy the 4 sets of Attack Plans in
+    -- the Angerfang Encampment" (QuestieDB Forever objective text). Neither
+    -- QuestieDB nor the server data has the four Attack Plan objects, so one
+    -- area for all four: the Dragonmaw of the encampment.
+    [98221] = {
+      area = "Angerfang Encampment",
+      mapID = 1437,
+      npcs = { 1034, 1035, 1036, 1037, 1038, 1057 },
+      verified = "quest text names the area; Dragonmaw spawns in DB/Spawns.lua",
+    },
+  },
   -- Travel notes (not encoded as quest rows; planner uses map coords from DB).
   travel = {
     {

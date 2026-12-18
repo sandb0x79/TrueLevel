@@ -2503,6 +2503,67 @@ local function objectiveUnlocatedUncached(id)
 end
 QuestDB.objectiveUnlocated = perResolveById("unlocated", objectiveUnlocatedUncached)
 
+-- 0.17.70: the hand-placed area of a quest whose objectives the data
+-- cannot place (DB/ObjectiveAreas.lua, tools/build_objective_areas.lua):
+-- { name, mapID, x, y, r }, or nil. From the Ashes (98221) has the
+-- Angerfang Encampment for its four Attack Plans.
+function QuestDB.objectiveArea(id)
+  local row = id and ns._QD and ns._QD.OA and ns._QD.OA[id]
+  if type(row) ~= "table" then
+    return nil
+  end
+  return { name = row[1], mapID = row[2], x = row[3], y = row[4], r = row[5] }
+end
+
+-- 0.17.70: true when the quest is in the log with an open objective the DB
+-- row does not list: no kill, object or item objective in the row, and an
+-- unfinished log objective that is not a skill raise. Exploration events
+-- (QuestDB.trigger, Areas.openEventOnly) and escorts have their own paths.
+-- From the Ashes (98221) shows four "Attack Plan ... destroyed" objectives
+-- and lists none, so the step fell back to the giver.
+function QuestDB.unlistedObjectives(id, world)
+  local q = QuestDB.row(id)
+  if not q or nonemptyIds(q[17]) or nonemptyIds(q[18]) or nonemptyIds(q[19]) then
+    return false
+  end
+  if ns.Escorts and ns.Escorts[id] then
+    return false
+  end
+  -- A delivery (giver and ender differ) routes to its ender even with an
+  -- open log objective, such as a letter it carries.
+  if QuestDB.talkToOtherNpc(id) then
+    return false
+  end
+  if ns.Areas and ns.Areas.openEventOnly and ns.Areas.openEventOnly(id, world) then
+    return false
+  end
+  local _, otherOpen = QuestDB.openSkillObjectives(id, world)
+  return otherOpen
+end
+
+-- 0.17.70: the one place that decides a step's objectives have no place in
+-- the data: listed objectives with no spawn (objectiveUnlocated, DB only),
+-- or open log objectives the DB does not list (unlistedObjectives). A
+-- quest with a hand-placed objective area is never unlocated. Every reader
+-- calls this, never objectiveUnlocated directly
+-- (tests/unlisted_objectives_spec.lua guards it).
+function QuestDB.isUnlocated(id, world)
+  if QuestDB.objectiveArea(id) then
+    return false
+  end
+  return QuestDB.objectiveUnlocated(id) or QuestDB.unlistedObjectives(id, world)
+end
+
+-- The where of a quest's objective area (QuestDB.objectiveArea): its
+-- centre, labelled with the area name, or nil.
+function QuestDB.objectiveAreaWhere(id)
+  local a = QuestDB.objectiveArea(id)
+  if not a then
+    return nil
+  end
+  return { mapID = a.mapID, x = a.x, y = a.y, map = QuestDB.mapName(a.mapID), objectiveArea = a.name }
+end
+
 -- 0.17.62: the where of an unlocated objective (objectiveUnlocated): the
 -- quest's stored zone, else the map of the giver's (or ender's) spot, with
 -- no point and no NPC, so nothing aims or measures yards to it.
@@ -2594,9 +2655,15 @@ function QuestDB.objectiveWhere(id, world)
     end
     return nil
   end
+  -- 0.17.70: a hand-placed area for objectives the data cannot place.
+  local area = QuestDB.objectiveAreaWhere(id)
+  if area then
+    return area
+  end
   -- 0.17.62: objectives listed but none has a spawn: the zone, no point.
-  -- Neither the ender nor the giver is where they are.
-  if QuestDB.objectiveUnlocated(id) then
+  -- Neither the ender nor the giver is where they are. 0.17.70: also open
+  -- log objectives the DB does not list (QuestDB.isUnlocated).
+  if QuestDB.isUnlocated(id, world) then
     return QuestDB.unlocatedWhere(id, world)
   end
   -- No kill/collect list: "complete" means talk to the ender when the
@@ -2696,7 +2763,7 @@ function QuestDB.makeStep(kind, id, world)
   else
     where = QuestDB.objectiveWhere(id, world)
     -- 0.17.62: an unlocated objective never falls back to the giver.
-    if not where and not QuestDB.objectiveUnlocated(id) then
+    if not where and not QuestDB.isUnlocated(id, world) then
       where = QuestDB.starterWhere(id, world)
     end
   end
