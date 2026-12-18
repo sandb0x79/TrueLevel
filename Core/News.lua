@@ -1,5 +1,5 @@
 --[[
-  What's new notes (0.17.70).
+  What's new notes (0.17.71).
 
   After an update, one short chat line per version the player has not seen
   yet. NOTES is the only data: add a row at the top for each release.
@@ -13,6 +13,7 @@ ns.News = News
 
 -- Newest first. One plain-words line each, player language.
 News.NOTES = {
+  { v = "0.17.71", text = "Standing beside a flight master you have not learned yet, the route now starts there: \"Talk to the flight master (learn Refuge Pointe) > Fly to Stormwind\" instead of sending you to a known one far away. Once you talk to it the window switches to the usual route." },
   { v = "0.17.70", text = "A quest whose objectives the data does not list no longer sends you to its quest giver: the window shows the quest's zone with \"location unknown\" and the arrow stays still. From the Ashes (Captain Stoutfist, Menethil Keep) now points at the Angerfang Encampment in the Wetlands, where its four Attack Plans are." },
   { v = "0.17.69", text = "Deadmines quests from Stormwind (Oh Brother, Collecting Memories) and the quests for Forever's instance areas (Alcaz Prison, Kroldok Stronghold, the Drowned City and others) are now treated as dungeon quests, not suggested as open-world pickups. Sunken Temple quests are no longer listed as Arathi Highlands work, and mobs at Skull Rock, Boulder Lode Mine, the south Darkshore coast, Magram Village, Chillwind Camp, Felpaw Village and Valley of Bones show in the zone you stand in." },
   { v = "0.17.68", text = "Mount Hyjal, Riverglades and Darkspear Islands now have map sizes read from the game, so their quests are routed: about 300 quests that were skipped now have arrows and distances. Darkspear Islands battle quests count as battleground quests and are never suggested as pickups." },
