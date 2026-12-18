@@ -97,6 +97,9 @@ local function playerZoneXY()
   end
   return zone, x, y
 end
+-- Shared with SeenSpots.onInteract: the same zone-map read the flight
+-- master spots use.
+Travel.playerZoneXY = playerZoneXY
 
 -- HEARTHSTONE_BOUND: store the zone (and coords) you stand in, per
 -- character. Returns the stored entry or nil.

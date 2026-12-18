@@ -870,7 +870,7 @@ local function indexStarters()
     end
     for i = 1, #ids do
       local row = lookup[ids[i]]
-      local packed = row and row[2]
+      local packed = row and row[2] -- spawn-read: whole-DB starters-per-map index, built once
       if type(packed) == "table" then
         for j = 1, #packed do
           local pts = packed[j][2]
@@ -1327,6 +1327,121 @@ function QuestDB.resetZoneLabels()
   startersByMap, startersHeld = nil, nil
 end
 
+-- feat/seen-npc-spots: an NPC's spawn points with the spot the player saw
+-- it at (SeenSpots, written on gossip, quest, merchant, trainer and taxi
+-- windows) in place of the nearest DB point. The swap happens only when the
+-- seen spot is on the same map as that DB point and within
+-- SeenSpots.RADIUS yards of it, so a route-walking NPC or a bad read
+-- cannot move a point across the zone. Every step where built from an NPC's
+-- spawn reads through QuestDB.npcSpawns (packed rows) or QuestDB.npcPoint
+-- (one DB point); tests/seen_spots_guard.lua fails on a new site that
+-- does not.
+
+-- Yards between two points on one map, or nil without bounds.
+local function yardsOnMap(ui, ax, ay, bx, by)
+  local wx1, wy1 = pctToWorld(ui, ax, ay)
+  local wx2, wy2 = pctToWorld(ui, bx, by)
+  if not wx1 or not wx2 then
+    return nil
+  end
+  local dx, dy = wx1 - wx2, wy1 - wy2
+  return math.sqrt(dx * dx + dy * dy)
+end
+
+-- The seen record for npcId when it may stand in for a DB point at
+-- (ui, x, y), else nil.
+local function seenFor(npcId, ui, x, y)
+  local S = ns.SeenSpots
+  local rec = S and S.get and S.get(npcId)
+  if not rec or rec.mapID ~= ui then
+    return nil
+  end
+  local yd = yardsOnMap(ui, x, y, rec.x, rec.y)
+  if not yd or yd > (S.RADIUS or 0) then
+    return nil
+  end
+  return rec
+end
+
+-- One DB point of npcId (a DB/Vendors.lua row): returns mapID, x, y, the
+-- seen spot when it passes seenFor.
+function QuestDB.npcPoint(npcId, mapID, x, y)
+  local rec = seenFor(npcId, mapID, x, y)
+  if rec then
+    return mapID, rec.x, rec.y
+  end
+  return mapID, x, y
+end
+
+-- Memo per NPC: the substituted list is the same table while the seen
+-- record, the DB row and the bounds table are, so remappedEntry's
+-- per-entry cache keeps working (a fresh table per call would rebuild it on
+-- every re-plan).
+local seenMemo = {}
+
+function QuestDB.npcSpawns(npcId)
+  local N = ns._QD and ns._QD.N
+  local row = N and N[npcId]
+  local packed = row and row[2] -- spawn-read: the accessor itself
+  if type(packed) ~= "table" then
+    return packed
+  end
+  local S = ns.SeenSpots
+  local rec = S and S.get and S.get(npcId)
+  if not rec then
+    return packed
+  end
+  local B = ns._QD.B
+  local m = seenMemo[npcId]
+  if m and m.rec == rec and m.x == rec.x and m.y == rec.y and m.mapID == rec.mapID
+    and m.packed == packed and m.B == B and m.radius == S.RADIUS then
+    return m.out
+  end
+  -- The DB point nearest the seen spot, on its map, within the radius.
+  local bestE, bestP, bestD
+  for e = 1, #packed do
+    local ui, pts = packed[e][1], packed[e][2]
+    if ui == rec.mapID and type(pts) == "table" then
+      for p = 1, #pts do
+        local d = yardsOnMap(ui, pts[p][1], pts[p][2], rec.x, rec.y)
+        if d and d <= (S.RADIUS or 0) and (not bestD or d < bestD) then
+          bestE, bestP, bestD = e, p, d
+        end
+      end
+    end
+  end
+  local out = packed
+  if bestE then
+    out = {}
+    for e = 1, #packed do
+      out[e] = packed[e]
+    end
+    local pts = {}
+    for p = 1, #packed[bestE][2] do
+      pts[p] = packed[bestE][2][p]
+    end
+    pts[bestP] = { rec.x, rec.y }
+    out[bestE] = { packed[bestE][1], pts }
+  end
+  seenMemo[npcId] = { rec = rec, x = rec.x, y = rec.y, mapID = rec.mapID, packed = packed, B = B,
+    radius = S.RADIUS, out = out }
+  return out
+end
+
+-- Tests that swap the seen store or radius.
+function QuestDB.resetSeenMemo()
+  seenMemo = {}
+end
+
+-- An entity's packed spawns: NPCs read through npcSpawns, objects as stored.
+local function spawnsOf(lookup, id)
+  if lookup == (ns._QD and ns._QD.N) then
+    return QuestDB.npcSpawns(id)
+  end
+  local row = lookup and lookup[id]
+  return row and row[2] -- spawn-read: objects only, NPCs took npcSpawns above
+end
+
 -- Returns the chosen point and the index into packed it came from, so a
 -- caller that pooled several entities can tell whose spawn won.
 -- 0.17.48: the client is asked only about points shown or compared: a
@@ -1390,9 +1505,8 @@ local function entityWhere(ids, lookup, world, preferMap)
   end
   local packedAll, owner = {}, {}
   for i = 1, #ids do
-    local row = lookup[ids[i]]
-    if row and row[2] then
-      local packed = row[2]
+    local packed = spawnsOf(lookup, ids[i])
+    if packed then
       for j = 1, #packed do
         packedAll[#packedAll + 1] = packed[j]
         owner[#packedAll] = ids[i]
@@ -1478,7 +1592,7 @@ function QuestDB.starterSpots(id, world)
   local zone = playerZoneOf(world)
   for i = 1, #q[9] do
     local npcId = q[9][i]
-    local packed = N[npcId] and N[npcId][2]
+    local packed = QuestDB.npcSpawns(npcId)
     if type(packed) == "table" then
       for e = 1, #packed do
         if type(packed[e][2]) == "table" then
@@ -1577,8 +1691,7 @@ local function reaimSpots(id, how, zone, prefer)
     local out, any = {}, false
     if type(ids) == "table" and lookup then
       for i = 1, #ids do
-        local row = lookup[ids[i]]
-        local packed = row and row[2]
+        local packed = spawnsOf(lookup, ids[i])
         if packed then
           for e = 1, #packed do
             local pts = packed[e][2]
@@ -1770,8 +1883,8 @@ function QuestDB.startDropMobName(id, world)
         local row = ns._QD.N[npcs[j]]
         if row and row[1] then
           local onMap = not mapID
-          if mapID and type(row[2]) == "table" then
-            for k = 1, #row[2] do
+          if mapID and type(row[2]) == "table" then -- spawn-read: map test for a mob name
+            for k = 1, #row[2] do -- spawn-read: map test for a mob name
               if row[2][k][1] == mapID then
                 onMap = true
                 break
@@ -1924,6 +2037,7 @@ function QuestDB.pickVendor(itemId, world, cands)
     local rec = row[3][i]
     local npcId, name, mapID, x, y, fac = rec[1], rec[2], rec[3], rec[4], rec[5], rec[6]
     if npcId and mapID and x and QuestDB.vendorFactionOk(fac, faction) then
+      mapID, x, y = QuestDB.npcPoint(npcId, mapID, x, y)
       local where = {
         mapID = mapID,
         map = QuestDB.mapName(mapID),
@@ -2210,7 +2324,7 @@ end
 -- of the quest's area circles (DB/Areas.lua, same uiMap).
 local function spawnsHere(npcId, zoneMap, circles)
   local row = ns._QD.N and ns._QD.N[npcId]
-  local packed = row and row[2]
+  local packed = row and row[2] -- spawn-read: zone test, not a point
   if type(packed) ~= "table" then
     return false
   end
