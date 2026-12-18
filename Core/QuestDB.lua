@@ -1820,6 +1820,22 @@ function QuestDB.hasListedObjectives(id)
   return nonemptyIds(q[17]) or nonemptyIds(q[18]) or nonemptyIds(q[19])
 end
 
+-- How many objective ids the DB lists for the quest: creatures (q[17]),
+-- objects (q[18]) and items (q[19]) together. 0 with no row.
+function QuestDB.listedObjectiveCount(id)
+  local q = QuestDB.row(id)
+  if not q then
+    return 0
+  end
+  local n = 0
+  for _, k in ipairs({ 17, 18, 19 }) do
+    if type(q[k]) == "table" then
+      n = n + #q[k]
+    end
+  end
+  return n
+end
+
 -- 0.17.40: true only when nobody hands you the quest: no NPC giver (q[9]),
 -- no object giver (q[10]), and a start item (q[11]). The cMaNGOS build also
 -- fills q[11] with the item an NPC hands you on accept (Stormpike's

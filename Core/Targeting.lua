@@ -35,6 +35,51 @@ function Targeting.isKillLootStep(step)
   return QD and QD.isKillLootObjective and QD.isKillLootObjective(step.quest) and true or false
 end
 
+-- Which live objectives are the DB's item objectives (row[19], in log
+-- order), as a set of log indexes. Normally the ones typed "item". When
+-- that count does not match the DB list, the client typed an item
+-- objective otherwise (A Noble Brew, 335: Tear of Tilloa and Musquash
+-- Root are both looted from objects; with them not typed "item" the
+-- finished Tear's object kept the arrow in Duskwood). Then, if the DB lists no
+-- direct object objectives (row[18]): with no creatures either (items
+-- only) and as many log objectives as items, all of them are the items;
+-- else every objective not typed kill or exploration counts as an item,
+-- provided that count matches. Anything else: only the "item" typed
+-- ones, as before.
+function Targeting.itemObjectives(objs, row)
+  local byType, other = {}, {}
+  for i = 1, #objs do
+    local t = objs[i].type
+    if t == "item" then
+      byType[i] = true
+      byType.n = (byType.n or 0) + 1
+    end
+    if t ~= "monster" and t ~= "event" then
+      other[i] = true
+      other.n = (other.n or 0) + 1
+    end
+  end
+  local itemIds = row and type(row[19]) == "table" and row[19] or nil
+  local directObjects = row and type(row[18]) == "table" and row[18][1] ~= nil
+  local kills = row and type(row[17]) == "table" and row[17][1] ~= nil
+  if itemIds and (byType.n or 0) ~= #itemIds and not directObjects then
+    if not kills and #objs == #itemIds then
+      -- The DB lists items only and the log has as many objectives.
+      local all = {}
+      for i = 1, #objs do
+        all[i] = true
+      end
+      return all
+    end
+    if (other.n or 0) == #itemIds then
+      other.n = nil
+      return other
+    end
+  end
+  byType.n = nil
+  return byType
+end
+
 -- Which creature groups still matter, from the live quest log:
 -- { kill = bool, drop = bool }, or nil when the log is unknown (keep all).
 -- An objective with no type counts for both groups. Same finished /
@@ -58,6 +103,7 @@ function Targeting.openWant(world, questId)
   -- arrow, the pins and the Targets line.
   local row = ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(questId)
   local itemIds = row and type(row[19]) == "table" and row[19] or nil
+  local isItem = Targeting.itemObjectives(objs, row)
   local items, itemSeen = {}, 0
   local monsters = {}
   local otherOpen = false
@@ -67,20 +113,20 @@ function Targeting.openWant(world, questId)
     if not open and o.numRequired and o.numFulfilled and o.numFulfilled < o.numRequired then
       open = true
     end
-    if o.type == "monster" then
+    if o.type == "monster" and not isItem[i] then
       monsters[#monsters + 1] = { open = open, text = o.text }
     end
-    if o.type == "item" then
+    if isItem[i] then
       itemSeen = itemSeen + 1
       if open and itemIds and itemIds[itemSeen] then
         items[itemIds[itemSeen]] = true
       end
     end
     if open then
-      if o.type == "monster" then
-        want.kill = true
-      elseif o.type == "item" then
+      if isItem[i] then
         want.drop = true
+      elseif o.type == "monster" then
+        want.kill = true
       else
         want.kill, want.drop = true, true
         otherOpen = true

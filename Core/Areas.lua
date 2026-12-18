@@ -1260,7 +1260,8 @@ end
 -- Noble Brew, 335: the Tear of Tilloa's Duskwood spot is no Musquash Root).
 -- The rule, from the log in world.onQuest:
 --   * log unreadable (quest not in it, or no objectives): every spot, as
---     before 0.17.73;
+--     before 0.17.73, except a spot with no objective on a quest whose
+--     DB lists two or more objectives (QuestDB.listedObjectiveCount);
 --   * spot with an objective: kept while that objective is open;
 --   * spot saved before 0.17.73 (no objective): kept only when the quest
 --     has exactly one objective and it is open; with two or more nobody
@@ -1271,8 +1272,24 @@ function Areas.openLearnedSpots(questID, world)
   local spots = R and R.learnedSpots and R.learnedSpots(questID) or {}
   local q = world and world.onQuest and world.onQuest[questID]
   local objs = q and q.objectives
-  if #spots == 0 or type(objs) ~= "table" or #objs == 0 then
+  if #spots == 0 then
     return spots
+  end
+  if type(objs) ~= "table" or #objs == 0 then
+    -- Log unreadable: a spot with no objective still never serves a
+    -- quest the DB gives two or more objectives (A Noble Brew, 335).
+    local QDB = ns.QuestDB
+    local listed = QDB and QDB.listedObjectiveCount and QDB.listedObjectiveCount(questID) or 0
+    if listed < 2 then
+      return spots
+    end
+    local out = {}
+    for i = 1, #spots do
+      if spots[i].obj then
+        out[#out + 1] = spots[i]
+      end
+    end
+    return out
   end
   local function open(i)
     local o = objs[i]

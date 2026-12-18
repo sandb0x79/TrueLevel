@@ -128,7 +128,7 @@ H.describe("0.17.73 learned spots belong to their objective (A Noble Brew, real 
       H.isTrue(learned, "one objective: the spot is its")
       w.onQuest[QUEST].objectives = {}
       _, learned = ns.Areas.mergeLearned({}, QUEST, w)
-      H.isTrue(learned, "unreadable log: kept, as before")
+      H.isTrue(not learned, "unreadable log: the DB lists two objectives, so it is dropped")
     end)
   end)
 
@@ -363,5 +363,85 @@ H.describe("0.17.73 learned spots: review round", function()
       H.eq(#spots, 1)
       H.isTrue(math.abs(spots[1].x - HERE[1]) < 0.2, "the first event's spot")
     end)
+  end)
+end)
+
+-- Live, 0.17.73 after /reload: at Darkshire 75.7, 47.5 with the Tear 1/1
+-- and the Root 0/1, the window said "Duskwood 78.4, 36.0" and the arrow
+-- "Musquash Root (0/1)". 78.4, 36.0 is the Tear's own object (O[321]),
+-- not the saved spot (78.3, 36.0): the item cut matched log objectives to
+-- the DB items only by type "item", so objectives typed otherwise left the
+-- finished Tear's object in. The saved account row is the exact shape
+-- from the player's SavedVariables (no objective index).
+local DARKSHIRE = { 75.7, 47.5 }
+
+local function liveWorld(kind, objs)
+  objs = objs or objectives(1, 0)
+  for i = 1, #objs do
+    objs[i].type = kind
+  end
+  return { level = 28, mapID = DUSKWOOD, x = DARKSHIRE[1], y = DARKSHIRE[2], completed = {},
+    onQuest = { [QUEST] = { complete = false, objectives = objs } } }
+end
+
+local function withSavedRow(fn)
+  ns.Areas.resetOpenCache()
+  local ok, err = pcall(with, function()
+    local store = ns.Recorder.store()
+    store.obj["335:p:0:1431:78.3:36.0"] = { q = 335, k = "p", e = 0, ui = 1431, x = 78.3, y = 36, t = 1797615165, n = 354 }
+    ns.Recorder.invalidateSpots()
+    fn()
+  end)
+  ns.Areas.resetOpenCache()
+  if not ok then
+    error(err, 0)
+  end
+end
+
+H.describe("A Noble Brew live: Musquash Root aims at the Wetlands from Darkshire", function()
+  for _, kind in ipairs({ "item", "object", "none", "monster" }) do
+    H.it("objectives typed " .. kind .. ": the step aims at the Wetlands", function()
+      withSavedRow(function()
+        local w = liveWorld(kind ~= "none" and kind or nil)
+        local s = ns.QuestDB.makeStep("complete", QUEST, w)
+        H.eq(s.where and s.where.mapID, WETLANDS, "where is the Musquash Root")
+        H.eq(#ns.Areas.openLearnedSpots(QUEST, w), 0, "the saved spot does not apply")
+        H.eq(onMap(ns.Areas.spawnPointsForQuest(QUEST, w), DUSKWOOD), 0, "the finished Tear's object is cut")
+      end)
+    end)
+  end
+
+  H.it("negative control: with the Tear open its object is still a target", function()
+    withSavedRow(function()
+      local w = liveWorld("object", objectives(0, 0))
+      H.isTrue(onMap(ns.Areas.spawnPointsForQuest(QUEST, w), DUSKWOOD) > 0, "the open Tear keeps Duskwood")
+    end)
+  end)
+
+  H.it("the saved row with no objective is dropped while the log is unreadable", function()
+    withSavedRow(function()
+      H.eq(#ns.Areas.openLearnedSpots(QUEST, { onQuest = {} }), 0, "quest not in the log")
+      local w = { onQuest = { [QUEST] = { complete = false, objectives = {} } }, mapID = DUSKWOOD }
+      H.eq(#ns.Areas.openLearnedSpots(QUEST, w), 0, "no objectives read")
+      local pts, learned = ns.Areas.mergeLearned({ { mapID = WETLANDS, x = 64.8, y = 75.3 } }, QUEST, w)
+      H.isTrue(not learned)
+      H.eq(onMap(pts, DUSKWOOD), 0)
+    end)
+  end)
+
+  H.it("an old row on a one-objective DB quest is kept while the log is unreadable", function()
+    local ONE = 99000335
+    ns._QD.Q[ONE] = { "One Item", 30, 25, 77, 0, 1431, 0, nil, { 1435 }, nil, nil, { 1435 }, nil, nil, nil, nil, nil, nil, { 2779 }, 0 }
+    local ok, err = pcall(withSavedRow, function()
+      local store = ns.Recorder.store()
+      store.obj["99000335:p:0:1431:78.3:36.0"] = { q = ONE, k = "p", e = 0, ui = 1431, x = 78.3, y = 36, t = 1, n = 1 }
+      ns.Recorder.invalidateSpots()
+      H.eq(ns.QuestDB.listedObjectiveCount(ONE), 1)
+      H.eq(#ns.Areas.openLearnedSpots(ONE, { onQuest = {} }), 1, "one listed objective: the spot is its")
+    end)
+    ns._QD.Q[ONE] = nil
+    if not ok then
+      error(err, 0)
+    end
   end)
 end)
