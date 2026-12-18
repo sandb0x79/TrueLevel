@@ -436,12 +436,138 @@ H.describe("A Noble Brew live: Musquash Root aims at the Wetlands from Darkshire
       local store = ns.Recorder.store()
       store.obj["99000335:p:0:1431:78.3:36.0"] = { q = ONE, k = "p", e = 0, ui = 1431, x = 78.3, y = 36, t = 1, n = 1 }
       ns.Recorder.invalidateSpots()
-      H.eq(ns.QuestDB.listedObjectiveCount(ONE), 1)
+      H.isTrue(not ns.QuestDB.clearlyMultiObjective(ONE))
       H.eq(#ns.Areas.openLearnedSpots(ONE, { onQuest = {} }), 1, "one listed objective: the spot is its")
     end)
     ns._QD.Q[ONE] = nil
     if not ok then
       error(err, 0)
     end
+  end)
+
+  H.it("a one-objective kill quest listing several creature ids keeps an old spot", function()
+    local KILL = 99000336
+    ns._QD.Q[KILL] = { "Gnolls", 30, 25, 77, 0, 1431, 0, nil, { 1435 }, nil, nil, { 1435 }, nil, nil, nil, nil, { 38, 475, 2779 }, nil, nil, 0 }
+    local ok, err = pcall(withSavedRow, function()
+      local store = ns.Recorder.store()
+      store.obj["99000336:p:0:1431:78.3:36.0"] = { q = KILL, k = "p", e = 0, ui = 1431, x = 78.3, y = 36, t = 1, n = 1 }
+      ns.Recorder.invalidateSpots()
+      H.isTrue(not ns.QuestDB.clearlyMultiObjective(KILL), "three creature ids are one objective")
+      H.eq(#ns.Areas.openLearnedSpots(KILL, { onQuest = {} }), 1, "unreadable log: kept")
+      H.isTrue(ns.QuestDB.clearlyMultiObjective(QUEST), "negative control: two items are two objectives")
+    end)
+    ns._QD.Q[KILL] = nil
+    if not ok then
+      error(err, 0)
+    end
+  end)
+end)
+
+-- Review round: the item pairing goes by name first; order only for the
+-- objectives no item name claims, and never for kill or exploration ones.
+local function wantFor(row, objs)
+  local ID = 99000337
+  ns._QD.Q[ID] = row
+  local w = { onQuest = { [ID] = { complete = false, objectives = objs } } }
+  local ok, want = pcall(ns.Targeting.openWant, w, ID)
+  local okPair, pair = pcall(ns.Targeting.itemObjectives, objs, row)
+  ns._QD.Q[ID] = nil
+  if not ok then
+    error(want, 0)
+  end
+  if not okPair then
+    error(pair, 0)
+  end
+  return want, pair
+end
+
+local function itemsRow(kills, items)
+  return { "Probe", 30, 25, 77, 0, 1431, 0, nil, { 1435 }, nil, nil, { 1435 }, nil, nil, nil, nil, kills, nil, items, 0 }
+end
+
+local function obj(kind, text, done)
+  return { type = kind, text = text, finished = done, numFulfilled = done and 1 or 0, numRequired = 1 }
+end
+
+H.describe("A Noble Brew review: item objectives pair by name first", function()
+  for _, kind in ipairs({ "item", "object", "none", "monster" }) do
+    local t = kind ~= "none" and kind or nil
+    H.it("typed " .. kind .. ", log order reversed: the names decide", function()
+      local want, pair = wantFor(itemsRow(nil, { 2779, 2784 }), {
+        obj(t, "Musquash Root: 1/1", true), obj(t, "Tear of Tilloa: 0/1", false) })
+      H.eq(pair[1], 2784)
+      H.eq(pair[2], 2779)
+      H.isTrue(ns.Targeting.itemOpen(want, 2779), "the open Tear is never cut")
+      H.isTrue(not ns.Targeting.itemOpen(want, 2784), "the finished Root is cut")
+    end)
+  end
+
+  H.it("Forever's count-first text names the item too", function()
+    local _, pair = wantFor(itemsRow(nil, { 2779, 2784 }), {
+      obj("monster", "1/1 Tear of Tilloa", true), obj("monster", "0/1 Musquash Root", false) })
+    H.eq(pair[1], 2779)
+    H.eq(pair[2], 2784)
+  end)
+
+  H.it("a finished kill typed monster never pairs to an item", function()
+    local want, pair = wantFor(itemsRow(nil, { 2779, 2784 }), {
+      obj("monster", "Bandit slain: 1/1", true), obj("object", "Strange thing: 0/1", false) })
+    H.eq(pair[1], nil, "the kill is no item")
+    H.eq(want.items, nil, "unsure: nothing is cut")
+    H.isTrue(ns.Targeting.itemOpen(want, 2779) and ns.Targeting.itemOpen(want, 2784))
+  end)
+
+  H.it("a kill plus an item: the kill keeps its kill want, the item is the item", function()
+    local want, pair = wantFor(itemsRow({ 38 }, { 2784 }), {
+      obj("monster", "Defias Thug slain: 1/1", true), obj(nil, "Musquash Root: 0/1", false) })
+    H.eq(pair[1], nil)
+    H.eq(pair[2], 2784)
+    H.isTrue(ns.Targeting.itemOpen(want, 2784))
+    H.isTrue(not want.kill, "the finished kill wants nothing")
+  end)
+
+  H.it("reputation and exploration objectives never pair by order", function()
+    local want, pair = wantFor(itemsRow(nil, { 2779 }), {
+      { type = "reputation", text = "Stormwind: Friendly", finished = true }, obj("event", "Find the camp", true) })
+    H.eq(next(pair), nil)
+    H.eq(want.items, nil)
+  end)
+
+  H.it("an item plus a direct object typed object: only names pair", function()
+    local row = itemsRow(nil, { 2784 })
+    row[18] = { 321 }
+    local want, pair = wantFor(row, { obj("object", "Altar used: 1/1", true), obj("object", "Musquash Root: 0/1", false) })
+    H.eq(pair[1], nil, "the direct object is no item")
+    H.eq(pair[2], 2784)
+    H.isTrue(ns.Targeting.itemOpen(want, 2784))
+    local _, unnamed = wantFor(row, { obj("object", "Altar used: 1/1", true), obj("object", "Something: 0/1", false) })
+    H.eq(next(unnamed), nil, "negative control: no name, no order pairing beside a direct object")
+  end)
+
+  H.it("the client's item name pairs an item with no source object", function()
+    local saved = ns.Compat.itemName
+    ns.Compat.itemName = function(id)
+      return ({ [99001] = "Fake Fang", [99002] = "Fake Claw" })[id]
+    end
+    local ok, err = pcall(function()
+      local want, pair = wantFor(itemsRow(nil, { 99001, 99002 }), {
+        obj(nil, "Fake Claw: 1/1", true), obj(nil, "Fake Fang: 0/1", false) })
+      H.eq(pair[1], 99002)
+      H.eq(pair[2], 99001)
+      H.isTrue(ns.Targeting.itemOpen(want, 99001))
+    end)
+    ns.Compat.itemName = saved
+    if not ok then
+      error(err, 0)
+    end
+  end)
+
+  H.it("the no-data name sees an untyped item", function()
+    ns._QD.Q[99000338] = itemsRow(nil, { 2784 })
+    local w = { onQuest = { [99000338] = { complete = false, objectives = { obj(nil, "Musquash Root: 0/1", false) } } } }
+    local ok, name = pcall(ns.Areas.noDataObjectiveName, 99000338, w)
+    ns._QD.Q[99000338] = nil
+    H.isTrue(ok, tostring(name))
+    H.eq(name, "Musquash Root")
   end)
 end)

@@ -1820,20 +1820,23 @@ function QuestDB.hasListedObjectives(id)
   return nonemptyIds(q[17]) or nonemptyIds(q[18]) or nonemptyIds(q[19])
 end
 
--- How many objective ids the DB lists for the quest: creatures (q[17]),
--- objects (q[18]) and items (q[19]) together. 0 with no row.
-function QuestDB.listedObjectiveCount(id)
+-- True only when the DB clearly gives the quest two or more objectives:
+-- two or more of its id lists (creatures q[17], objects q[18], items
+-- q[19]) are non-empty, or it lists two or more items (each item is its
+-- own objective). Several creature or object ids alone can be one
+-- objective ("Kill 10 gnolls" lists three gnoll ids), so they do not count.
+function QuestDB.clearlyMultiObjective(id)
   local q = QuestDB.row(id)
   if not q then
-    return 0
+    return false
   end
-  local n = 0
+  local lists = 0
   for _, k in ipairs({ 17, 18, 19 }) do
-    if type(q[k]) == "table" then
-      n = n + #q[k]
+    if nonemptyIds(q[k]) then
+      lists = lists + 1
     end
   end
-  return n
+  return lists >= 2 or (type(q[19]) == "table" and #q[19] >= 2)
 end
 
 -- 0.17.40: true only when nobody hands you the quest: no NPC giver (q[9]),

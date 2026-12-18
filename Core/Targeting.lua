@@ -35,49 +35,134 @@ function Targeting.isKillLootStep(step)
   return QD and QD.isKillLootObjective and QD.isKillLootObjective(step.quest) and true or false
 end
 
--- Which live objectives are the DB's item objectives (row[19], in log
--- order), as a set of log indexes. Normally the ones typed "item". When
--- that count does not match the DB list, the client typed an item
--- objective otherwise (A Noble Brew, 335: Tear of Tilloa and Musquash
--- Root are both looted from objects; with them not typed "item" the
--- finished Tear's object kept the arrow in Duskwood). Then, if the DB lists no
--- direct object objectives (row[18]): with no creatures either (items
--- only) and as many log objectives as items, all of them are the items;
--- else every objective not typed kill or exploration counts as an item,
--- provided that count matches. Anything else: only the "item" typed
--- ones, as before.
-function Targeting.itemObjectives(objs, row)
-  local byType, other = {}, {}
-  for i = 1, #objs do
-    local t = objs[i].type
-    if t == "item" then
-      byType[i] = true
-      byType.n = (byType.n or 0) + 1
-    end
-    if t ~= "monster" and t ~= "event" then
-      other[i] = true
-      other.n = (other.n or 0) + 1
+-- The names a DB item can go by in an objective's text: the client's item
+-- name (nil until the client has cached it) and the names of the objects
+-- it is looted from (DB I[id][2] -> O[o][1]; A Noble Brew's Musquash Root
+-- comes from the "Musquash Root" object). Creature names are left out: a
+-- drop's creature ("Kodo") is no name for its item ("Kodo Horn").
+local function itemNames(itemId)
+  local names = {}
+  local C = ns.Compat
+  local client = C and C.itemName and C.itemName(itemId)
+  if client then
+    names[#names + 1] = client
+  end
+  local QD = ns._QD
+  local irow = QD and QD.I and QD.I[itemId]
+  local objects = irow and type(irow[2]) == "table" and irow[2] or {}
+  for k = 1, #objects do
+    local orow = QD.O and QD.O[objects[k]]
+    local name = orow and orow[1]
+    if type(name) == "string" and #name >= 3 then
+      names[#names + 1] = name
     end
   end
-  local itemIds = row and type(row[19]) == "table" and row[19] or nil
-  local directObjects = row and type(row[18]) == "table" and row[18][1] ~= nil
-  local kills = row and type(row[17]) == "table" and row[17][1] ~= nil
-  if itemIds and (byType.n or 0) ~= #itemIds and not directObjects then
-    if not kills and #objs == #itemIds then
-      -- The DB lists items only and the log has as many objectives.
-      local all = {}
-      for i = 1, #objs do
-        all[i] = true
+  return names
+end
+
+-- The DB item (one of itemIds) whose name objective o carries, the
+-- longest name winning, or nil. A kill or exploration objective names an
+-- item only when its whole text (count stripped) is that name, so
+-- "Murloc Fin Collector slain" is never the "Murloc Fin".
+local function namedItem(o, itemIds, namesOf)
+  local text = type(o) == "table" and type(o.text) == "string" and o.text or nil
+  if not text then
+    return nil
+  end
+  local D = ns.Display
+  local bare = D and D.stripObjectiveCount and D.stripObjectiveCount(text) or text
+  local strict = o.type == "monster" or o.type == "event"
+  local best, bestLen = nil, 0
+  for k = 1, #itemIds do
+    local names = namesOf(itemIds[k])
+    for n = 1, #names do
+      local name = names[n]
+      local hit
+      if strict then
+        hit = bare == name
+      else
+        hit = text:find(name, 1, true) ~= nil
       end
-      return all
-    end
-    if (other.n or 0) == #itemIds then
-      other.n = nil
-      return other
+      if hit and #name > bestLen then
+        best, bestLen = itemIds[k], #name
+      end
     end
   end
-  byType.n = nil
-  return byType
+  return best
+end
+
+-- Which live objectives are the DB's item objectives (row[19]): a map
+-- log index -> item id. A Noble Brew (335) failed live because the client
+-- does not type its objectives "item", so the type label alone cannot
+-- say which objective is which item. In order:
+--   1. By name: an objective whose text names a DB item is that item,
+--      whatever its type (see namedItem). Two objectives naming one item
+--      leave the pairing unsure: nothing is paired.
+--   2. Items left over pair by order with the left-over objectives typed
+--      "item" when those counts agree (the 0.17.14 rule).
+--   3. Else with the left-over objectives typed "item", "object" or
+--      untyped, when the DB lists no direct objects (row[18]) and those
+--      counts agree. Kill, exploration, reputation and player objectives
+--      never pair by order. With direct objects listed, an "object"
+--      objective may be one of those, so item plus direct object quests
+--      pair only by name (step 1) or the "item" type (step 2).
+-- An unpaired item has no entry, and openWant then cuts nothing (unsure).
+function Targeting.itemObjectives(objs, row)
+  local pair = {}
+  local itemIds = row and type(row[19]) == "table" and row[19] or nil
+  if not itemIds or #itemIds == 0 or type(objs) ~= "table" then
+    return pair
+  end
+  local cache = {}
+  local function namesOf(itemId)
+    cache[itemId] = cache[itemId] or itemNames(itemId)
+    return cache[itemId]
+  end
+  local claimedBy = {}
+  for i = 1, #objs do
+    local itemId = namedItem(objs[i], itemIds, namesOf)
+    if itemId then
+      if claimedBy[itemId] then
+        return {}
+      end
+      claimedBy[itemId] = i
+      pair[i] = itemId
+    end
+  end
+  local leftItems = {}
+  for k = 1, #itemIds do
+    if not claimedBy[itemIds[k]] then
+      leftItems[#leftItems + 1] = itemIds[k]
+    end
+  end
+  if #leftItems == 0 then
+    return pair
+  end
+  local directObjects = type(row[18]) == "table" and row[18][1] ~= nil
+  local typed, loose = {}, {}
+  for i = 1, #objs do
+    if not pair[i] then
+      local t = objs[i].type
+      if t == "item" then
+        typed[#typed + 1] = i
+      end
+      if t == "item" or (not directObjects and (t == nil or t == "object")) then
+        loose[#loose + 1] = i
+      end
+    end
+  end
+  local byOrder
+  if #typed == #leftItems then
+    byOrder = typed
+  elseif #loose == #leftItems then
+    byOrder = loose
+  end
+  if byOrder then
+    for k = 1, #leftItems do
+      pair[byOrder[k]] = leftItems[k]
+    end
+  end
+  return pair
 end
 
 -- Which creature groups still matter, from the live quest log:
@@ -103,8 +188,8 @@ function Targeting.openWant(world, questId)
   -- arrow, the pins and the Targets line.
   local row = ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(questId)
   local itemIds = row and type(row[19]) == "table" and row[19] or nil
-  local isItem = Targeting.itemObjectives(objs, row)
-  local items, itemSeen = {}, 0
+  local pair = Targeting.itemObjectives(objs, row)
+  local items, paired = {}, 0
   local monsters = {}
   local otherOpen = false
   for i = 1, #objs do
@@ -113,17 +198,18 @@ function Targeting.openWant(world, questId)
     if not open and o.numRequired and o.numFulfilled and o.numFulfilled < o.numRequired then
       open = true
     end
-    if o.type == "monster" and not isItem[i] then
+    local isItem = pair[i] ~= nil or o.type == "item"
+    if o.type == "monster" and not isItem then
       monsters[#monsters + 1] = { open = open, text = o.text }
     end
-    if isItem[i] then
-      itemSeen = itemSeen + 1
-      if open and itemIds and itemIds[itemSeen] then
-        items[itemIds[itemSeen]] = true
+    if pair[i] then
+      paired = paired + 1
+      if open then
+        items[pair[i]] = true
       end
     end
     if open then
-      if isItem[i] then
+      if isItem then
         want.drop = true
       elseif o.type == "monster" then
         want.kill = true
@@ -133,7 +219,9 @@ function Targeting.openWant(world, questId)
       end
     end
   end
-  if itemIds and itemSeen == #itemIds then
+  -- Only when every DB item found its objective: an unpaired item would
+  -- read as finished and be cut.
+  if itemIds and paired == #itemIds then
     want.items = items
   end
   -- An open event, object or untyped objective can be about any kill

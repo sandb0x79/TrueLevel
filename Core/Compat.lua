@@ -1296,6 +1296,25 @@ function Compat.itemSellPrice(item)
   return tonumber(price)
 end
 
+-- An item's name from the client cache, or nil while the client has not
+-- loaded it yet (GetItemInfo's first return).
+function Compat.itemName(itemID)
+  if not itemID then
+    return nil
+  end
+  local name
+  if C_Item and C_Item.GetItemInfo then
+    name = C_Item.GetItemInfo(itemID)
+  end
+  if name == nil and GetItemInfo then
+    name = GetItemInfo(itemID)
+  end
+  if Compat.isSecret(name) or type(name) ~= "string" or name == "" then
+    return nil
+  end
+  return name
+end
+
 function Compat.questChoiceValues()
   local n = Compat.numQuestChoices()
   local out = {}

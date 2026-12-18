@@ -1261,7 +1261,7 @@ end
 -- The rule, from the log in world.onQuest:
 --   * log unreadable (quest not in it, or no objectives): every spot, as
 --     before 0.17.73, except a spot with no objective on a quest whose
---     DB lists two or more objectives (QuestDB.listedObjectiveCount);
+--     DB clearly gives two or more objectives (QuestDB.clearlyMultiObjective);
 --   * spot with an objective: kept while that objective is open;
 --   * spot saved before 0.17.73 (no objective): kept only when the quest
 --     has exactly one objective and it is open; with two or more nobody
@@ -1277,10 +1277,10 @@ function Areas.openLearnedSpots(questID, world)
   end
   if type(objs) ~= "table" or #objs == 0 then
     -- Log unreadable: a spot with no objective still never serves a
-    -- quest the DB gives two or more objectives (A Noble Brew, 335).
+    -- quest the DB clearly gives two or more objectives (A Noble Brew,
+    -- 335). Unsure (a kill quest listing several creature ids): kept.
     local QDB = ns.QuestDB
-    local listed = QDB and QDB.listedObjectiveCount and QDB.listedObjectiveCount(questID) or 0
-    if listed < 2 then
+    if not (QDB and QDB.clearlyMultiObjective and QDB.clearlyMultiObjective(questID)) then
       return spots
     end
     local out = {}
@@ -1392,9 +1392,20 @@ function Areas.noDataObjectiveName(questID, world)
   if type(objs) ~= "table" then
     return nil
   end
+  -- An item objective the client does not type "item" (A Noble Brew)
+  -- still counts: Targeting.itemObjectives pairs it by name first.
+  local pair
+  local function paired(i)
+    if not pair then
+      local QDB, T = ns.QuestDB, ns.Targeting
+      local row = QDB and QDB.row and QDB.row(questID)
+      pair = T and T.itemObjectives and T.itemObjectives(objs, row) or {}
+    end
+    return pair[i] ~= nil
+  end
   for i = 1, #objs do
     local o = objs[i]
-    if not o.finished and (o.type == "item" or o.type == "event") and type(o.text) == "string" then
+    if not o.finished and (o.type == "item" or o.type == "event" or paired(i)) and type(o.text) == "string" then
       local name = ns.Display.stripObjectiveCount(o.text)
       if name ~= "" then
         return name
