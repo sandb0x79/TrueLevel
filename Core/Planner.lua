@@ -2717,8 +2717,20 @@ local function objectiveCounts(world)
   local counts = {}
   for questID, q in pairs(world and world.onQuest or {}) do
     local sum = 0
-    for _, o in ipairs(q.objectives or {}) do
-      if (o.type == "item" or o.type == "monster" or o.type == "object") and o.numFulfilled then
+    local objs = q.objectives or {}
+    -- An untyped objective counts when it pairs by name with a DB item
+    -- (Targeting.itemObjectives; A Noble Brew); asked only when needed.
+    local pair
+    for i, o in ipairs(objs) do
+      local counted = o.type == "item" or o.type == "monster" or o.type == "object"
+      if not counted and o.type == nil and o.numFulfilled then
+        if not pair then
+          local row = ns.QuestDB and ns.QuestDB.row and ns.QuestDB.row(questID)
+          pair = ns.Targeting and ns.Targeting.itemObjectives and ns.Targeting.itemObjectives(objs, row) or {}
+        end
+        counted = pair[i] ~= nil
+      end
+      if counted and o.numFulfilled then
         sum = sum + o.numFulfilled
       end
     end

@@ -1820,6 +1820,25 @@ function QuestDB.hasListedObjectives(id)
   return nonemptyIds(q[17]) or nonemptyIds(q[18]) or nonemptyIds(q[19])
 end
 
+-- True only when the DB clearly gives the quest two or more objectives:
+-- two or more of its id lists (creatures q[17], objects q[18], items
+-- q[19]) are non-empty, or it lists two or more items (each item is its
+-- own objective). Several creature or object ids alone can be one
+-- objective ("Kill 10 gnolls" lists three gnoll ids), so they do not count.
+function QuestDB.clearlyMultiObjective(id)
+  local q = QuestDB.row(id)
+  if not q then
+    return false
+  end
+  local lists = 0
+  for _, k in ipairs({ 17, 18, 19 }) do
+    if nonemptyIds(q[k]) then
+      lists = lists + 1
+    end
+  end
+  return lists >= 2 or (type(q[19]) == "table" and #q[19] >= 2)
+end
+
 -- 0.17.40: true only when nobody hands you the quest: no NPC giver (q[9]),
 -- no object giver (q[10]), and a start item (q[11]). The cMaNGOS build also
 -- fills q[11] with the item an NPC hands you on accept (Stormpike's

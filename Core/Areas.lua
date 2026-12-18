@@ -1260,7 +1260,8 @@ end
 -- Noble Brew, 335: the Tear of Tilloa's Duskwood spot is no Musquash Root).
 -- The rule, from the log in world.onQuest:
 --   * log unreadable (quest not in it, or no objectives): every spot, as
---     before 0.17.73;
+--     before 0.17.73, except a spot with no objective on a quest whose
+--     DB clearly gives two or more objectives (QuestDB.clearlyMultiObjective);
 --   * spot with an objective: kept while that objective is open;
 --   * spot saved before 0.17.73 (no objective): kept only when the quest
 --     has exactly one objective and it is open; with two or more nobody
@@ -1271,8 +1272,24 @@ function Areas.openLearnedSpots(questID, world)
   local spots = R and R.learnedSpots and R.learnedSpots(questID) or {}
   local q = world and world.onQuest and world.onQuest[questID]
   local objs = q and q.objectives
-  if #spots == 0 or type(objs) ~= "table" or #objs == 0 then
+  if #spots == 0 then
     return spots
+  end
+  if type(objs) ~= "table" or #objs == 0 then
+    -- Log unreadable: a spot with no objective still never serves a
+    -- quest the DB clearly gives two or more objectives (A Noble Brew,
+    -- 335). Unsure (a kill quest listing several creature ids): kept.
+    local QDB = ns.QuestDB
+    if not (QDB and QDB.clearlyMultiObjective and QDB.clearlyMultiObjective(questID)) then
+      return spots
+    end
+    local out = {}
+    for i = 1, #spots do
+      if spots[i].obj then
+        out[#out + 1] = spots[i]
+      end
+    end
+    return out
   end
   local function open(i)
     local o = objs[i]
@@ -1375,9 +1392,20 @@ function Areas.noDataObjectiveName(questID, world)
   if type(objs) ~= "table" then
     return nil
   end
+  -- An item objective the client does not type "item" (A Noble Brew)
+  -- still counts: Targeting.itemObjectives pairs it by name first.
+  local pair
+  local function paired(i)
+    if not pair then
+      local QDB, T = ns.QuestDB, ns.Targeting
+      local row = QDB and QDB.row and QDB.row(questID)
+      pair = T and T.itemObjectives and T.itemObjectives(objs, row) or {}
+    end
+    return pair[i] ~= nil
+  end
   for i = 1, #objs do
     local o = objs[i]
-    if not o.finished and (o.type == "item" or o.type == "event") and type(o.text) == "string" then
+    if not o.finished and (o.type == "item" or o.type == "event" or paired(i)) and type(o.text) == "string" then
       local name = ns.Display.stripObjectiveCount(o.text)
       if name ~= "" then
         return name
