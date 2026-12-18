@@ -121,8 +121,21 @@ Blocked.onEvent = onEvent
 function Blocked.lines(db)
   local list = type(db) == "table" and db.blocked or nil
   local out = {}
+  local errs = ns.Events and ns.Events.recorderErrors
+  if type(errs) == "table" then
+    local names = {}
+    for name in pairs(errs) do
+      names[#names + 1] = name
+    end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      out[#out + 1] = string.format("spot recorder error in %s x%d: %s", name, errs[name].count, errs[name].first)
+    end
+  end
   if type(list) ~= "table" or #list == 0 then
-    out[1] = "No blocked calls logged."
+    if #out == 0 then
+      out[1] = "No blocked calls logged."
+    end
     return out
   end
   for i = #list, math.max(1, #list - Blocked.SHOW + 1), -1 do

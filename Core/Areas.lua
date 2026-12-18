@@ -1040,7 +1040,7 @@ function Areas.inAreaPoints(step, world, mapID, px, py, cap)
   end
   -- 0.17.7: spots learned in game, named for the first open creature, else
   -- for the first open objective (learned spots alone still give targets).
-  local spots = ns.Recorder and ns.Recorder.learnedSpots and ns.Recorder.learnedSpots(quest) or {}
+  local spots = Areas.openLearnedSpots(quest, world)
   if #spots > 0 then
     local fit1 = fitted and fitted[1]
     local name = fit1 and fit1.name or Areas.openObjectiveName(quest, world)
@@ -1254,12 +1254,53 @@ function Areas.requiredCount(questID, world)
   return most
 end
 
+-- 0.17.73: the quest's learned spots whose objective is still open. A spot
+-- serves only the objective it was learned for (spot.obj, its quest-log
+-- index), so a finished objective's spots never aim at the ones left (A
+-- Noble Brew, 335: the Tear of Tilloa's Duskwood spot is no Musquash Root).
+-- The rule, from the log in world.onQuest:
+--   * log unreadable (quest not in it, or no objectives): every spot, as
+--     before 0.17.73;
+--   * spot with an objective: kept while that objective is open;
+--   * spot saved before 0.17.73 (no objective): kept only when the quest
+--     has exactly one objective and it is open; with two or more nobody
+--     can say whose it was, so it is dropped.
+-- Every Areas reader of learned spots goes through here.
+function Areas.openLearnedSpots(questID, world)
+  local R = ns.Recorder
+  local spots = R and R.learnedSpots and R.learnedSpots(questID) or {}
+  local q = world and world.onQuest and world.onQuest[questID]
+  local objs = q and q.objectives
+  if #spots == 0 or type(objs) ~= "table" or #objs == 0 then
+    return spots
+  end
+  local function open(i)
+    local o = objs[i]
+    if not o or q.complete then
+      return false
+    end
+    -- Open by the rule Targeting.openWant uses.
+    if not o.finished then
+      return true
+    end
+    return o.numRequired ~= nil and o.numFulfilled ~= nil and o.numFulfilled < o.numRequired
+  end
+  local out = {}
+  for i = 1, #spots do
+    local idx = spots[i].obj or (#objs == 1 and 1 or nil)
+    if idx and open(idx) then
+      out[#out + 1] = spots[i]
+    end
+  end
+  return out
+end
+
 -- 0.17.7: merge the quest's learned spots (Recorder.learnedSpots) into the
 -- DB spawn points. Spots on the player's map win: with any there, DB
 -- points on other maps drop out, as in spawnPointsForQuest. Learned points
 -- carry no level, so the level fit keeps them. Returns points, learned.
 function Areas.mergeLearned(pts, questID, world)
-  local spots = ns.Recorder and ns.Recorder.learnedSpots and ns.Recorder.learnedSpots(questID) or {}
+  local spots = Areas.openLearnedSpots(questID, world)
   if #spots == 0 then
     return pts, false
   end
