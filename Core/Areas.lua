@@ -607,9 +607,9 @@ local function addEntities(ids, lookup, byMap, levels)
   end
   for i = 1, #ids do
     local row = lookup[ids[i]]
-    if row and row[2] then
+    if row and row[2] then -- spawn-read: kill-area circles of objective mobs
       local lv = levels and tonumber(levels[ids[i]]) or nil
-      addPacked(row[2], byMap, lv, levels and ids[i] or nil)
+      addPacked(row[2], byMap, lv, levels and ids[i] or nil) -- spawn-read: kill-area circles
     end
   end
 end

@@ -531,6 +531,18 @@ Events.WINDOW_EVENTS = {
   TRAINER_SHOW = true,
   TAXIMAP_OPENED = true,
 }
+-- Windows that open only beside an NPC: each stores where the player
+-- stands as that NPC's seen spot (Core/SeenSpots.lua).
+Events.NPC_SPOT_EVENTS = {
+  GOSSIP_SHOW = true,
+  QUEST_GREETING = true,
+  QUEST_DETAIL = true,
+  QUEST_PROGRESS = true,
+  QUEST_COMPLETE = true,
+  MERCHANT_SHOW = true,
+  TRAINER_SHOW = true,
+  TAXIMAP_OPENED = true,
+}
 handlers.QUEST_AUTOCOMPLETE = questEvent("autocomplete")
 handlers.PLAYER_LEVEL_UP = function(level)
   local newLevel = not ns.Compat.isSecret(level) and tonumber(level) or nil
@@ -829,6 +841,12 @@ frame:SetScript("OnEvent", function(_, event, ...)
   -- the interaction did something (Availability.watchGiver).
   if Events.WINDOW_EVENTS[event] and ns.Availability and ns.Availability.dialogueSeen then
     ns.Availability.dialogueSeen()
+  end
+  -- feat/seen-npc-spots: an NPC window opened, so the player stands beside
+  -- that NPC. Stored before the handler so the re-plan it asks for aims
+  -- at the seen spot.
+  if Events.NPC_SPOT_EVENTS[event] and ns.SeenSpots then
+    ns.SeenSpots.onInteract()
   end
   local fn = handlers[event]
   if fn then

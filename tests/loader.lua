@@ -55,6 +55,7 @@ local files = {
   "Core/Profile.lua",
   "Core/News.lua",
   "Core/Travel.lua",
+  "Core/SeenSpots.lua",
   "Core/Trainer.lua",
   "Core/Vendor.lua",
   "Core/Coexist.lua",

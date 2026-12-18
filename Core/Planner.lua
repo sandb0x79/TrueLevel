@@ -2328,7 +2328,7 @@ local function questGivers()
   for i = 1, #ids do
     local npc = ids[i]
     local row = N[npc]
-    local packed = row and row[2]
+    local packed = row and row[2] -- spawn-read: whole-DB givers-per-map index, built once
     if type(packed) == "table" then
       local seen = {}
       local zones = {}
