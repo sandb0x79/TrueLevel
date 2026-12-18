@@ -312,18 +312,30 @@ end
 
 -- 0.17.73: the learned-spot bookkeeping on quest events runs protected, so
 -- a value the recorder cannot read never stops the re-plan that follows.
+-- A failure counts in Events.recorderErrors, shown by /tl blocked, and
+-- prints one chat line the first time per name.
+Events.recorderErrors = {}
 local function recorderProgress(name, ...)
   local R = ns.Recorder
   if R and R[name] then
-    pcall(R[name], ...)
+    local ok, err = pcall(R[name], ...)
+    if not ok then
+      local e = Events.recorderErrors[name]
+      if not e then
+        e = { count = 0, first = tostring(err) }
+        Events.recorderErrors[name] = e
+        if ns.print then
+          ns.print("spot recorder error in " .. name .. " (see /tl blocked)")
+        end
+      end
+      e.count = e.count + 1
+    end
   end
 end
 Events.recorderProgress = recorderProgress
 
 handlers.QUEST_ACCEPTED = function(a, b)
-  if ns.Recorder then
-    ns.Recorder.onQuestAccepted(a, b or a)
-  end
+  recorderProgress("onQuestAccepted", a, b or a)
   recorderProgress("seedProgress", b or a)
   Events.statsProgress(b or a)
   return resolveNow("accept")
@@ -333,9 +345,7 @@ handlers.QUEST_TURNED_IN = function(questID)
   if ns.Snapshot and ns.Snapshot.forgetNotDone then
     ns.Snapshot.forgetNotDone(questID)
   end
-  if ns.Recorder then
-    ns.Recorder.onQuestTurnedIn(questID)
-  end
+  recorderProgress("onQuestTurnedIn", questID)
   recorderProgress("forgetQuest", questID)
   Events.statsProgress(questID)
   return resolveNow("turnin")

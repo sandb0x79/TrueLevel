@@ -243,6 +243,52 @@ H.describe("0.17.73 learned spots: review round", function()
     end)
   end)
 
+  H.it("a throwing recorder prints once, counts every failure, shows in /tl blocked", function()
+    recording(function(R)
+      local saved, printed = { onLogUpdate = R.onLogUpdate, print = ns.print }, {}
+      ns.print = function(text)
+        printed[#printed + 1] = text
+      end
+      R.onLogUpdate = function()
+        error("boom")
+      end
+      countReplans()
+      ns.Events.handlers.QUEST_LOG_UPDATE()
+      ns.Events.handlers.QUEST_LOG_UPDATE()
+      R.onLogUpdate, ns.print = saved.onLogUpdate, saved.print
+      H.eq(#printed, 1, "one chat line")
+      H.isTrue(printed[1]:find("onLogUpdate", 1, true) and printed[1]:find("/tl blocked", 1, true), "names it")
+      H.eq(ns.Events.recorderErrors.onLogUpdate.count, 2)
+      local shown = table.concat(ns.Blocked.lines({}), "\n")
+      H.isTrue(shown:find("onLogUpdate", 1, true) and shown:find("x2", 1, true), "in /tl blocked: " .. shown)
+    end)
+  end)
+
+  H.it("a throw in the accept or turn-in recorder call still runs the re-plan", function()
+    recording(function(R)
+      local saved = { a = R.onQuestAccepted, t = R.onQuestTurnedIn }
+      R.onQuestAccepted = function()
+        error("boom")
+      end
+      R.onQuestTurnedIn = function()
+        error("boom")
+      end
+      local n, base = { replans = 0 }, ns.App
+      ns.App = setmetatable({ resolve = function()
+        n.replans = n.replans + 1
+      end }, { __index = base })
+      local ok1 = pcall(ns.Events.handlers.QUEST_ACCEPTED, QUEST, QUEST)
+      local after = n.replans
+      local ok2 = pcall(ns.Events.handlers.QUEST_TURNED_IN, QUEST)
+      R.onQuestAccepted, R.onQuestTurnedIn = saved.a, saved.t
+      H.isTrue(ok1 and ok2, "the handlers do not throw")
+      H.isTrue(after >= 1, "accept re-planned")
+      H.isTrue(n.replans > after, "turn-in re-planned")
+      H.eq(ns.Events.recorderErrors.onQuestAccepted.count, 1)
+      H.eq(ns.Events.recorderErrors.onQuestTurnedIn.count, 1)
+    end)
+  end)
+
   H.it("abandon then re-accept: the first spot of the new attempt is recorded", function()
     recording(function(R)
       countReplans()
