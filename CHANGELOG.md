@@ -2,6 +2,9 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.72
+- New Core/SeenSpots.lua: on NPC interaction events (gossip, quest greeting, detail, progress, complete, merchant, trainer, taxi) the player position is stored per account as TrueLevelAccountDB.seenNpc[npcId] (NPCs with DB spawns only; questnpc then npc unit; no secrets, ghosts, taxis, 0,0 readings or escort-quest starters; cap 2000). QuestDB.npcSpawns and npcPoint replace the nearest DB point with the seen spot when on the same map and within 300 yd; routed through entityWhere, starterSpots, reaimSpots and pickVendor; other spawn reads are marked spawn-read and guarded by tests/seen_spots_guard.lua. TOC change: full client restart. Tests: `tests/seen_spots_spec.lua`.
+
 ## 0.17.71
 - Travel.learnableNode: a same-faction flight master in DB/FlightMasters.lua within Travel.LEARN_RADIUS (150 yd) that the character has not learned can be the origin of a flight plan (never a landing); the first leg reads "Talk to the flight master (learn <node>)" (Travel.originText, used by legs, arrowStep and the Planner fallback). Geometry is cached on the snapshot; knownTaxi is re-read each call, so TAXIMAP_OPENED switches the caption back at once. Live case: Refuge Pointe to Stormwind instead of walking to Menethil Harbor. Masters with table positions off by 10-14 percent (Stormwind, Light's Hope) may fall outside the radius until seen. Tests: `tests/learn_flightpath_spec.lua`.
 
