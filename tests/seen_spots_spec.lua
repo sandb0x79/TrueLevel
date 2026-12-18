@@ -208,6 +208,26 @@ H.describe("feat/seen-npc-spots: an NPC seen in game stands where you saw it", f
       H.isTrue(near(x, y, SEEN[1], SEEN[2]), "seen spot")
     end)
   end)
+
+  H.it("a 0,0 reading stores nothing and leaves an earlier good spot intact", function()
+    withAccount(function()
+      S.note(THOMAS, STORMWIND, SEEN[1], SEEN[2])
+      H.isNil(S.note(THOMAS, STORMWIND, 0, 0), "0,0 refused")
+      local rec = ns.accountDB.seenNpc[THOMAS]
+      H.isTrue(near(rec.x, rec.y, SEEN[1], SEEN[2]), "earlier spot kept")
+    end)
+  end)
+
+  H.it("an escort NPC stores nothing, a normal NPC still does", function()
+    withAccount(function()
+      local VOLCOR = 3692 -- starter of Escape Through Force (994)
+      H.isTrue(ns.Escorts[994], "fixture: 994 is an escort")
+      H.notNil(ns._QD.N[VOLCOR] and ns._QD.N[VOLCOR][2], "fixture: Volcor has spawns")
+      H.isNil(S.note(VOLCOR, STORMWIND, 50, 50), "escort refused")
+      H.isNil(ns.accountDB.seenNpc and ns.accountDB.seenNpc[VOLCOR], "nothing stored")
+      H.notNil(S.note(THOMAS, STORMWIND, 50, 50), "normal NPC stored")
+    end)
+  end)
 end)
 
 H.describe("feat/seen-npc-spots guard: NPC spawn reads go through the accessor", function()

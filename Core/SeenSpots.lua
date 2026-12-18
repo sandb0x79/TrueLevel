@@ -65,6 +65,27 @@ local function known(npcId)
   return type(row) == "table" and type(row[2]) == "table"
 end
 
+-- True when npcId gives an escort quest (DB/Escorts.lua, the quest's starter
+-- row q[9]): an escort walks away from its spawn, so where it was talked to
+-- says nothing about where it stands. Runs only on an interaction.
+local function isEscortNpc(npcId)
+  local Q = ns._QD and ns._QD.Q
+  if type(ns.Escorts) ~= "table" or type(Q) ~= "table" then
+    return false
+  end
+  for questId in pairs(ns.Escorts) do
+    local starters = Q[questId] and Q[questId][9]
+    if type(starters) == "table" then
+      for i = 1, #starters do
+        if starters[i] == npcId then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
 -- The stored spot for npcId, or nil when there is none or it is malformed.
 function SeenSpots.get(npcId)
   local t = store(false)
@@ -76,9 +97,16 @@ function SeenSpots.get(npcId)
 end
 
 -- Stores mapID, x, y (zone map, percent) as npcId's seen spot. Returns the
--- stored record, or nil when nothing was stored (unknown NPC, bad read).
+-- stored record, or nil when nothing was stored (unknown NPC, escort NPC,
+-- bad read, or the client's 0,0 for an instance or phased space).
 function SeenSpots.note(npcId, mapID, x, y, at)
   if not known(npcId) or type(mapID) ~= "number" or not validPct(x) or not validPct(y) then
+    return nil
+  end
+  if x == 0 and y == 0 then
+    return nil
+  end
+  if isEscortNpc(npcId) then
     return nil
   end
   local t = store(true)
