@@ -33,6 +33,7 @@ local files = {
   "DB/Chains.lua",
   "DB/Areas.lua",
   "DB/Triggers.lua",
+  "DB/ObjectiveAreas.lua",
   "DB/Escorts.lua",
   "DB/Caves.lua",
   "DB/Inns.lua",

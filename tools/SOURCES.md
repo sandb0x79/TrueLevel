@@ -374,6 +374,10 @@ luajit tools/build_triggers.lua --forever /tmp/qdb-src \
 
 Override hierarchy: **manual > recorded > server-db > questie**.
 
+## Objective areas: DB/ObjectiveAreas.lua (manual)
+
+`OA[questID]={"area name",uiMapID,x,y,r}`: one area per quest whose log shows objectives the data cannot place (no kill, object or item row anywhere). Written by `tools/build_objective_areas.lua` from `tools/forever_overlay.lua` `objectiveAreas`: each overlay row names the area, its map and the NPCs that stand there; the tool takes the centroid of those NPCs' spawn points in DB/Spawns.lua as the centre and their mean distance from it as the radius (at least 2.4). Re-run it after any DB/Spawns.lua rebuild. First row: From the Ashes (98221), the Angerfang Encampment from the Dragonmaw spawns 1034 to 1038 and 1057 (Wetlands 49.0, 48.3, r 4.2).
+
 ## Coordinate conversion
 
 Mangos stores ADT world coordinates: **X north, Y west, Z up**.
