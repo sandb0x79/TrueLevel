@@ -129,6 +129,20 @@ H.describe("0.17.70 log objectives the DB does not list: the class", function()
     H.isTrue(s.where and s.where.x ~= nil, "a point")
     H.isFalse(s.unlocated == true, "not unlocated")
   end)
+
+  H.it("a delivery with an open item objective (a letter) still routes to its ender", function()
+    local w = ns.Snapshot.fromTest({ level = 34, class = "WARRIOR", race = "Human", faction = "Alliance",
+      mapID = 1445, onQuest = { [DESERTERS] = { complete = false, objectives = {
+        { type = "item", text = "Letter: 0/1", numRequired = 1, numFulfilled = 0, finished = false } } } } })
+    H.isFalse(unlocated(DESERTERS, w), "not unlocated")
+    local s = Q.makeStep("complete", DESERTERS, w)
+    H.isFalse(s.unlocated == true, "not unlocated")
+    local w0 = ns.Snapshot.fromTest({ level = 34, class = "WARRIOR", race = "Human", faction = "Alliance",
+      mapID = 1445, onQuest = { [DESERTERS] = { complete = false, objectives = {} } } })
+    local e = Q.makeStep("complete", DESERTERS, w0).where
+    H.isTrue(s.where and s.where.x ~= nil, "a point")
+    H.isTrue(s.where.mapID == e.mapID and near(s.where, e.x, e.y, 0.05), "the same ender spot as with no log objective")
+  end)
 end)
 
 H.describe("0.17.70 From the Ashes aims at the Angerfang Encampment", function()
@@ -171,6 +185,19 @@ H.describe("0.17.70 From the Ashes aims at the Angerfang Encampment", function()
     local s = Q.makeStep("complete", ASHES, w)
     local ov = ns.Areas.overlayFor(s, w)
     H.eq(#ov.areas, 1)
+  end)
+
+  H.it("event-type Attack Plan objectives land on the encampment too", function()
+    local objs = ashesLog()
+    for _, o in ipairs(objs) do
+      o.type = "event"
+    end
+    local w = wetlandsWorld(objs)
+    local s = Q.makeStep("complete", ASHES, w)
+    local a = Q.objectiveArea and Q.objectiveArea(ASHES) or { x = 49.0, y = 48.3, r = 5 }
+    H.isFalse(s.noData == true, "not the no-data path")
+    H.eq(s.areaKind, "area")
+    H.isTrue(near(s.where, a.x, a.y, a.r + 0.2), "on the encampment's edge or inside")
   end)
 end)
 

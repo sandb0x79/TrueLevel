@@ -1480,7 +1480,10 @@ function Areas.applyToStep(step, world, headingWhere)
     if trig then
       return Areas.pinTrigger(step, world, trig)
     end
-    if step.fromDB then
+    -- 0.17.70: a hand-placed objective area (QuestDB.objectiveArea) wins
+    -- over the no-data path; the area branch below aims at it.
+    local hasObjArea = ns.QuestDB and ns.QuestDB.objectiveArea and ns.QuestDB.objectiveArea(step.quest)
+    if step.fromDB and not hasObjArea then
       return noDataStep(step, world, true)
     end
   end

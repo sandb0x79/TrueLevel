@@ -2529,6 +2529,11 @@ function QuestDB.unlistedObjectives(id, world)
   if ns.Escorts and ns.Escorts[id] then
     return false
   end
+  -- A delivery (giver and ender differ) routes to its ender even with an
+  -- open log objective, such as a letter it carries.
+  if QuestDB.talkToOtherNpc(id) then
+    return false
+  end
   if ns.Areas and ns.Areas.openEventOnly and ns.Areas.openEventOnly(id, world) then
     return false
   end
