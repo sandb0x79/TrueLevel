@@ -2,6 +2,9 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.75
+- The wrong-dump-map repair in the Planner (Jarl / Loose Dirt: a step whose spot is off the player's map borrows a curated guide step's spot for the same quest on this map) now borrows only from a guide step of the same kind. A level 31 priest who took Malin's Request (690) from Archmage Malin in the Stormwind mage quarter saw the turn-in step say "to Skuerto at Refuge Pointe" while its NPC, spot and arrow were the accept step's (Archmage Malin, Stormwind 39.8, 81.5). The turn-in now stays on Skuerto (Arathi 46.5, 47.0) and waits in Away while the player is in Stormwind. Tests: `tests/borrowed_where_kind_spec.lua` (red without the fix).
+
 ## 0.17.74
 - Root cause of the Musquash Root arrow (0.17.73 missed it): Targeting.openWant paired log objectives to DB items (q[19]) only when the client typed them "item", so on Forever the finished Tear of Tilloa's object O[321] (Duskwood 78.4,36.0) kept drawing the arrow. Targeting.itemObjectives now pairs by name first (Compat.itemName or the source object name), then by order only for unclaimed objectives typed item, or nil/object with no direct objects; kill, exploration, reputation and player objectives never pair by order; items are cut only when every DB item is paired. QuestDB.clearlyMultiObjective gates dropping entity-less old learned spots. noDataObjectiveName and Planner objectiveCounts use the same pairing. Verified against the player's real saved data with each label.
 

@@ -3283,6 +3283,9 @@ function Planner.mergeDB(cands, world, guide, progress)
   end
   -- If the dump put a giver on the wrong uiMap (Jarl/Loose Dirt on Barrens),
   -- reuse the curated step's Dustwallow coords for the same quest.
+  -- 0.17.75: only a guide step of the same kind lends its spot. The Malin's
+  -- Request (690) turn-in at Skuerto in Arathi took the accept step's
+  -- Stormwind spot (Archmage Malin) while the player stood in Stormwind.
   if guide and guide.steps and world and world.mapID then
     for i = 1, #cands do
       local st = cands[i].step
@@ -3292,7 +3295,7 @@ function Planner.mergeDB(cands, world, guide, progress)
         if not (st.kind == "accept" and not st.itemStart) then
           for j = 1, #guide.steps do
             local g = guide.steps[j]
-            if g.quest == st.quest and g.where and g.where.mapID == world.mapID and g.where.x then
+            if g.quest == st.quest and g.kind == st.kind and g.where and g.where.mapID == world.mapID and g.where.x then
               local copy = shallow(st)
               local where = {}
               for k, v in pairs(g.where) do

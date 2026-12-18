@@ -131,5 +131,6 @@ dofile(root .. "/tests/learn_flightpath_spec.lua")
 dofile(root .. "/tests/seen_spots_spec.lua")
 dofile(root .. "/tests/forcedone_db_spec.lua")
 dofile(root .. "/tests/learned_spot_objective_spec.lua")
+dofile(root .. "/tests/borrowed_where_kind_spec.lua")
 
 harness.summary()
