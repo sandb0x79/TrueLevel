@@ -2,6 +2,9 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.74
+- Root cause of the Musquash Root arrow (0.17.73 missed it): Targeting.openWant paired log objectives to DB items (q[19]) only when the client typed them "item", so on Forever the finished Tear of Tilloa's object O[321] (Duskwood 78.4,36.0) kept drawing the arrow. Targeting.itemObjectives now pairs by name first (Compat.itemName or the source object name), then by order only for unclaimed objectives typed item, or nil/object with no direct objects; kill, exploration, reputation and player objectives never pair by order; items are cut only when every DB item is paired. QuestDB.clearlyMultiObjective gates dropping entity-less old learned spots. noDataObjectiveName and Planner objectiveCounts use the same pairing. Verified against the player's real saved data with each label.
+
 ## 0.17.73
 - Recorder learned spots carry the objective index `o` (C_QuestLog objective order) found by comparing each objective's count with the last read (baseline seeded on accept, from the last snapshot otherwise; progress read before every early return; several risen objectives each get a spot; unsettled samples wait up to 3 QUEST_LOG_UPDATEs). Areas.openLearnedSpots keeps only spots of open objectives; old entries without `o` count only for single-objective quests. Secret objective reads are unreadable; recorder calls from quest events go through a pcall wrapper whose errors print once and list in /tl blocked; forgetQuest on removed and turned-in; resync resets after capture. Tests: `tests/learned_spot_objective_spec.lua`.
 
