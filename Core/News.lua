@@ -1,5 +1,5 @@
 --[[
-  What's new notes (0.17.78).
+  What's new notes (0.17.79).
 
   After an update, one short chat line per version the player has not seen
   yet. NOTES is the only data: add a row at the top for each release.
@@ -13,6 +13,7 @@ ns.News = News
 
 -- Newest first. One plain-words line each, player language.
 News.NOTES = {
+  { v = "0.17.79", text = "One finished quest in a far zone with nothing else for you no longer decides where you go next (Ironband Wants You! in Loch Modan). It waits until you are in that zone, or until nothing else is left. /tl why lists it as Held." },
   { v = "0.17.78", text = "Skip a whole zone: right-click the guide window and pick Skip zone, or type /tl skipzone arathi. Its quests, turn-ins and stops leave your route until you bring it back from the Skipped list or with /tl unskipzone. Quests in your log are never abandoned." },
   { v = "0.17.77", text = "Long runs for a talk-to quest are left off the route when nothing else at your level is near either end and it opens nothing you can do yet (Land Ho! in Faldir's Cove at 35). /tl why names them. Complete everything mode still shows them." },
   { v = "0.17.76", text = "When the target is in another zone the arrow now names the zone and spot next to the yards, and between Hillsbrad and Arathi it says to take the road through Thoradin's Wall. Faldir's Cove quests (Land Ho!) lead to the tunnel south of Stromgarde Keep first, not over the cliffs." },

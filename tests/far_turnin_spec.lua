@@ -294,6 +294,59 @@ H.describe("what keeps a far turn-in on the route", function()
   end)
 end)
 
+H.describe("fix/far-turnin review: a hold never strands a turn-in", function()
+  local IRONFORGE, REDRIDGE = 1455, 1433
+  local KHARANOS = { mapID = DUN_MOROGH, map = "Dun Morogh", x = 46.8, y = 52.4 }
+
+  H.it("a capital and its home zone are next door", function()
+    setup("maxxp", function()
+      local steps = { step("turnin", IRONBAND, "Ironband Wants You!", KHARANOS, 37), stvWork() }
+      H.eq(heldCount(planFor(steps, priest({ mapID = IRONFORGE, x = 50, y = 50 }, { IRONBAND }))), 0, "from the city")
+      H.eq(heldCount(planFor(steps, priest({ mapID = REDRIDGE, x = 30, y = 60 }, { IRONBAND }))), 1, "from afar")
+    end)
+  end)
+
+  H.it("no player position: nothing is held", function()
+    setup("maxxp", function()
+      local w = priest(SOUTHSHORE, { IRONBAND })
+      w.x, w.y = nil, nil
+      local cands = { { step = ironband(), index = 1 }, { step = stvWork(), index = 2 } }
+      H.eq(#P.loneTurnins(cands, w, ns.Progress.newEmpty()), 0)
+    end)
+  end)
+
+  H.it("the plan finds no other step: the turn-in leads", function()
+    setup("maxxp", function()
+      local focus = P.pickFocus
+      with(P, "pickFocus", function(world, byMap, ...)
+        if not byMap[LOCH] then
+          return nil, "none"
+        end
+        return focus(world, byMap, ...)
+      end, function()
+        local current = P.plan(guideOf({ ironband(), stvWork() }), priest(SOUTHSHORE, { IRONBAND }),
+          ns.Progress.newEmpty()).current
+        H.notNil(current, "a step")
+      end)
+    end)
+  end)
+
+  H.it("a released turn-in brings the goto that leads to it", function()
+    setup("maxxp", function()
+      local way = { id = "ft-goto", kind = "goto", title = "The dig", where = PROSPECTOR }
+      local cands = { { step = ironband(), index = 1 }, { step = way, index = 2 }, { step = stvWork(), index = 3 } }
+      local lone = P.loneTurnins(cands, priest(SOUTHSHORE, { IRONBAND }), ns.Progress.newEmpty())
+      H.eq(#lone, 1)
+      H.isTrue(lone.ids["ft-goto"] == true, "goto held")
+      local byMap = {}
+      P.releaseLoneTurnins(lone, LOCH, byMap)
+      H.eq(#byMap[LOCH], 2)
+      H.isNil(lone.ids["ft-goto"])
+      H.eq(#lone, 0)
+    end)
+  end)
+end)
+
 H.describe("crossing the zone line does not flip the route", function()
   -- The same ground on both sides of the Dun Morogh / Loch Modan line: the
   -- two map rectangles overlap there.
@@ -325,6 +378,7 @@ H.describe("crossing the zone line does not flip the route", function()
       for i = 1, 3 do
         local r = ns.Engine.resolve(guideOf(steps), priest(outside(100), { IRONBAND }), progress)
         H.eq(r.current.quest, WORK, "re-plan " .. i)
+        H.eq(#r.loneTurnins, 1, "held on re-plan " .. i)
       end
     end)
   end)

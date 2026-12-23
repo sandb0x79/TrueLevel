@@ -4473,16 +4473,23 @@ end
 -- lands beside its NPC and no follow-up to do there, waits until the
 -- player is in the zone or the route goes there for another reason.
 
+-- A capital counts as its home zone: a turn-in in Stormwind is next door
+-- from Elwynn, not a trip.
+local function homeZone(mapID)
+  local zone = Planner.zoneMapID(mapID) or mapID
+  return Planner.CITY_ZONE[zone] or zone
+end
+
 -- The zone of such a turn-in, or nil. Cheap tests first; the DB pickups of
 -- the zone are read last. An unknown distance (4000) counts as far: the
--- NPC is in another zone.
+-- NPC is in another zone. With no player position nothing is held.
 local function loneTurninZone(step, world, cands, progress, nodes)
-  if not step.quest or not step.where or not step.where.mapID then
+  if not step.quest or not step.where or not step.where.mapID or not world.x then
     return nil
   end
   local zone = Planner.zoneMapID(step.where.mapID) or step.where.mapID
   local here = Planner.zoneMapID(world.mapID) or world.mapID
-  if zone == here or Planner.isClassStep(step) or Planner.isEscortInLog(world, step.quest)
+  if homeZone(zone) == homeZone(here) or Planner.isClassStep(step) or Planner.isEscortInLog(world, step.quest)
     or Planner.timerRunning(world, step.quest) or Planner.matchesLiveNpc(step, world) then
     return nil
   end
@@ -4500,7 +4507,7 @@ local function loneTurninZone(step, world, cands, progress, nodes)
     ns.Util.maybeYield()
     local st = cands[i].step
     local m = stepMap(st)
-    if m and st.quest ~= step.quest and (Planner.zoneMapID(m) or m) == zone and worthTheTrip(st, world) then
+    if m and st.quest ~= step.quest and homeZone(m) == homeZone(zone) and worthTheTrip(st, world) then
       return nil
     end
   end
@@ -4557,6 +4564,8 @@ function Planner.loneTurnins(cands, world, progress)
       for j = 1, #list do
         if Planner.stepYards(list[j].step, world, e.step.where) <= Planner.CLUSTER_YARDS then
           list.isHeld[e] = true
+          list[j].gotos = list[j].gotos or {}
+          table.insert(list[j].gotos, e)
         end
       end
     end
@@ -4567,17 +4576,26 @@ function Planner.loneTurnins(cands, world, progress)
   return list
 end
 
--- The route goes to `focus` for another reason: its held turn-ins ride along.
+-- The route goes to `focus` for another reason: its held turn-ins ride
+-- along, and so do the gotos that lead to them.
 function Planner.releaseLoneTurnins(lone, focus, byMap)
+  local function release(entry)
+    local mapID = lone.isHeld[entry] and stepMap(entry.step)
+    if mapID then
+      byMap[mapID] = byMap[mapID] or {}
+      table.insert(byMap[mapID], entry)
+    end
+    lone.isHeld[entry] = nil
+    if entry.step.id then
+      lone.ids[entry.step.id] = nil
+    end
+  end
   for i = #lone, 1, -1 do
     local held = lone[i]
     if held.zone == focus then
-      local bucket = byMap[focus] or {}
-      byMap[focus] = bucket
-      bucket[#bucket + 1] = held.entry
-      lone.isHeld[held.entry] = nil
-      if held.step.id then
-        lone.ids[held.step.id] = nil
+      release(held.entry)
+      for j = 1, #(held.gotos or {}) do
+        release(held.gotos[j])
       end
       table.remove(lone, i)
     end
@@ -4719,7 +4737,9 @@ function Planner.bestClassStep(steps, world, current)
   return best, bestI
 end
 
-function Planner.plan(guide, world, progress, reasons)
+-- noHold: the second try of a plan that held a far turn-in and then found
+-- no step at all (see the end of this function).
+function Planner.plan(guide, world, progress, reasons, noHold)
   progress = progress or ns.Progress.newEmpty()
   -- 0.17.38: a crowd demotion whose quest is finished ends before anything
   -- reads it (sticky, first pick, crowd re-pick, the notice replay).
@@ -4760,7 +4780,7 @@ function Planner.plan(guide, world, progress, reasons)
     end
   end
   -- Held far turn-ins stay in `cands` (Away) but have no say in the zone.
-  local lone = Planner.loneTurnins(cands, world, progress)
+  local lone = noHold and { isHeld = {}, ids = {} } or Planner.loneTurnins(cands, world, progress)
   local routed = cands
   if #lone > 0 then
     routed = {}
@@ -5386,6 +5406,13 @@ function Planner.plan(guide, world, progress, reasons)
       whyPick = bindHint.step.text
       bindHint.isCurrent = true
     end
+  end
+
+  -- Last resort, asked of the plan itself: the other work counted by
+  -- loneTurnins may not be pickable (over level, crafted, demoted). A held
+  -- turn-in beats an empty window.
+  if not current and #lone > 0 then
+    return Planner.plan(guide, world, progress, reasons, true)
   end
 
   -- After every rewrite of the reason above, so it always shows.
