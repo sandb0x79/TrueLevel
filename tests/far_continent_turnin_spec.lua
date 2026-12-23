@@ -76,7 +76,10 @@ H.describe("0.17.49 a far-continent turn-in waits for this continent", function(
     H.isTrue(c.quest ~= NOTE, "current " .. describe(c))
     H.isTrue(c.kind == "turnin", "current " .. describe(c))
     H.isFalse(ns.Util.crossContinent(REDRIDGE, c.where.mapID), "current " .. describe(c))
-    H.eq(c.quest, SHOES, "current " .. describe(c))
+    -- fix/far-turnin: this was Price of Shoes (118). Its Elwynn turn-in has
+    -- no other work for level 17 in the zone, so it is held; Westfall has
+    -- quests, so the Defias Brotherhood turn-in there leads.
+    H.eq(c.quest, DEFIAS, "current " .. describe(c))
   end)
 
   H.it("Business in Auberdine (Darkshore) does not lead either", function()
