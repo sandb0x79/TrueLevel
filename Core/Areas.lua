@@ -1841,9 +1841,15 @@ function Areas.caveAt(mapID, x, y)
   end
   for i = 1, #ns.Caves do
     local c = ns.Caves[i]
-    local b = c.box
-    if c.mapID == mapID and x >= b.x1 and x <= b.x2 and y >= b.y1 and y <= b.y2 then
-      return c
+    if c.mapID == mapID then
+      -- One box, or a list for a way in with parts (tunnel, then cove).
+      local list = c.boxes or { c.box }
+      for j = 1, #list do
+        local b = list[j]
+        if x >= b.x1 and x <= b.x2 and y >= b.y1 and y <= b.y2 then
+          return c
+        end
+      end
     end
   end
   return nil

@@ -96,6 +96,13 @@ function Arrow:create()
   obj:SetJustifyH("CENTER")
   self.obj = obj
 
+  -- Road hint line under the caption (Arrow:setRoad).
+  local road = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  road:SetPoint("TOP", obj, "BOTTOM", 0, -1)
+  road:SetTextColor(0.7, 0.7, 0.66)
+  road:SetJustifyH("CENTER")
+  self.road = road
+
   local elapsed = 0
   f:SetScript("OnUpdate", function(_, dt)
     -- Arrival spin runs every frame but costs a SetTexCoord only when the
@@ -903,7 +910,7 @@ function Arrow:showCorpse()
   end
 end
 
-function Arrow:tick()
+function Arrow:tickBody()
   if not self.frame or not self.frame:IsShown() then
     return
   end
@@ -957,7 +964,7 @@ function Arrow:tick()
   end
   local caption = step.travelCaption or ns.Display.arrowObjective(step, self.world)
   if step.caveEntrance then
-    caption = "Cave entrance" .. ((caption and caption ~= "") and (": " .. caption) or "")
+    caption = (step.caveEntrance.arrowPrefix or "Cave entrance") .. ((caption and caption ~= "") and (": " .. caption) or "")
   end
   -- 0.16.8: escort, in-area and off-map never show the arrival spin.
   if step.follow or step.inArea or not x then
@@ -1043,15 +1050,45 @@ function Arrow:tick()
     return
   end
   local distText = ""
+  -- The place a target in another zone is in ("Arathi Highlands 21.0, 75.0"),
+  -- for the step actually aimed at (the cave mouth copy when that applies).
+  local place = ns.Display.arrowPlace(step, usedMap)
   if yards then
     distText = ns.Display.arrowDistance(step, yards, self.world)
     if distText and distText:find("/tl skip", 1, true) then
       self.tex:SetAlpha(0.35)
+    elseif place then
+      distText = distText .. "  ·  " .. place
     end
   elseif not sameMap then
-    distText = step.where.map or ns.L["OTHER_ZONE"] or "other zone"
+    distText = place or step.where.map or ns.L["OTHER_ZONE"] or "other zone"
   end
+  -- A road hint under the caption, only with no travel advice on the step.
+  self.roadNext = ns.Display.roadLine(step, usedMap)
   self:setTexts(distText, caption, notice)
+end
+
+-- The road hint line under the caption. Shown only with captions on, and
+-- written only when the text changes (tick-cheap).
+function Arrow:setRoad(text)
+  if not self:captionEnabled() then
+    text = nil
+  end
+  if text == self.roadShown then
+    return
+  end
+  self.roadShown = text
+  if self.road then
+    self.road:SetText(text or "")
+  end
+end
+
+-- One tick: the body below sets self.roadNext on the main path only, so
+-- every other path (corpse, escort, in area, unverified) clears the line.
+function Arrow:tick()
+  self.roadNext = nil
+  self:tickBody()
+  self:setRoad(self.roadNext)
 end
 
 function Arrow:debugLines()

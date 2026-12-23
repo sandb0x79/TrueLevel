@@ -358,6 +358,31 @@ function Travel.passBetween(mapA, mapB)
   return nil
 end
 
+-- Road hints: text only, for a run between two zones that no straight line
+-- describes. No coordinates on purpose: we have no verified gate spots, so
+-- the arrow and the window say which road to take and nothing is aimed at.
+-- Each row joins two sets of zones, both directions.
+Travel.ROADS = {
+  { sideA = { [1424] = true, [1416] = true }, sideB = { [1417] = true },
+    text = "Take the road through Thoradin's Wall" },
+}
+
+-- The road hint for a run from fromMap to toMap, or nil (same zone, no row).
+-- Zone-normalized so a subzone map counts as its zone. Pure table reads.
+function Travel.roadHint(fromMap, toMap)
+  if not fromMap or not toMap then
+    return nil
+  end
+  local za, zb = zoneOf(fromMap), zoneOf(toMap)
+  for i = 1, #Travel.ROADS do
+    local r = Travel.ROADS[i]
+    if (r.sideA[za] and r.sideB[zb]) or (r.sideB[za] and r.sideA[zb]) then
+      return r.text
+    end
+  end
+  return nil
+end
+
 -- Yards on foot: the straight line, or through the pass between the two
 -- zones when one is listed. Nil when the distance is unknown.
 function Travel.runYards(mapA, ax, ay, mapB, bx, by)

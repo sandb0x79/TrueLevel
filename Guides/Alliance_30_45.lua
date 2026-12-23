@@ -555,7 +555,7 @@ ns.Registry.register({
 
     -- Faldir's Cove
     S("a30-goto-faldir", "goto", nil, "Faldir's Cove",
-      "Drop down the cave west of Stromgarde (ramp at ~21,75) into Faldir's Cove.",
+      "Take the tunnel south of Stromgarde Keep (entrance at ~21,75) into Faldir's Cove.",
       FALDIR, { arrive = true, arriveRadius = 4 }),
     S("a30-663-a", "accept", 663, "Land Ho!",
       "Accept Land Ho! from Lolo the Lookout.", FALDIR, Vq(30)),
