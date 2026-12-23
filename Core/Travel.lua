@@ -746,7 +746,7 @@ function Travel.bindSuggestion(world, progress, cands, focus)
     return nil
   end
   local here = P.zoneMapID and P.zoneMapID(world.mapID) or world.mapID
-  if not here or here ~= focus then
+  if not here or here ~= focus or P.zoneIsSkipped(here) then
     return nil
   end
   if world.bindMapID and world.bindMapID == here then

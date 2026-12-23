@@ -1630,6 +1630,14 @@ function Planner.escortStep(world, progress)
   return nil
 end
 
+-- True while this log quest's timer runs and the quest has not failed.
+function Planner.timerRunning(world, questID)
+  local timers = world and world.questTimers
+  local left = type(timers) == "table" and questID and timers[questID]
+  local q = questID and world and world.onQuest and world.onQuest[questID]
+  return q ~= nil and not q.failed and type(left) == "number" and left > 0
+end
+
 -- 0.17.31 timed quests. A quest whose timer is running (world.questTimers,
 -- questID -> seconds left) outranks every other step until the timer runs
 -- out, the quest fails or it is turned in: its turn-in when the log says
@@ -1640,10 +1648,9 @@ function Planner.timedQuestIds(world, progress)
   if type(timers) ~= "table" or not world.onQuest then
     return ids
   end
-  for id, left in pairs(timers) do
-    local q = world.onQuest[id]
+  for id in pairs(timers) do
     local skipped = progress and progress.skippedQuests and progress.skippedQuests[id]
-    if q and not q.failed and not skipped and type(left) == "number" and left > 0 then
+    if not skipped and Planner.timerRunning(world, id) then
       ids[#ids + 1] = id
     end
   end
@@ -2924,6 +2931,171 @@ function Planner.zoneMapID(mapID)
   return mapID
 end
 
+-- Skipped zones (/tl skipzone, TrueLevelCharDB.skippedZones): the player
+-- took a whole zone off the route until they put it back. One predicate,
+-- Planner.skippedZoneOf, is asked by every place that offers route work.
+-- Travelling through a skipped zone (flights, roads, boats) is not work and
+-- is never asked about.
+
+-- The zone a map belongs to when it is one the player can skip, or nil.
+function Planner.knownZone(mapID)
+  local z = Planner.zoneMapID(mapID)
+  local names = ns._QD and ns._QD.mapName
+  return z and names and names[z] and z or nil
+end
+
+function Planner.zoneName(zone)
+  return (ns.QuestDB and ns.QuestDB.mapName(zone)) or (ns.Compat and ns.Compat.mapName(zone))
+    or ("map " .. tostring(zone))
+end
+
+-- The skipped zone this map lies in, or nil. Subzone maps walk C_Map
+-- parents, so the answer is kept per map for one resolve.
+function Planner.zoneIsSkipped(mapID)
+  local zones = ns.Progress.skippedZones()
+  if not mapID or next(zones) == nil then
+    return nil
+  end
+  local memo = ns.Util.memo("skipZoneMap")
+  local z = memo and memo[mapID]
+  if not z then
+    z = Planner.zoneMapID(mapID) or mapID
+    if memo then
+      memo[mapID] = z
+    end
+  end
+  return zones[z] and z or nil
+end
+
+-- The skipped zone a pickup belongs to: the giver's (`where`), else the one
+-- its objective is known to be in. An unknown objective skips nothing.
+function Planner.pickupZoneSkipped(questID, where, world)
+  local z = Planner.zoneIsSkipped(where and where.mapID)
+  if z or not questID or not ns.QuestDB or next(ns.Progress.skippedZones()) == nil then
+    return z
+  end
+  local memo = ns.Util.memo("skipZoneObjective")
+  local map = memo and memo[questID]
+  if map == nil then
+    local obj = ns.QuestDB.objectiveWhere(questID, world)
+    map = obj and obj.mapID or false
+    if memo then
+      memo[questID] = map
+    end
+  end
+  return Planner.zoneIsSkipped(map or nil)
+end
+
+-- The skipped zone that takes this step off the route, or nil. Kept anyway:
+-- the NPC in front of you, a quest with a running timer and an escort in
+-- progress.
+function Planner.skippedZoneOf(step, world)
+  if not step or next(ns.Progress.skippedZones()) == nil then
+    return nil
+  end
+  local z
+  if step.kind == "accept" then
+    z = Planner.pickupZoneSkipped(step.quest, step.where, world)
+  else
+    z = Planner.zoneIsSkipped(stepMap(step))
+  end
+  if not z or Planner.timerRunning(world, step.quest)
+    or (step.quest and Planner.escortObjective(world, step.quest))
+    or Planner.matchesLiveNpc(step, world) then
+    return nil
+  end
+  return z
+end
+
+-- What the skipped zones took off the route: a list of
+-- { mapID, name, quests }, one per zone, for /tl why and the empty window.
+function Planner.noteZoneSkip(list, zone, step)
+  local e
+  for i = 1, #list do
+    if list[i].mapID == zone then
+      e = list[i]
+    end
+  end
+  if not e then
+    e = { mapID = zone, name = Planner.zoneName(zone), quests = 0, seen = {} }
+    list[#list + 1] = e
+  end
+  if step.quest and not e.seen[step.quest] then
+    e.seen[step.quest] = true
+    e.quests = e.quests + 1
+  end
+end
+
+-- Takes every step of a skipped zone off the route. Filters `cands` in
+-- place and returns the list above.
+function Planner.dropSkippedZones(cands, world)
+  local list = {}
+  if next(ns.Progress.skippedZones()) == nil then
+    return list
+  end
+  local n = #cands
+  local kept = 0
+  for i = 1, n do
+    ns.Util.maybeYield()
+    local e = cands[i]
+    local zone = Planner.skippedZoneOf(e.step, world)
+    if zone then
+      Planner.noteZoneSkip(list, zone, e.step)
+    else
+      kept = kept + 1
+      cands[kept] = e
+    end
+  end
+  for i = n, kept + 1, -1 do
+    cands[i] = nil
+  end
+  return list
+end
+
+-- /tl why: "Zone skipped: Arathi Highlands (5 quests)", or nil.
+function Planner.zoneSkipWhy(list)
+  local bits = {}
+  for i = 1, #(list or {}) do
+    local e = list[i]
+    bits[i] = e.name .. (e.quests > 0 and (" (" .. e.quests .. (e.quests == 1 and " quest)" or " quests)")) or "")
+  end
+  if #bits == 0 then
+    return nil
+  end
+  table.sort(bits)
+  return "Zone skipped: " .. table.concat(bits, ", ")
+end
+
+-- Letters only and no leading "The", so "barrens" and "ungoro" both work.
+local function zoneKey(name)
+  return (tostring(name):lower():gsub("^%s*the%s+", ""):gsub("[^%a]", ""))
+end
+
+-- The zone a typed name means: the whole name, else a prefix only one zone
+-- has. `only` (optional, a set of zone ids) limits the search. Returns the
+-- zone, or nil and the sorted names of the zones that fit.
+function Planner.findZone(text, only)
+  local want = zoneKey(text)
+  local hits, fits = {}, {}
+  if want == "" then
+    return nil, fits
+  end
+  for zone, name in pairs(ns._QD and ns._QD.mapName or {}) do
+    if not only or only[zone] then
+      local key = zoneKey(name)
+      if key == want then
+        return zone, { name }
+      end
+      if key:sub(1, #want) == want then
+        hits[#hits + 1] = zone
+        fits[#fits + 1] = name
+      end
+    end
+  end
+  table.sort(fits)
+  return #hits == 1 and hits[1] or nil, fits
+end
+
 -- Ready turn-ins, vendor buys, and on-level completes in this zone. These
 -- must beat cross-zone travel; optional unverified pickups do not qualify.
 -- 0.17.54: a solo elite (Planner.isSoloElite) is not stay-work unless
@@ -3421,7 +3593,8 @@ function Planner.recommendZones(world, guide, skipMap)
   local cap = Planner.overLevelLimit()
   for i = 1, #hubs do
     local h = hubs[i]
-    if h.mapID ~= skipMap and h.mapID ~= here and player + 2 >= h.lo and player <= h.hi + 2 then
+    if h.mapID ~= skipMap and h.mapID ~= here and player + 2 >= h.lo and player <= h.hi + 2
+      and not Planner.zoneIsSkipped(h.mapID) then
       local ids = ns.QuestDB and ns.QuestDB.zoneQuests and ns.QuestDB.zoneQuests(h.mapID)
       local n, xp = 0, 0
       if ids then
@@ -3797,7 +3970,7 @@ function Planner.zoneDoneStep(world, guide, byMap, current, droppedZone, eliteOk
   return {
     id = "tl-zone-done-" .. tostring(here),
     kind = "goto",
-    title = hereName .. " done for your level",
+    title = hereName .. (Planner.zoneIsSkipped(here) and " skipped" or " done for your level"),
     text = "Go to " .. dest .. (leg and (": " .. leg) or "") .. (why and ("\n" .. why) or ""),
     why = why,
     legCaption = "Go to " .. place,
@@ -4014,7 +4187,8 @@ local function opensFitQuest(id, world, skippedQuests)
         othersDone = false
       end
     end
-    if othersDone and not skippedQuests[nextId] and questFits(nextId, world) then
+    if othersDone and not skippedQuests[nextId] and questFits(nextId, world)
+      and not Planner.pickupZoneSkipped(nextId, ns.QuestDB.starterWhere(nextId, world), world) then
       return true
     end
   end
@@ -4058,7 +4232,7 @@ local function pickupSpotsOn(mapID, world, skippedQuests)
       and not (ns.Availability and ns.Availability.pickupGone and ns.Availability.pickupGone(id, world))
       and Planner.levelBand({ kind = "accept", quest = id, qlevel = Q.row(id)[2] }, world) ~= "green" then
       local where = Q.starterWhere(id, world)
-      if where and where.x then
+      if where and where.x and not Planner.pickupZoneSkipped(id, where, world) then
         out[#out + 1] = where
       end
     end
@@ -4224,8 +4398,9 @@ end
 
 -- Own-class pickups anywhere (QuestDB.classOffers) that the candidate list
 -- does not already hold and that are not skipped. Product guides only,
--- like mergeDB: tiny unit-test guides stay on their own steps.
-function Planner.classOffers(world, progress, cands, guide)
+-- like mergeDB: tiny unit-test guides stay on their own steps. An offer in
+-- a skipped zone is left out and noted on `zoneSkips` (optional).
+function Planner.classOffers(world, progress, cands, guide, zoneSkips)
   if not world or not isProductGuide(guide) or not Planner.includeClassQuests()
     or not ns.QuestDB or not ns.QuestDB.classOffers then
     return {}
@@ -4236,7 +4411,12 @@ function Planner.classOffers(world, progress, cands, guide)
     local st = all[i]
     if not ns.Engine.stepDismissed(progress, st.id) and not hasQuestKind(cands, st.quest, "accept")
       and Planner.isActionable(st, world, "need-accept", progress) then
-      out[#out + 1] = st
+      local zone = Planner.skippedZoneOf(st, world)
+      if not zone then
+        out[#out + 1] = st
+      elseif zoneSkips then
+        Planner.noteZoneSkip(zoneSkips, zone, st)
+      end
     end
   end
   return out
@@ -4365,10 +4545,12 @@ function Planner.plan(guide, world, progress, reasons)
   local lowCut = Planner.dropSkipped(cands, world, progress)
   Planner.dropOtherClass(cands, world)
   phase()
+  local zoneSkips = Planner.dropSkippedZones(cands, world)
+  phase()
   local farErrands = Planner.dropFarErrands(cands, world, progress)
   phase()
   local hereZone = world and (Planner.zoneMapID(world.mapID) or world.mapID)
-  local classOffers = Planner.joinClassOffers(Planner.classOffers(world, progress, cands, guide), cands, hereZone)
+  local classOffers = Planner.joinClassOffers(Planner.classOffers(world, progress, cands, guide, zoneSkips), cands, hereZone)
   phase()
   local backbone = Planner.backbone(guide)
   if #backbone == 0 or (guide and guide.synthetic) then
@@ -5023,6 +5205,7 @@ function Planner.plan(guide, world, progress, reasons)
     later = later,
     grey = greyInLog,
     farErrands = farErrands,
+    zoneSkips = zoneSkips,
     mode = focus and "zone" or "linear",
     whyPick = whyPick,
     whyList = whyList,

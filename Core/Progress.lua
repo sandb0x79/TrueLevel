@@ -112,6 +112,9 @@ function Progress.defaultsChar()
     -- 0.8.0: flight nodes this character can fly to (Travel.key -> true).
     -- The learned bind (db.bind) has no default; old saves load without it.
     knownTaxi = {},
+    -- Zones taken off the route (/tl skipzone): zone mapID -> true. Per
+    -- character, so it holds whichever guide is active.
+    skippedZones = {},
     -- 0.12.0 leveling timer (Core/Timer.lua): seconds per level, ding
     -- timestamps, partial marks, and the level clock that is running.
     timer = { levels = {}, dings = {}, partial = {} },
@@ -196,10 +199,51 @@ function Progress.saveGuide(guideId, progress)
   db.currentGuideId = guideId
 end
 
+-- The zones this character skips, { [zone mapID] = true }. Read only.
+local NO_ZONES = {}
+
+function Progress.skippedZones()
+  local db = ns.charDB or TrueLevelCharDB
+  local zones = db and db.skippedZones
+  return type(zones) == "table" and zones or NO_ZONES
+end
+
+-- Skip or restore one zone. A restored zone also leaves every guide's undo
+-- stack, so /tl undo never spends a press on it.
+function Progress.setZoneSkipped(zone, on)
+  local db = ns.charDB or TrueLevelCharDB
+  if not db or not zone then
+    return
+  end
+  if type(db.skippedZones) ~= "table" then
+    db.skippedZones = {}
+  end
+  db.skippedZones[zone] = on and true or nil
+  if on then
+    return
+  end
+  for _, g in pairs(db.guides or {}) do
+    local order = g.skipOrder or {}
+    for i = #order, 1, -1 do
+      if order[i].scope == "zone" and order[i].zone == zone then
+        table.remove(order, i)
+      end
+    end
+  end
+end
+
+-- /tl reset: the guide's skips and marks, and the skipped zones with them.
 function Progress.resetGuide(guideId)
   local db = ns.charDB or TrueLevelCharDB
   if not db then
     return
+  end
+  local zones = {}
+  for zone in pairs(Progress.skippedZones()) do
+    zones[#zones + 1] = zone
+  end
+  for i = 1, #zones do
+    Progress.setZoneSkipped(zones[i], false)
   end
   db.guides = db.guides or {}
   db.guides[guideId] = emptyGuide()

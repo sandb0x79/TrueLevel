@@ -38,7 +38,7 @@ CurseForge flavor: **Forever**. Game version **1.60.1**, interface **16001**.
 - A leveling timer (`Lv 34: 41m | 12.3k XP/h | next in 52m`) and a mount savings tracker from level 30.
 - Log cleanup: `/tl cleanup` lists quests your route will not use and lets you abandon them.
 - Party sync: TrueLevel users in your party see each other's current quest and who still needs what. Off in raids; turn it off in Settings.
-- Skip anything, with an Undo button. `/tl skipped` lists what you skipped.
+- Skip anything, even a whole zone, with an Undo button. `/tl skipped` lists what you skipped.
 - Your settings and skipped quests can move to another PC (see below).
 
 Everything is configurable under **Options > AddOns > TrueLevel**, and every option's tooltip names its slash command.
@@ -50,8 +50,9 @@ Everything is configurable under **Options > AddOns > TrueLevel**, and every opt
 | `/tl` | Show or hide the window |
 | `/tl why` | Why this step was picked, and the runners-up |
 | `/tl skip` | Skip the current quest (`/tl skipstep` skips just this step) |
+| `/tl skipzone` | Take a whole zone off your route: this step's zone, or `/tl skipzone <name>` (also in the right-click menu). `/tl unskipzone <name>` puts it back |
 | `/tl undo` | Undo the last skip |
-| `/tl skipped` | List skipped quests; `/tl unskip <n>` brings one back |
+| `/tl skipped` | List skipped quests and zones; `/tl unskip <n>` brings one back |
 | `/tl next` / `/tl prev` | Mark this step done / go back a step |
 | `/tl resync` | Recompute everything from your quest log |
 | `/tl cleanup` | Quests in your log the route will not use |
@@ -74,7 +75,7 @@ Troubleshooting commands (`/tl probe`, `/tl apicheck`, `/tl debug`, `/tl perf` a
 
 On the old PC, type `/tl profile export`, press Ctrl+C on the highlighted text and get it to the new PC however you like. There, log in the same character, type `/tl profile import`, paste with Ctrl+V and press Import.
 
-It carries your settings, skipped quests and "not offered" marks. It does not carry the window position, leveling timer history or recorded data. A damaged or edited string is refused and nothing changes, and an import never unskips anything.
+It carries your settings, skipped quests, skipped zones and "not offered" marks. It does not carry the window position, leveling timer history or recorded data. A damaged or edited string is refused and nothing changes, and an import never unskips anything.
 
 ## Privacy
 

@@ -10,6 +10,8 @@ local function printHelp()
   ns.print("  /tl prev         previous step")
   ns.print("  /tl skip         skip the current quest (pickup, objectives, turn-in)")
   ns.print("  /tl skipstep     skip only this step (old behavior)")
+  ns.print("  /tl skipzone     take a whole zone off the route (this step's zone, or /tl skipzone <name>)")
+  ns.print("  /tl unskipzone   list skipped zones; /tl unskipzone <name> puts one back")
   ns.print("  /tl unskip       undo the last skip / unavailable mark")
   ns.print("  /tl undo         same as unskip: revert the last skip")
   ns.print("  /tl skipped      list skips; /tl unskip <n> unskips entry n")
@@ -158,6 +160,45 @@ function ns.Slash.probeLines()
   return out
 end
 
+-- /tl skipzone [name] and /tl unskipzone [name]. A name that fits no zone,
+-- or several, changes nothing.
+function ns.Slash.skipZone(name)
+  if name == "" then
+    ns.App:skipZone(ns.App:zoneToSkip())
+    return
+  end
+  local zone, fits = ns.Planner.findZone(name)
+  if zone then
+    ns.App:skipZone(zone)
+  elseif #fits > 1 then
+    ns.print('"' .. name .. '" fits several zones: ' .. table.concat(fits, ", ") .. ". Type more of the name.")
+  else
+    ns.print('No zone called "' .. name .. '".')
+  end
+end
+
+function ns.Slash.unskipZone(name)
+  local skipped = ns.Progress.skippedZones()
+  if name == "" then
+    local names = {}
+    for zone in pairs(skipped) do
+      names[#names + 1] = ns.Planner.zoneName(zone)
+    end
+    table.sort(names)
+    ns.print(#names == 0 and "No zones skipped."
+      or ("Skipped zones: " .. table.concat(names, ", ") .. ". /tl unskipzone <name> puts one back."))
+    return
+  end
+  local zone, fits = ns.Planner.findZone(name, skipped)
+  if zone then
+    ns.App:unskipZone(zone)
+  elseif #fits > 1 then
+    ns.print('"' .. name .. '" fits several skipped zones: ' .. table.concat(fits, ", ") .. ". Type more of the name.")
+  else
+    ns.print('"' .. name .. '" is not a skipped zone. /tl unskipzone lists them.')
+  end
+end
+
 function ns.Slash.run(msg)
   msg = ns.Util.trim(msg or "")
   local cmd, rest = msg:match("^(%S+)%s*(.*)$")
@@ -175,6 +216,10 @@ function ns.Slash.run(msg)
     ns.App:skip()
   elseif cmd == "skipstep" then
     ns.App:skipStep()
+  elseif cmd == "skipzone" then
+    ns.Slash.skipZone(ns.Util.trim(rest or ""))
+  elseif cmd == "unskipzone" then
+    ns.Slash.unskipZone(ns.Util.trim(rest or ""))
   elseif cmd == "unskip" then
     local n = tonumber(rest)
     if n then
@@ -271,6 +316,7 @@ function ns.Slash.run(msg)
     ns.print("Debug " .. (ns.debug and "on" or "off"))
   elseif cmd == "why" then
     local result = ns.App and ns.App:resolve("why")
+    local zoneLine = ns.Planner and ns.Planner.zoneSkipWhy(result and result.zoneSkips)
     local whyList = result and result.whyList
     if (not whyList or #whyList == 0) and ns.Planner and ns.lastWorld then
       local guide = ns.App and ns.App:activeGuide()
@@ -284,6 +330,9 @@ function ns.Slash.run(msg)
     end
     if result and result.whyPick and result.whyPick ~= "" then
       ns.print(result.whyPick)
+    end
+    if zoneLine then
+      ns.print(zoneLine)
     end
     -- Pickups set aside because the giver opened no window at all.
     local emptyLines = ns.Availability and ns.Availability.formatNoDialogue

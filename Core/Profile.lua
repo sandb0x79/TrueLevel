@@ -15,19 +15,20 @@
     s<key>=t<text>        text setting, every byte outside [A-Za-z0-9._-]
                           written as %XX
     q<guideId>=<id>,<id>  the skipped quests of one guide
+    z=<mapId>,<mapId>     the skipped zones (only when there are any)
     m<questId>=<reason>,<npc>,<level>,<via>   one not-offered mark
 
   Contents: TrueLevelAccountDB.settings minus Profile.EXCLUDED (machine
   specific), this character's skippedQuests per guide (each set goes back
-  to its own guide), and this character's not-offered marks
-  (TrueLevelCharDB.unavailable).
+  to its own guide), its skipped zones (TrueLevelCharDB.skippedZones) and
+  its not-offered marks (TrueLevelCharDB.unavailable).
 
   Import is strict. decode() validates everything before anything changes:
   a bad prefix, checksum or record, a text value with "|" or a control
   byte, or more than MAX_SKIPS skips or MAX_MARKS marks fails the whole
   string. Inside a good string, unknown keys, values whose type differs
-  from the default, quest ids missing from the quest DB and guide ids
-  TrueLevel does not know are dropped and counted. apply() sends every
+  from the default, quest ids missing from the quest DB, and guide ids and
+  zones TrueLevel does not know are dropped and counted. apply() sends every
   setting through Settings.set (so clamps apply) and only ever adds skips
   and marks, never clears them. Import is refused in combat, and every
   automation setting it changes is printed with its old and new value.
@@ -175,7 +176,12 @@ end
 function Profile.collect(accountDB, charDB)
   local defaults = Profile.defaults()
   local saved = accountDB and accountDB.settings or {}
-  local data = { settings = {}, skips = {}, marks = {} }
+  local data = { settings = {}, skips = {}, marks = {}, zones = {} }
+  for zone, on in pairs(charDB and type(charDB.skippedZones) == "table" and charDB.skippedZones or {}) do
+    if on and type(zone) == "number" then
+      data.zones[zone] = true
+    end
+  end
   for k, def in pairs(defaults) do
     local v = saved[k]
     if type(v) ~= type(def) then
@@ -245,6 +251,10 @@ function Profile.encode(data)
       records[#records + 1] = "q" .. guideIds[i] .. "=" .. table.concat(ids, ",")
     end
   end
+  local zones = sortedKeys(data.zones or {})
+  if #zones > 0 then
+    records[#records + 1] = "z=" .. table.concat(zones, ",")
+  end
   local marks = sortedKeys(data.marks or {})
   for i = 1, #marks do
     local m = data.marks[marks[i]]
@@ -284,7 +294,7 @@ function Profile.decode(s)
   end
 
   local defaults = Profile.defaults()
-  local data = { settings = {}, skips = {}, marks = {}, ignored = 0 }
+  local data = { settings = {}, skips = {}, marks = {}, zones = {}, ignored = 0 }
   local bad, tooMany
   local nSkips, nMarks = 0, 0
   for rec in string.gmatch(body, "[^;]+") do
@@ -350,6 +360,20 @@ function Profile.decode(s)
         tooMany = "skipped quests"
         break
       end
+    elseif tag == "z" then
+      local list = string.match(rec, "^z=([%d,]+)$")
+      if not list then
+        bad = rec
+        break
+      end
+      for id in string.gmatch(list, "[^,]+") do
+        local zone = tonumber(id)
+        if ns.QuestDB.mapName(zone) then
+          data.zones[zone] = true
+        else
+          data.ignored = data.ignored + 1
+        end
+      end
     elseif tag == "m" then
       local qs, reason, npc, level, via = string.match(rec, "^m(%d+)=([%w%-]+),(%d+),(%d+),([%w%-]*)$")
       local id = qs and validQuestId(qs)
@@ -393,14 +417,17 @@ end
 --   progressFor(guideId)   that guide's progress table, or nil when it
 --                          cannot be reached (optional)
 --   unavailable            the character's not-offered marks (optional)
+--   skippedZones           the character's skipped zones (optional)
 --   confirmed              quests this character has seen offered (optional)
 -- Returns settings changed, skips added, marks added, and info:
 --   info.changes          list of { key, from, to } for changed settings
 --   info.unreachedGuides  guides whose skips had no progress table
+--   info.zones            zones added
+--   info.zonesUnreached   true when zones came in but had nowhere to go
 --   info.marksUnreached   true when marks came in but had nowhere to go
 function Profile.apply(data, target)
   local nSettings, nSkips, nMarks = 0, 0, 0
-  local info = { changes = {}, unreachedGuides = 0, marksUnreached = false }
+  local info = { changes = {}, unreachedGuides = 0, marksUnreached = false, zones = 0, zonesUnreached = false }
   local keys = sortedKeys(data.settings or {})
   for i = 1, #keys do
     local key = keys[i]
@@ -424,6 +451,14 @@ function Profile.apply(data, target)
       end
     else
       info.unreachedGuides = info.unreachedGuides + 1
+    end
+  end
+  for zone in pairs(data.zones or {}) do
+    if not target.skippedZones then
+      info.zonesUnreached = true
+    elseif not target.skippedZones[zone] then
+      target.skippedZones[zone] = true
+      info.zones = info.zones + 1
     end
   end
   local marks, confirmed = target.unavailable, target.confirmed or {}
@@ -468,6 +503,7 @@ function Profile.import(s)
   local charDB = ns.charDB or TrueLevelCharDB
   if charDB then
     charDB.unavailable = charDB.unavailable or {}
+    charDB.skippedZones = charDB.skippedZones or {}
     charDB.confirmed = charDB.confirmed or {}
   end
   local nSettings, nSkips, nMarks, info = Profile.apply(data, {
@@ -484,6 +520,7 @@ function Profile.import(s)
     end,
     unavailable = charDB and charDB.unavailable,
     confirmed = charDB and charDB.confirmed,
+    skippedZones = charDB and charDB.skippedZones,
   })
   if ns.SettingsUI and ns.SettingsUI.refreshAll then
     ns.SettingsUI.refreshAll()
@@ -496,6 +533,11 @@ function Profile.import(s)
     msg = msg .. string.format(", but the skipped quests of %d guides were NOT imported (this character's progress could not be reached)", info.unreachedGuides)
   else
     msg = msg .. string.format(", %d skipped quests", nSkips)
+  end
+  if info.zonesUnreached then
+    msg = msg .. ", and the skipped zones were NOT imported (this character's data could not be reached)"
+  elseif info.zones > 0 then
+    msg = msg .. string.format(", %d skipped zone%s", info.zones, info.zones == 1 and "" or "s")
   end
   if info.marksUnreached then
     msg = msg .. ", and the not-offered marks were NOT imported (this character's data could not be reached)"

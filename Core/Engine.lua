@@ -657,6 +657,31 @@ function Engine.resolve(guide, world, progress)
   return unpack(res, 2, #res)
 end
 
+-- The skipped zone that takes this step off the route, or nil.
+local function zoneSkipped(step, world)
+  return ns.Planner and ns.Planner.skippedZoneOf(step, world) or nil
+end
+
+-- The first two open steps of the plain guide walk that drop(step) lets
+-- through, and the index of the first.
+local function openSteps(guide, world, progress, reasons, drop)
+  local first, firstIndex
+  for i = 1, #guide.steps do
+    ns.Util.maybeYield()
+    local step = guide.steps[i]
+    local why = reasons[i]
+    if type(why) == "string" and why:sub(1, 5) == "need-"
+      and not Engine.waitsOnSkipped(step, world, progress, guide)
+      and not Engine.skillOnlyStep(step, world) and not drop(step) then
+      if first then
+        return first, firstIndex, step
+      end
+      first, firstIndex = step, i
+    end
+  end
+  return first, firstIndex, nil
+end
+
 resolveInner = function(guide, world, progress)
   progress = progress or ns.Progress.newEmpty()
   progress.skipped = progress.skipped or {}
@@ -694,33 +719,36 @@ resolveInner = function(guide, world, progress)
   end
 
   local planned
+  local zoneSkips = {}
   if world.mapID and ns.Planner then
     planned = ns.Planner.plan(guide, world, progress, reasons)
-    if planned and planned.current then
-      current = planned.current
-      currentIndex = planned.index
-      nextStep = planned.next
-    elseif current and planned and planned.farErrands and planned.farErrands.ids
-      and planned.farErrands.ids[current.id] then
-      -- The plan picked nothing and the plain walk stands on an errand it
-      -- left off the route: walk on to the next open steps. With none
-      -- left the errand stays.
-      local ids = planned.farErrands.ids
-      local first, firstIndex, second
-      for i = currentIndex + 1, #guide.steps do
-        local step = guide.steps[i]
-        local why = reasons[i]
-        if type(why) == "string" and why:sub(1, 5) == "need-" and not ids[step.id]
-          and not Engine.waitsOnSkipped(step, world, progress, guide)
-          and not Engine.skillOnlyStep(step, world) then
-          if first then
-            second = step
-            break
-          end
-          first, firstIndex = step, i
+    zoneSkips = planned and planned.zoneSkips or zoneSkips
+  end
+  if planned and planned.current then
+    current = planned.current
+    currentIndex = planned.index
+    nextStep = planned.next
+  elseif current then
+    -- The plan picked nothing, so the plain walk leads. It obeys what the
+    -- plan left off the route: a far errand stays only when nothing else is
+    -- open, a step of a skipped zone never does.
+    local farIds = planned and planned.farErrands and planned.farErrands.ids or {}
+    local anyZone = next(ns.Progress.skippedZones()) ~= nil
+    if anyZone or farIds[current.id] then
+      local function inSkippedZone(step)
+        local zone = zoneSkipped(step, world)
+        if zone then
+          ns.Planner.noteZoneSkip(zoneSkips, zone, step)
         end
+        return zone ~= nil
       end
-      if first then
+      local first, firstIndex, second = openSteps(guide, world, progress, reasons, function(step)
+        return farIds[step.id] or inSkippedZone(step)
+      end)
+      if not first and anyZone then
+        first, firstIndex, second = openSteps(guide, world, progress, reasons, inSkippedZone)
+      end
+      if first or anyZone then
         current, currentIndex, nextStep = first, firstIndex, second
       end
     end
@@ -745,7 +773,8 @@ resolveInner = function(guide, world, progress)
   local displayNext = nextStep
   if progress.pinnedStepId then
     local pin, pinIndex = Engine.findStep(guide, progress.pinnedStepId)
-    if pin and Engine.isApplicable(pin, world) and Engine.questStepLive(pin, world) then
+    if pin and Engine.isApplicable(pin, world) and Engine.questStepLive(pin, world)
+      and not zoneSkipped(pin, world) then
       display = pin
       displayNext = current
       -- If the pin is the same as the computed current, drop the pin.
@@ -801,6 +830,8 @@ resolveInner = function(guide, world, progress)
     later = planned and planned.later or nil,
     grey = planned and planned.grey or nil,
     farErrands = planned and planned.farErrands or nil,
+    -- What the skipped zones took off the route (Planner.noteZoneSkip).
+    zoneSkips = zoneSkips,
   }
 end
 
@@ -862,6 +893,15 @@ function Engine.skip(progress, step, guide)
     scope = "quest",
     stepIds = ids,
   })
+end
+
+-- Skip a whole zone for this character (Planner.skippedZoneOf). It goes on
+-- the active guide's undo stack like any other skip.
+function Engine.skipZone(progress, zone)
+  ns.Progress.setZoneSkipped(zone, true)
+  if progress then
+    pushUndo(progress, { zone = zone, scope = "zone" })
+  end
 end
 
 -- Old single-step skip: hide this step only. Turn-ins still require
@@ -1006,7 +1046,9 @@ end
 -- step that is not part of a skipped quest. Sorted by title.
 -- fix/note-quest: plus one per generated step dismissed with Next
 -- (Engine.isNextDismissal), titled "<title> (Next)" and flagged next = true.
--- Each entry: { key, title, quest = q } or { key, title, id = stepId }.
+-- Skipped zones come first, titled "<zone> (whole zone)".
+-- Each entry: { key, title, quest = q }, { key, title, id = stepId } or
+-- { key, title, zone = mapID }.
 function Engine.skipList(progress, guide, world)
   local out = {}
   if not progress then
@@ -1033,7 +1075,13 @@ function Engine.skipList(progress, guide, world)
       out[#out + 1] = { key = "n" .. tostring(id), id = id, title = base .. " (Next)", next = true }
     end
   end
+  for zone in pairs(ns.Progress.skippedZones()) do
+    out[#out + 1] = { key = "z" .. tostring(zone), zone = zone, title = ns.Planner.zoneName(zone) .. " (whole zone)" }
+  end
   table.sort(out, function(a, b)
+    if (a.zone ~= nil) ~= (b.zone ~= nil) then
+      return a.zone ~= nil
+    end
     if a.title == b.title then
       return a.key < b.key
     end
@@ -1046,6 +1094,10 @@ end
 function Engine.unskipEntry(progress, guide, entry)
   if not progress or not entry then
     return false
+  end
+  if entry.zone then
+    ns.Progress.setZoneSkipped(entry.zone, false)
+    return true
   end
   local q = entry.quest
   if q then
@@ -1113,6 +1165,10 @@ function Engine.unskip(progress, guide)
   end
   progress.skipOrder[#progress.skipOrder] = nil
   local scope = rec.scope
+  if scope == "zone" then
+    ns.Progress.setZoneSkipped(rec.zone, false)
+    return rec
+  end
   if scope == "next" then
     -- fix/note-quest: Next on a generated step (Engine.markDone).
     if rec.id and progress.forceDone then
@@ -1208,7 +1264,7 @@ function Engine.previous(guide, world, progress, shown)
   if not showing then
     -- Guide finished: pin the last applicable step.
     for i = #guide.steps, 1, -1 do
-      if Engine.isApplicable(guide.steps[i], world) then
+      if Engine.isApplicable(guide.steps[i], world) and not zoneSkipped(guide.steps[i], world) then
         progress.pinnedStepId = guide.steps[i].id
         return
       end
@@ -1222,7 +1278,7 @@ function Engine.previous(guide, world, progress, shown)
   end
   for i = index - 1, 1, -1 do
     local step = guide.steps[i]
-    if Engine.isApplicable(step, world) then
+    if Engine.isApplicable(step, world) and not zoneSkipped(step, world) then
       if progress.forceDone[step.id] then
         progress.forceDone[step.id] = nil
         progress.pinnedStepId = nil

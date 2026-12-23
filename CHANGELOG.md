@@ -2,6 +2,9 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.78
+- Skip a zone, per character (TrueLevelCharDB.skippedZones): window menu "Skip zone: <zone>", the Skipped list, `/tl skipzone [name]`, `/tl unskipzone [name]`, `/tl undo`. Every step in the zone leaves the route, turn-ins included, and so does a pickup elsewhere whose known objective is there; log quests stay in the log, flying or walking through is still allowed. Exempt: a live NPC, a running quest timer, an escort in progress. No last resort: an emptied route says "Nothing left on your route. Skipped zones: ..." and does not count as a finished bracket. One predicate, Planner.skippedZoneOf, serves the plan, zone advice, class offers, trainer, vendor and hearth stops, the engine fallback, auto-accept and `/tl avail`. Profile export carries it; versions before 0.17.78 refuse such a string. Tests: `tests/skip_zone_spec.lua`.
+
 ## 0.17.77
 - Far errands leave the route. A level 35 priest on Max XP was sent 1941 yd to accept Land Ho! (663, 700 XP) while the rest of Faldir's Cove is level 40: the planner takes the nearest fit step and never asked whether the trip pays. Planner.dropFarErrands removes a talk-to pickup (QuestDB.isErrand) more than 300 yd away (350 once it is the current step) unless other fit work is within 220 yd of its giver or turn-in, a follow-up fits now (QuestDB.followUps), a known flight lands near it, it is a class quest, the mode is Complete everything, or the continent has no other fit work. A goto that only leads to one goes too. Named in `/tl why` and `/tl avail`; the engine's guide-order fallback skips them. Tests: `tests/far_errand_spec.lua`.
 

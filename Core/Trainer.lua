@@ -299,7 +299,7 @@ function Trainer.pickSpot(world, spots, current)
   local segs = T and T.walkSegments and T.walkSegments(world, current) or {}
   local zones = {}
   for zone, spot in pairs(spots) do
-    if type(spot) == "table" and spot.x and spot.y then
+    if type(spot) == "table" and spot.x and spot.y and not ns.Planner.zoneIsSkipped(zone) then
       zones[#zones + 1] = zone
     end
   end

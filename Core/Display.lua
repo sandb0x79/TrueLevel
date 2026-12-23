@@ -72,6 +72,21 @@ function Display.skippedLine(progress, guide, world)
   return "Skipped (" .. n .. ")"
 end
 
+-- The window text when no step is left. A route emptied by skipped zones
+-- is not a finished guide, so it says which zones are off.
+function Display.doneText(result)
+  local skips = result and result.zoneSkips or {}
+  if #skips == 0 then
+    return (ns.L and ns.L["GUIDE_DONE"]) or "This guide is complete."
+  end
+  local names = {}
+  for i = 1, #skips do
+    names[i] = skips[i].name
+  end
+  table.sort(names)
+  return "Nothing left on your route. Skipped zones: " .. table.concat(names, ", ")
+end
+
 function Display.kindLabel(step)
   if not step then
     return ""
@@ -1369,7 +1384,11 @@ function Display.windowModel(result, world, opts)
   local guide = opts.guide
   if not result or result.done or not result.current then
     add("title", guide and guide.title or "TrueLevel")
-    add("body", (ns.L and ns.L["GUIDE_DONE"]) or "This guide is complete.")
+    add("body", Display.doneText(result))
+    if result and #(result.zoneSkips or {}) > 0 and opts.progress then
+      -- Still clickable, so a zone can be put back from here.
+      add("skipped", Display.skippedLine(opts.progress, guide, world))
+    end
     return rows
   end
 
