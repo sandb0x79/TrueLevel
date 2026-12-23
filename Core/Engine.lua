@@ -700,6 +700,29 @@ resolveInner = function(guide, world, progress)
       current = planned.current
       currentIndex = planned.index
       nextStep = planned.next
+    elseif current and planned and planned.farErrands and planned.farErrands.ids
+      and planned.farErrands.ids[current.id] then
+      -- The plan picked nothing and the plain walk stands on an errand it
+      -- left off the route: walk on to the next open steps. With none
+      -- left the errand stays.
+      local ids = planned.farErrands.ids
+      local first, firstIndex, second
+      for i = currentIndex + 1, #guide.steps do
+        local step = guide.steps[i]
+        local why = reasons[i]
+        if type(why) == "string" and why:sub(1, 5) == "need-" and not ids[step.id]
+          and not Engine.waitsOnSkipped(step, world, progress, guide)
+          and not Engine.skillOnlyStep(step, world) then
+          if first then
+            second = step
+            break
+          end
+          first, firstIndex = step, i
+        end
+      end
+      if first then
+        current, currentIndex, nextStep = first, firstIndex, second
+      end
     end
   end
 
@@ -777,6 +800,7 @@ resolveInner = function(guide, world, progress)
     whyList = planned and planned.whyList or nil,
     later = planned and planned.later or nil,
     grey = planned and planned.grey or nil,
+    farErrands = planned and planned.farErrands or nil,
   }
 end
 

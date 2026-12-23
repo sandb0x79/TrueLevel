@@ -1,5 +1,5 @@
 --[[
-  What's new notes (0.17.76).
+  What's new notes (0.17.77).
 
   After an update, one short chat line per version the player has not seen
   yet. NOTES is the only data: add a row at the top for each release.
@@ -13,6 +13,7 @@ ns.News = News
 
 -- Newest first. One plain-words line each, player language.
 News.NOTES = {
+  { v = "0.17.77", text = "Long runs for a talk-to quest are left off the route when nothing else at your level is near either end and it opens nothing you can do yet (Land Ho! in Faldir's Cove at 35). /tl why names them. Complete everything mode still shows them." },
   { v = "0.17.76", text = "When the target is in another zone the arrow now names the zone and spot next to the yards, and between Hillsbrad and Arathi it says to take the road through Thoradin's Wall. Faldir's Cove quests (Land Ho!) lead to the tunnel south of Stromgarde Keep first, not over the cliffs." },
   { v = "0.17.75", text = "Malin's Request and similar quests: a turn-in in another zone no longer takes the spot of its pickup in the zone you stand in, so the Malin's Request turn-in points at Skuerto in Refuge Pointe, not Archmage Malin in Stormwind." },
   { v = "0.17.74", text = "A Noble Brew and similar quests: once you loot one item, its spot stops drawing the arrow whatever label the game gives the objective, so Musquash Root now points at the Wetlands. Objectives are matched to items by name first." },

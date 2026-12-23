@@ -2,6 +2,9 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.77
+- Far errands leave the route. A level 35 priest on Max XP was sent 1941 yd to accept Land Ho! (663, 700 XP) while the rest of Faldir's Cove is level 40: the planner takes the nearest fit step and never asked whether the trip pays. Planner.dropFarErrands removes a talk-to pickup (QuestDB.isErrand) more than 300 yd away (350 once it is the current step) unless other fit work is within 220 yd of its giver or turn-in, a follow-up fits now (QuestDB.followUps), a known flight lands near it, it is a class quest, the mode is Complete everything, or the continent has no other fit work. A goto that only leads to one goes too. Named in `/tl why` and `/tl avail`; the engine's guide-order fallback skips them. Tests: `tests/far_errand_spec.lua`.
+
 ## 0.17.76
 - A pointer to another zone says where to go. Land Ho! (663) from Southshore showed only "1941 yd / Talk to Lolo the Lookout", through the cliffs. The arrow's distance line adds the zone and coords of the point it aims at (Display.arrowPlace); Travel.ROADS / Travel.roadHint add a text-only road line on the arrow and in the window's travel row (one row: Hillsbrad and Alterac to or from Arathi, Thoradin's Wall; no gate coords verified yet, so the arrow does not aim at the gate), never with other travel advice or in flight. DB/Caves.lua entries may have several `boxes`, a `note` and an `arrowPrefix`; new Faldir's Cove entry, tunnel mouth 21, 75 (warcraft.wiki.gg, approximate, unchecked on Forever). Tests: `tests/vague_pointer_spec.lua`.
 
