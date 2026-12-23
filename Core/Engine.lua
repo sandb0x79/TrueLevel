@@ -777,6 +777,7 @@ resolveInner = function(guide, world, progress)
     whyList = planned and planned.whyList or nil,
     later = planned and planned.later or nil,
     grey = planned and planned.grey or nil,
+    farErrands = planned and planned.farErrands or nil,
   }
 end
 

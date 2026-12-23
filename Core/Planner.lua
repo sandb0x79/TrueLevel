@@ -1941,8 +1941,14 @@ function Planner.availReport(world, result, progress)
       end
     end
   end
+  local farErrands = {}
+  for i = 1, #(result and result.farErrands or {}) do
+    local e = result.farErrands[i]
+    farErrands[e.step.quest] = Planner.errandDistance(e.yards)
+  end
   return ns.QuestDB.zoneAcceptReport(world, {
     offered = offered,
+    farErrands = farErrands,
     skippedQuests = progress and progress.skippedQuests,
   })
 end
@@ -3970,6 +3976,243 @@ function Planner.dropOtherClass(cands, world)
   end
 end
 
+-- Far errands. Gregg's level 35 priest in Southshore was sent 1941 yd to
+-- Faldir's Cove for Land Ho! (663), a talk-to quest worth 700 XP, with
+-- every other quest there still over his level. A pickup of that kind
+-- (QuestDB.isErrand) stays on the route only when the trip buys something
+-- else too.
+Planner.ERRAND_YARDS = 300
+-- The errand you are already walking to stays a little longer, so the
+-- route does not flip on the 300 yd line.
+Planner.ERRAND_KEEP_YARDS = 350
+
+-- A quest the player could work on at this level. Level and eligibility
+-- only; the callers add the prerequisites.
+local function questFits(id, world)
+  local Q = ns.QuestDB
+  local row = Q.row(id)
+  if not row or ns.Engine.questOn(world, id) or ns.Engine.questDone(world, id)
+    or not Q.eligible(id, world) or Q.isDungeon(id) or Q.isBattleground(id)
+    or Q.isWarEffort(id) or Q.isQuestieHidden(id) or Q.isRepeatable(id)
+    or Q.exclusiveBlocked(id, world) or Q.breadcrumbGone(id, world) then
+    return false
+  end
+  local st = { kind = "accept", quest = id, qlevel = row[2], title = row[1] }
+  return not Planner.isDeferred(st, world) and not Planner.isGrey(st, world)
+    and not Planner.isSoloElite(st, world) and not Planner.isBelowCutoff(st, world)
+end
+
+-- True when turning `id` in opens a quest that fits now.
+local function opensFitQuest(id, world, skippedQuests)
+  local list = ns.QuestDB.followUps(id)
+  for i = 1, #list do
+    local nextId = list[i]
+    local othersDone = true
+    local all = ns.QuestDB.row(nextId)[15]
+    for j = 1, #(type(all) == "table" and all or {}) do
+      if all[j] ~= id and not ns.Engine.questDone(world, all[j]) then
+        othersDone = false
+      end
+    end
+    if othersDone and not skippedQuests[nextId] and questFits(nextId, world) then
+      return true
+    end
+  end
+  return false
+end
+
+-- Quest work that makes a place worth going to. Another errand does not.
+local function worthTheTrip(step, world)
+  local f = stepFacts(step, world)
+  if f and f.a_worth ~= nil then
+    return f.a_worth
+  end
+  local v = questWorkKind(step.kind)
+    and not (step.kind == "accept" and ns.QuestDB.isErrand(step.quest))
+    and not Planner.isDeferred(step, world) and not Planner.isGrey(step, world)
+    and not Planner.isSoloElite(step, world) and not Planner.isCraftedHold(step, world)
+    and not Planner.isLowConfidence(step, world)
+  v = v and true or false
+  if f then
+    f.a_worth = v
+  end
+  return v
+end
+
+-- Pickup spots in a zone the player is not in. The candidate list holds
+-- only the guide's own pickups there (Planner.mergeDB fills the player's
+-- zone alone), so a hub the guide does not list is read from the DB, with
+-- mergeDB's rules. Kept per map for one resolve.
+local function pickupSpotsOn(mapID, world, skippedQuests)
+  local memo = ns.Util.memo("errandPickups")
+  if memo and memo[mapID] then
+    return memo[mapID]
+  end
+  local Q = ns.QuestDB
+  local out = {}
+  local ids = Q.questsStartingOn(mapID) or {}
+  for i = 1, #ids do
+    ns.Util.maybeYield()
+    local id = ids[i]
+    if not skippedQuests[id] and questFits(id, world) and not Q.isErrand(id) and Q.prereqsOpen(id, world)
+      and not (ns.Availability and ns.Availability.pickupGone and ns.Availability.pickupGone(id, world))
+      and Planner.levelBand({ kind = "accept", quest = id, qlevel = Q.row(id)[2] }, world) ~= "green" then
+      local where = Q.starterWhere(id, world)
+      if where and where.x then
+        out[#out + 1] = where
+      end
+    end
+  end
+  if memo then
+    memo[mapID] = out
+  end
+  return out
+end
+
+local function workNear(spot, world, cands, skippedQuests)
+  for i = 1, #cands do
+    ns.Util.maybeYield()
+    local st = cands[i].step
+    if st.where and st.where.x and worthTheTrip(st, world)
+      and Planner.stepYards(st, world, spot) <= Planner.CLUSTER_YARDS then
+      return true
+    end
+  end
+  local zone = Planner.zoneMapID(spot.mapID) or spot.mapID
+  if zone and zone ~= (Planner.zoneMapID(world.mapID) or world.mapID) then
+    local spots = pickupSpotsOn(zone, world, skippedQuests)
+    for i = 1, #spots do
+      if Planner.stepYards({ where = spots[i] }, world, spot) <= Planner.CLUSTER_YARDS then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+-- True (and the yards) when this pickup is an errand too far off to be
+-- worth the walk. Cheap tests first; the scan over the candidates runs
+-- only for an errand that is really far. An unknown distance (4000)
+-- counts as far.
+function Planner.isFarErrand(step, world, cands, progress)
+  if not step or step.kind ~= "accept" or not step.quest or not step.where or not step.where.x
+    or not world or not ns.QuestDB or not ns.QuestDB.isErrand
+    or Planner.settingsMode() == "complete"
+    or not ns.QuestDB.isErrand(step.quest) or ns.Engine.questOn(world, step.quest)
+    or Planner.isClassStep(step) or Planner.matchesLiveNpc(step, world) then
+    return false
+  end
+  local limit = progress and progress.lastStepId == step.id and Planner.ERRAND_KEEP_YARDS or Planner.ERRAND_YARDS
+  local here = Planner.zoneMapID(world.mapID) or world.mapID
+  local yards = Planner.stepYards(step, world, Planner.playerAnchor(world, here))
+  if yards <= limit then
+    return false
+  end
+  local skippedQuests = progress and progress.skippedQuests or {}
+  if opensFitQuest(step.quest, world, skippedQuests) then
+    return false
+  end
+  local ender = ns.QuestDB.enderWhere(step.quest, world)
+  if not ender or not ender.x then
+    return false -- no turn-in spot to judge that side by
+  end
+  if workNear(step.where, world, cands, skippedQuests) or workNear(ender, world, cands, skippedQuests) then
+    return false
+  end
+  local flight = ns.Travel and ns.Travel.flightPlan and ns.Travel.flightPlan(world, step)
+  if flight and Planner.stepYards(step, world, flight.nodeWhere) <= Planner.ERRAND_YARDS then
+    return false
+  end
+  return true, yards
+end
+
+-- Takes the far errands off the route, and a "goto" step that only leads
+-- to one (Faldir's Cove). Filters `cands` in place and returns the dropped
+-- errands as { step, yards } for /tl why and /tl avail. Last resort: with
+-- no other fit work on the player's continent nothing is dropped.
+function Planner.dropFarErrands(cands, world, progress)
+  local far, isFar = {}, {}
+  for i = 1, #cands do
+    ns.Util.maybeYield()
+    local st = cands[i].step
+    local drop, yards = Planner.isFarErrand(st, world, cands, progress)
+    if drop then
+      far[#far + 1] = { step = st, yards = yards }
+      isFar[st] = true
+    end
+  end
+  if #far == 0 then
+    return far
+  end
+  local continent = ns.Util.continentOf(Planner.zoneMapID(world.mapID) or world.mapID)
+  local otherWork = false
+  for i = 1, #cands do
+    local st = cands[i].step
+    local m = stepMap(st)
+    if continent and m and ns.Util.continentOf(m) == continent and worthTheTrip(st, world) then
+      otherWork = true
+      break
+    end
+  end
+  if not otherWork then
+    return {}
+  end
+  local skippedQuests = progress and progress.skippedQuests or {}
+  local function leadsToErrand(st)
+    if st.kind ~= "goto" or not st.where or not st.where.x then
+      return false
+    end
+    for i = 1, #far do
+      if Planner.stepYards(far[i].step, world, st.where) <= Planner.CLUSTER_YARDS then
+        return not workNear(st.where, world, cands, skippedQuests)
+      end
+    end
+    return false
+  end
+  local keep = {}
+  for i = 1, #cands do
+    local st = cands[i].step
+    if not isFar[st] and not leadsToErrand(st) then
+      keep[#keep + 1] = cands[i]
+    end
+  end
+  for i = #cands, 1, -1 do
+    cands[i] = keep[i]
+  end
+  return far
+end
+
+-- "1941 yd", or "far away" when the distance is not known.
+function Planner.errandDistance(yards)
+  if not yards or yards >= 4000 then
+    return "far away"
+  end
+  return string.format("%.0f yd", yards)
+end
+
+-- /tl why: name up to three far errands picked up in `zones` (the player's
+-- zone and the focus zone, as in belowCutoffWhy). An over-level one waits
+-- for its level first, so it is not named here.
+function Planner.farErrandWhy(far, world, zones)
+  local bits, seen, more = {}, {}, 0
+  for i = 1, #(far or {}) do
+    local st = far[i].step
+    local m = stepMap(st)
+    if m and zones[Planner.zoneMapID(m) or m] and not seen[st.quest] and not Planner.isDeferred(st, world) then
+      seen[st.quest] = true
+      if #bits < 3 then
+        bits[#bits + 1] = (st.title or tostring(st.quest)) .. " (" .. Planner.errandDistance(far[i].yards) .. ")"
+      else
+        more = more + 1
+      end
+    end
+  end
+  if #bits == 0 then
+    return nil
+  end
+  return "Not worth the trip: " .. table.concat(bits, "; ") .. (more > 0 and (" and " .. more .. " more") or "")
+end
+
 -- Own-class pickups anywhere (QuestDB.classOffers) that the candidate list
 -- does not already hold and that are not skipped. Product guides only,
 -- like mergeDB: tiny unit-test guides stay on their own steps.
@@ -4112,6 +4355,8 @@ function Planner.plan(guide, world, progress, reasons)
   phase()
   local lowCut = Planner.dropSkipped(cands, world, progress)
   Planner.dropOtherClass(cands, world)
+  phase()
+  local farErrands = Planner.dropFarErrands(cands, world, progress)
   phase()
   local hereZone = world and (Planner.zoneMapID(world.mapID) or world.mapID)
   local classOffers = Planner.joinClassOffers(Planner.classOffers(world, progress, cands, guide), cands, hereZone)
@@ -4429,6 +4674,14 @@ function Planner.plan(guide, world, progress, reasons)
       whyPick = whyPick .. "  ·  " .. lowBit
     else
       whyPick = lowBit
+    end
+  end
+  local farBit = Planner.farErrandWhy(farErrands, world, lowZones)
+  if farBit then
+    if whyPick and whyPick ~= "" then
+      whyPick = whyPick .. "  ·  " .. farBit
+    else
+      whyPick = farBit
     end
   end
   phase()
@@ -4760,6 +5013,7 @@ function Planner.plan(guide, world, progress, reasons)
     away = away,
     later = later,
     grey = greyInLog,
+    farErrands = farErrands,
     mode = focus and "zone" or "linear",
     whyPick = whyPick,
     whyList = whyList,

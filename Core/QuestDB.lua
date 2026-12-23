@@ -2756,6 +2756,59 @@ function QuestDB.talkToOtherNpc(id)
   return s ~= nil and e ~= nil and s ~= e
 end
 
+-- A pure errand: an NPC gives it, another NPC takes it, and the data
+-- lists nothing to do between (Land Ho! 663). A kill, object or item
+-- objective, an exploration point, a hand-placed objective area or an
+-- escort is work, and a quest handed in to its own giver may hide an
+-- objective the data does not list (From the Ashes 98221), so none of
+-- those is an errand.
+QuestDB.isErrand = perResolveById("isErrand", function(id)
+  return QuestDB.talkToOtherNpc(id)
+    and not QuestDB.hasListedObjectives(id)
+    and not QuestDB.trigger(id)
+    and not QuestDB.objectiveArea(id)
+    and not (ns.Escorts and ns.Escorts[id])
+end)
+
+-- Every quest that `id` leads to: its next in chain, its breadcrumb
+-- target, and the quests listing it as a prerequisite. The reverse index
+-- is built once for the whole DB.
+local waitingIndex, waitingFor
+function QuestDB.followUps(id)
+  local all = ns._QD and ns._QD.Q or {}
+  local waiting = waitingIndex
+  if waitingFor ~= all then
+    waiting = {}
+    for qid, q in pairs(all) do
+      ns.Util.maybeYield()
+      for field = 14, 15 do
+        local pre = q[field]
+        for i = 1, #(type(pre) == "table" and pre or {}) do
+          local list = waiting[pre[i]] or {}
+          waiting[pre[i]] = list
+          list[#list + 1] = qid
+        end
+      end
+    end
+    waitingIndex, waitingFor = waiting, all
+  end
+  local out, seen = {}, {}
+  local function add(qid)
+    if qid and qid ~= 0 and not seen[qid] and QuestDB.row(qid) then
+      seen[qid] = true
+      out[#out + 1] = qid
+    end
+  end
+  local row = QuestDB.row(id)
+  add(row and row[8])
+  add(QuestDB.breadcrumbTarget(id))
+  local list = waiting[id] or {}
+  for i = 1, #list do
+    add(list[i])
+  end
+  return out
+end
+
 function QuestDB.objectivePoints(id)
   if not id or not ns.Areas then
     return {}
@@ -3085,7 +3138,9 @@ end
 -- Why this quest is not a pickup, or nil if it looks takeable here.
 -- `skippedQuests` (optional) only names a /tl skip'd prerequisite as
 -- "(skipped)" in the prereq reason; a skip never opens the gate.
-function QuestDB.explainAccept(id, world, skippedQuests)
+-- `farErrands` (optional) is what the last plan left off the route as not
+-- worth the walk: { [questId] = "1941 yd" }.
+function QuestDB.explainAccept(id, world, skippedQuests, farErrands)
   if not id then
     return "not in DB"
   end
@@ -3189,6 +3244,9 @@ function QuestDB.explainAccept(id, world, skippedQuests)
   if playerZone and where.mapID and where.mapID ~= playerZone then
     return "wrong zone (" .. (where.map or QuestDB.mapName(where.mapID) or tostring(where.mapID)) .. ")"
   end
+  if farErrands and farErrands[id] then
+    return "not worth the trip (" .. farErrands[id] .. ")"
+  end
   return nil, where
 end
 
@@ -3209,7 +3267,7 @@ function QuestDB.zoneAcceptReport(world, opts)
     if not q then
       return
     end
-    local reason, where = QuestDB.explainAccept(id, world, opts.skippedQuests)
+    local reason, where = QuestDB.explainAccept(id, world, opts.skippedQuests, opts.farErrands)
     if reason == "completed" or reason == "in-log" then
       return
     end
