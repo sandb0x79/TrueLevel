@@ -2,6 +2,9 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.76
+- A pointer to another zone says where to go. Land Ho! (663) from Southshore showed only "1941 yd / Talk to Lolo the Lookout", through the cliffs. The arrow's distance line adds the zone and coords of the point it aims at (Display.arrowPlace); Travel.ROADS / Travel.roadHint add a text-only road line on the arrow and in the window's travel row (one row: Hillsbrad and Alterac to or from Arathi, Thoradin's Wall; no gate coords verified yet, so the arrow does not aim at the gate), never with other travel advice or in flight. DB/Caves.lua entries may have several `boxes`, a `note` and an `arrowPrefix`; new Faldir's Cove entry, tunnel mouth 21, 75 (warcraft.wiki.gg, approximate, unchecked on Forever). Tests: `tests/vague_pointer_spec.lua`.
+
 ## 0.17.75
 - The wrong-dump-map repair in the Planner (Jarl / Loose Dirt: a step whose spot is off the player's map borrows a curated guide step's spot for the same quest on this map) now borrows only from a guide step of the same kind. A level 31 priest who took Malin's Request (690) from Archmage Malin in the Stormwind mage quarter saw the turn-in step say "to Skuerto at Refuge Pointe" while its NPC, spot and arrow were the accept step's (Archmage Malin, Stormwind 39.8, 81.5). The turn-in now stays on Skuerto (Arathi 46.5, 47.0) and waits in Away while the player is in Stormwind. Tests: `tests/borrowed_where_kind_spec.lua` (red without the fix).
 

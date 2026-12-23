@@ -1833,6 +1833,10 @@ function Areas.aimStep(step, world, headingWhere)
   return step
 end
 
+local function inBox(b, x, y)
+  return x >= b.x1 and x <= b.x2 and y >= b.y1 and y <= b.y2
+end
+
 -- 0.17.31 caves (DB/Caves.lua). The cave whose box holds (mapID, x, y),
 -- or nil. Coordinates are map percents.
 function Areas.caveAt(mapID, x, y)
@@ -1841,9 +1845,16 @@ function Areas.caveAt(mapID, x, y)
   end
   for i = 1, #ns.Caves do
     local c = ns.Caves[i]
-    local b = c.box
-    if c.mapID == mapID and x >= b.x1 and x <= b.x2 and y >= b.y1 and y <= b.y2 then
-      return c
+    if c.mapID == mapID then
+      -- One box, or a list for a way in with parts (tunnel, then cove).
+      if c.box and inBox(c.box, x, y) then
+        return c
+      end
+      for j = 1, c.boxes and #c.boxes or 0 do
+        if inBox(c.boxes[j], x, y) then
+          return c
+        end
+      end
     end
   end
   return nil

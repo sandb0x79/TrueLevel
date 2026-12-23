@@ -52,7 +52,7 @@ function Display.stepNote(step, world)
   -- way in is; the arrow aims there first (Areas.caveEntranceStep).
   local cave = step.caveEntrance or (ns.Areas and ns.Areas.caveFor and ns.Areas.caveFor(step))
   if cave then
-    bits[#bits + 1] = string.format("in cave, entrance at %.1f, %.1f", cave.entrance.x, cave.entrance.y)
+    bits[#bits + 1] = string.format(cave.note or "in cave, entrance at %.1f, %.1f", cave.entrance.x, cave.entrance.y)
   end
   if ns.debug and step.dev then
     bits[#bits + 1] = "[dev] " .. step.dev
@@ -312,6 +312,43 @@ function Display.arrowDistance(step, yards, world)
     return skip
   end
   return Display.formatYards(yards)
+end
+
+-- The place the arrow names when its target is in another zone than the
+-- player: "Arathi Highlands 21.0, 75.0", else nil. Zones compare through
+-- Planner.zoneMapID so a subzone map is not another zone. Label and
+-- coords come from Display.whereLabel, the same as the window header.
+-- Tick-cheap: two table-walk lookups and one format, no search.
+function Display.arrowPlace(step, playerMap)
+  local w = step and step.where
+  if not w or not w.mapID or not w.x or not w.y or not playerMap then
+    return nil
+  end
+  local P = ns.Planner
+  local zoneOf = P and P.zoneMapID
+  if not zoneOf or zoneOf(w.mapID) == zoneOf(playerMap) then
+    return nil
+  end
+  local label, x, y = Display.whereLabel(step)
+  if not label or label == "" or not x or not y then
+    return nil
+  end
+  return string.format("%s %.1f, %.1f", label, x, y)
+end
+
+-- The road hint line for a step the player is not in the zone of, or nil.
+-- Only when no travel advice is already shown for the step (hearth, taxi,
+-- crossing carry a travelCaption; the window checks result.travel) and
+-- the player is not in flight (world.onTaxi).
+function Display.roadLine(step, playerMap, world)
+  if not step or (world and world.onTaxi) or step.travelCaption or step.crossContinent or not playerMap then
+    return nil
+  end
+  local w = step.where
+  if not w or not w.mapID or not ns.Travel or not ns.Travel.roadHint then
+    return nil
+  end
+  return ns.Travel.roadHint(playerMap, w.mapID)
 end
 
 -- 0.16.8 arrival spin. Near the NPC of a "go talk to them" step the arrow
@@ -1340,7 +1377,14 @@ function Display.windowModel(result, world, opts)
   add("title", ns.Util.stepTitle(step), step)
   add("meta", Display.metaLine(step))
   add("where", Display.whereHint(step, world, opts.live, opts.liveOnly))
-  add("travel", Display.travelLine(result))
+  local travelText = Display.travelLine(result)
+  if not travelText and world
+    and not (ns.Travel and ns.Travel.crossing and step.where
+      and ns.Travel.crossing(world.mapID, step, world.faction, world)) then
+    -- A road hint only when no travel advice is shown; gone in the target zone.
+    travelText = Display.roadLine(step, opts.live and opts.live.mapID or world.mapID, world)
+  end
+  add("travel", travelText)
   add("body", Display.bodyText(step, world))
   -- 0.17.13 (S4, ruling 6): objectives for the current step only, and
   -- none at all when the player turned them off (opts.showObjectives).
