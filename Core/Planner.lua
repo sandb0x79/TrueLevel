@@ -4093,7 +4093,8 @@ end
 -- True (and the yards) when this pickup is an errand too far off to be
 -- worth the walk. Cheap tests first; the scan over the candidates runs
 -- only for an errand that is really far. An unknown distance (4000)
--- counts as far.
+-- counts as far only for a giver in another zone: with no player position,
+-- or in the giver's own zone, it says nothing, so the pickup stays.
 function Planner.isFarErrand(step, world, cands, progress)
   if not step or step.kind ~= "accept" or not step.quest or not step.where or not step.where.x
     or not world or not ns.QuestDB or not ns.QuestDB.isErrand
@@ -4106,6 +4107,10 @@ function Planner.isFarErrand(step, world, cands, progress)
   local here = Planner.zoneMapID(world.mapID) or world.mapID
   local yards = Planner.stepYards(step, world, Planner.playerAnchor(world, here))
   if yards <= limit then
+    return false
+  end
+  if yards >= 4000 and (not world.x
+    or (Planner.zoneMapID(step.where.mapID) or step.where.mapID) == here) then
     return false
   end
   local skippedQuests = progress and progress.skippedQuests or {}
@@ -4128,7 +4133,8 @@ end
 
 -- Takes the far errands off the route, and a "goto" step that only leads
 -- to one (Faldir's Cove). Filters `cands` in place and returns the dropped
--- errands as { step, yards } for /tl why and /tl avail. Last resort: with
+-- errands as { step, yards } for /tl why and /tl avail; its `ids` holds
+-- every dropped step id, gotos too, for the engine's fallback. Last resort: with
 -- no other fit work on the player's continent nothing is dropped.
 function Planner.dropFarErrands(cands, world, progress)
   local far, isFar = {}, {}
@@ -4170,10 +4176,13 @@ function Planner.dropFarErrands(cands, world, progress)
     return false
   end
   local keep = {}
+  far.ids = {}
   for i = 1, #cands do
     local st = cands[i].step
     if not isFar[st] and not leadsToErrand(st) then
       keep[#keep + 1] = cands[i]
+    elseif st.id then
+      far.ids[st.id] = true
     end
   end
   for i = #cands, 1, -1 do

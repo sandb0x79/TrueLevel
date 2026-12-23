@@ -312,3 +312,48 @@ H.describe("/tl why and /tl avail name the errand", function()
     end)
   end)
 end)
+
+H.describe("fix/far-errand review: unknown distance and the engine fallback", function()
+  H.it("no player position says nothing about the distance: kept", function()
+    setup("maxxp", function()
+      local w = priest(SOUTHSHORE)
+      w.x, w.y = nil, nil
+      local cands = { { step = landHo(), index = 1 }, { step = refugeWork(), index = 2 } }
+      H.isFalse((P.isFarErrand(cands[1].step, w, cands)))
+    end)
+  end)
+
+  H.it("an unmeasured distance in the giver's own zone: kept; in another zone: far", function()
+    setup("maxxp", function()
+      local saved = P.stepYards
+      P.stepYards = function()
+        return 4000
+      end
+      local ok, err = pcall(function()
+        local cands = { { step = landHo(), index = 1 } }
+        H.isFalse((P.isFarErrand(cands[1].step, priest(REFUGE), cands)), "same zone")
+        H.isTrue((P.isFarErrand(cands[1].step, priest(SOUTHSHORE), cands)), "another zone")
+      end)
+      P.stepYards = saved
+      if not ok then
+        error(err, 0)
+      end
+    end)
+  end)
+
+  H.it("a plan with no pick does not fall back to the dropped errand", function()
+    setup("maxxp", function()
+      local saved = P.plan
+      P.plan = function(...)
+        local plan = saved(...)
+        plan.current, plan.index, plan.next = nil, nil, nil
+        return plan
+      end
+      local ok, r = pcall(ns.Engine.resolve, guideOf({ gotoFaldir(), landHo(), refugeWork() }),
+        priest(SOUTHSHORE), ns.Progress.newEmpty())
+      P.plan = saved
+      H.isTrue(ok, tostring(r))
+      H.eq(r.current and r.current.id, "refuge")
+    end)
+  end)
+end)
