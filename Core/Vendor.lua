@@ -409,8 +409,11 @@ function Vendor.spotsIn(kind, mapID, world)
 end
 
 -- Nearest spot for `kind` in `mapID` (percent distance from the player
--- when the player stands on that map), or nil.
+-- when the player stands on that map), or nil. Never in a skipped zone.
 function Vendor.nearestSpot(kind, mapID, world)
+  if ns.Planner and ns.Planner.zoneIsSkipped(mapID) then
+    return nil
+  end
   local spots = Vendor.spotsIn(kind, mapID, world)
   local best, bestD
   local here = world and zoneOf(world.mapID)

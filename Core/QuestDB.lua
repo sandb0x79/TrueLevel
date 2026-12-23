@@ -2076,6 +2076,10 @@ function QuestDB.pickVendor(itemId, world, cands)
       if preferHub[hub] then
         score = score + 8000
       end
+      -- A vendor in a zone the player skips only when no other sells it.
+      if ns.Planner and ns.Planner.zoneIsSkipped and ns.Planner.zoneIsSkipped(mapID) then
+        score = score - 100000
+      end
       if not best or score > bestScore then
         best = {
           npcId = npcId,
@@ -3239,6 +3243,9 @@ function QuestDB.explainAccept(id, world, skippedQuests, farErrands)
   local where = QuestDB.starterWhere(id, world)
   if not where or not where.x then
     return "no starter location"
+  end
+  if ns.Planner and ns.Planner.pickupZoneSkipped and ns.Planner.pickupZoneSkipped(id, where, world) then
+    return "zone skipped"
   end
   local playerZone = playerZoneOf(world)
   if playerZone and where.mapID and where.mapID ~= playerZone then

@@ -561,7 +561,7 @@ function UI:createMenu()
     return
   end
   local m = CreateFrame("Frame", "TrueLevelMenu", UIParent, "BackdropTemplate")
-  m:SetSize(200, 212) -- height set from the row count below
+  m:SetSize(240, 212) -- wide enough for "Skip zone: ..."; height set from the row count below
   m:SetFrameStrata("DIALOG")
   m:SetBackdrop(TOOLTIP_BACKDROP)
   m:SetBackdropColor(0.07, 0.07, 0.08, 0.94)
@@ -592,12 +592,18 @@ function UI:createMenu()
       fn()
     end)
     y = y - 20
-    return b
+    return b, fs
   end
 
   row(ns.L["SKIP"] or "Skip this quest", function()
     ns.App:skip()
   end)
+  -- toggleMenu writes the zone into this row when the menu opens; the click
+  -- skips that zone even if the step changed meanwhile.
+  local _, zoneLabel = row("Skip zone", function()
+    ns.App:skipZone(self.menuZone)
+  end)
+  self.menuZoneLabel = zoneLabel
   row(ns.L["UNSKIP"] or "Unskip last skip", function()
     ns.App:unskip()
   end)
@@ -775,6 +781,9 @@ function UI:toggleMenu()
     self.menu:Hide()
     return
   end
+  self.menuZone = ns.App:zoneToSkip()
+  self.menuZoneLabel:SetText(self.menuZone
+    and string.format(ns.L["SKIP_ZONE"] or "Skip zone: %s", ns.Planner.zoneName(self.menuZone)) or "Skip zone")
   self.menu:ClearAllPoints()
   self.menu:SetPoint("TOPLEFT", self.frame, "BOTTOMLEFT", 0, -2)
   self.menu:Show()
@@ -1350,6 +1359,7 @@ function UI:renderBody(guide, result, world)
     self.currentStep = nil
     self.icon:SetTexture(ns.Display.kindIcon("turnin"))
     self.bar:SetValue(1)
+    self:syncUndo()
     if self.whyHit then
       tooltip(self.whyHit, guide.title, nil)
     end

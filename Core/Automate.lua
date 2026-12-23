@@ -282,6 +282,11 @@ local function routeCtx(questID, extra)
     p = ns.Progress.forGuide(guide.id)
     extra.skipped = extra.skipped or (p and p.skippedQuests and p.skippedQuests[questID])
   end
+  -- A pickup of a skipped zone is left to the player, like a skipped quest.
+  if not extra.skipped and ns.Planner and ns.Planner.pickupZoneSkipped then
+    local where = ns.QuestDB and ns.QuestDB.starterWhere(questID, world) or { mapID = world.mapID }
+    extra.skipped = ns.Planner.pickupZoneSkipped(questID, where, world) and true or nil
+  end
   if ns.Availability then
     local why = ns.Availability.pickupBlocked(questID, world, p)
     -- The NPC offering this exact quest is ground truth: a "skill" or

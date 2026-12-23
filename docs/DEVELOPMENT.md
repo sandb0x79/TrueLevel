@@ -381,8 +381,10 @@ The full behaviour of each feature, as it stood when the README was split (0.17.
 | `/tl skip` | Skip the current **quest** (pickup, every objective, and the turn-in). Persisted per character until `/tl unskip`, even if the quest stays in the log. |
 | `/tl skipstep` | Skip only this step (old behavior). An unready turn-in still will not become current. |
 | `/tl unskip` | Undo the last skip and clear a per-character “not offered” mark. `/tl unskip <n>` unskips entry n of `/tl skipped`. |
+| `/tl skipzone [name]` | Take a whole zone off the route for this character, on every guide, until it is put back. No name: the shown step's zone, else yours. A unique prefix is enough (`/tl skipzone ara`). Quests in your log stay there. The NPC in front of you, a running quest timer and an escort in progress are kept, and travel through the zone is allowed (`Planner.skippedZoneOf`) |
+| `/tl unskipzone [name]` | Put a skipped zone back; no name lists them |
 | `/tl undo` | Same as `/tl unskip` (the window's Undo button, shown 10 s after a skip). |
-| `/tl skipped` | List skipped quests and steps, numbered. |
+| `/tl skipped` | List skipped zones, quests and steps, numbered. |
 | `/tl resync` | Recompute from level, zone, and quest log. Clears a Previous pin. |
 | `/tl lock` | Lock or unlock dragging |
 | `/tl arrow` | Toggle the arrow |
@@ -393,7 +395,7 @@ The full behaviour of each feature, as it stood when the README was split (0.17.
 | `/tl guide` | List guides (current marked `*`) |
 | `/tl guide <id>` | Lock this guide (overrides auto pick) |
 | `/tl guide auto` | Unlock and pick again by faction + level |
-| `/tl reset` | Clear skip/done overrides for this character on the current guide |
+| `/tl reset` | Clear skip/done overrides for this character on the current guide, and its skipped zones |
 | `/tl debug` | Extra chat about resync |
 | `/tl arrowdebug` | Print player/target map and world positions, facing, bearing, and rotation |
 | `/tl addons` | Other loaded addons that overlap TrueLevel. `/tl addons off <feature>` / `on <feature>` (guide, autoquest, arrow, pins), `/tl addons mute` |
@@ -413,6 +415,6 @@ The full behaviour of each feature, as it stood when the README was split (0.17.
 
 ## Profile import safeguards
 
-- **What travels:** every TrueLevel setting except the guide window's screen position (`point`, which depends on the screen) and whether the window is hidden, plus this character's skipped quests (each guide's skips go back to the same guide) and its "not offered" marks.
+- **What travels:** every TrueLevel setting except the guide window's screen position (`point`, which depends on the screen) and whether the window is hidden, plus this character's skipped quests (each guide's skips go back to the same guide), its skipped zones and its "not offered" marks. A string with skipped zones needs a TrueLevel that knows them; older versions refuse it.
 - **What does not:** the window position and size, the recorder data (use `/tl export`), the leveling timer, the suggestion log and the mob-level cache.
 - **Safe to paste:** the string starts with `TLP1|` and ends in a checksum, so a string cut short or changed is refused with one line in chat and nothing changes, and so is a string with more than 2000 skipped quests or 2000 marks. Unknown settings, values of the wrong type, quests missing from the quest database and unknown guides are skipped, every value goes through the same limits as the Options sliders, and skips and marks are only ever added: an import never unskips anything.

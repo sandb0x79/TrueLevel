@@ -319,7 +319,7 @@ SettingsUI.TOOLS = {
       ns.Slash.run("why")
     end },
   { id = "skipped", page = "general", inMenu = true, label = "Skipped quests",
-    tip = "Prints your skipped quests to chat, numbered. /tl unskip <n> brings one back.",
+    tip = "Prints your skipped quests and zones to chat, numbered. /tl unskip <n> brings one back.",
     slash = "/tl skipped",
     run = function()
       ns.Slash.run("skipped")

@@ -108,7 +108,8 @@ function App:compute()
   local progress = ns.Progress.forGuide(guide.id)
   local result = ns.Engine.resolve(guide, world, progress)
   local switched = false
-  if result.done and not ns.Progress.isGuideLocked() then
+  -- A route emptied by skipped zones is not a finished bracket.
+  if result.done and #(result.zoneSkips or {}) == 0 and not ns.Progress.isGuideLocked() then
     local nxt = ns.Registry.nextGuide(guide, world)
     if nxt then
       switched = true
@@ -353,7 +354,9 @@ function App:unskip()
   local rec = ns.Engine.unskip(progress, guide)
   ns.Progress.saveGuide(guide.id, progress)
   self.lastSkipAt = nil
-  if rec then
+  if rec and rec.zone then
+    ns.print(App.zoneBackText(rec.zone))
+  elseif rec then
     ns.print("Unskipped " .. tostring(rec.id or rec.quest or "last step") .. ".")
   else
     ns.print("Nothing to unskip.")
@@ -375,7 +378,56 @@ function App:skipList()
   return ns.Engine.skipList(ns.Progress.forGuide(guide.id), guide, ns.lastWorld)
 end
 
+-- The zone "Skip zone" acts on: the shown step's, else the player's. On a
+-- taxi that is the step after landing. nil when neither is a known zone.
+function App:zoneToSkip()
+  local last = ns.lastResult
+  local step = last and last.current
+  if step and step.inFlight then
+    step = last.next
+  end
+  local P = ns.Planner
+  return P.knownZone(step and step.where and step.where.mapID)
+    or P.knownZone(ns.Compat.bestMapForPlayer())
+end
+
+function App.zoneBackText(zone)
+  local name = ns.Planner.zoneName(zone)
+  return name .. " is back on your route. /tl skipzone " .. name .. " skips it again."
+end
+
+-- Take a zone off the route until the player puts it back.
+function App:skipZone(zone)
+  if not zone then
+    ns.print("No zone to skip here. Type /tl skipzone <name>.")
+    return
+  end
+  local name = ns.Planner.zoneName(zone)
+  local undo = "/tl unskipzone " .. name .. " brings it back."
+  if ns.Progress.skippedZones()[zone] then
+    ns.print(name .. " is already skipped. " .. undo)
+    return
+  end
+  if self:zoneToSkip() == zone then
+    App.statsSkip()
+  end
+  local _, guide = self:capture()
+  ns.Engine.skipZone(guide and ns.Progress.forGuide(guide.id), zone)
+  self:afterSkip()
+  ns.print("Skipping " .. name .. ": its quests are off your route. " .. undo)
+  return self:resolve("skipzone")
+end
+
+function App:unskipZone(zone)
+  ns.Progress.setZoneSkipped(zone, false)
+  ns.print(App.zoneBackText(zone))
+  return self:resolve("unskipzone")
+end
+
 function App:unskipEntry(entry)
+  if entry and entry.zone then
+    return self:unskipZone(entry.zone)
+  end
   local guide = self:activeGuide()
   if not guide or not entry then
     return

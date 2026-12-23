@@ -441,6 +441,26 @@ H.describe("0.17.14 Tools buttons and window menu", function()
               H.eq(rows[label] and #rows[label] or 0, 1, label .. " in the menu once")
             end
           end
+          -- feat/skip-zone: the row is labelled when the menu opens and skips
+          -- the zone it was labelled with.
+          local skipRow, frameUI = rows["Skip zone"][1], ns.UI
+          withToolStubs(function()
+            local zone, skipped = 1417, nil
+            ns.App.zoneToSkip = function()
+              return zone
+            end
+            ns.App.skipZone = function(_, z)
+              skipped = z
+            end
+            frameUI.menu.IsShown = function()
+              return false
+            end
+            frameUI:toggleMenu()
+            H.eq(skipRow.fonts[1].text, "Skip zone: Arathi Highlands")
+            zone = 1424
+            skipRow.scripts.OnClick(skipRow)
+            H.eq(skipped, 1417)
+          end)
           withToolStubs(function(calls)
             for i = 1, #ui.TOOLS do
               local tool = ui.TOOLS[i]
