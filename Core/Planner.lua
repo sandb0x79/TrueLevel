@@ -3231,10 +3231,26 @@ function Planner.holdFarContinent(world, mapID, cands, sameWork, eliteOk)
   return sameWork and ns.Util.crossContinent(here, mapID) and onlyTurnins(cands, world, eliteOk) or false
 end
 
+-- True when this zone holds a log quest whose work is more than a ready
+-- turn-in: an objective the player can do now, or a class quest.
+local function hasLogObjective(cands, world, eliteOk)
+  for i = 1, #(cands or {}) do
+    local st = cands[i].step
+    if st.quest and questWorkKind(st.kind) and ns.Engine.questOn(world, st.quest)
+      and (Planner.isClassStep(st) or (st.kind ~= "turnin"
+        and not Planner.isDeferred(st, world) and not Planner.isGrey(st, world)
+        and (eliteOk or not Planner.isSoloElite(st, world)))) then
+      return true
+    end
+  end
+  return false
+end
+
 -- eliteOk: Planner.eliteLastResort, computed here when the caller does
 -- not pass it. Solo, a zone whose only work is elite does not hold the
--- focus while any zone has other work.
-function Planner.pickFocus(world, byMap, backbone, eliteOk)
+-- focus while any zone has other work. turninsHeld: Planner.loneTurnins
+-- left at least one turn-in out of byMap.
+function Planner.pickFocus(world, byMap, backbone, eliteOk, turninsHeld)
   if eliteOk == nil then
     eliteOk = Planner.eliteLastResort(world, byMap)
   end
@@ -3254,6 +3270,12 @@ function Planner.pickFocus(world, byMap, backbone, eliteOk)
   -- sameMap: the earliest log zone on this continent at any index, the
   -- pick when the only log zone ahead is a held far turn-in.
   local bestMap, bestIdx, sameMap, sameIdx, skippedFar
+  -- farMap: the earliest zone on another continent whose only log claim is
+  -- ready turn-ins (Reclaimers' Business in Desolace, 1453), pickups there
+  -- or not. legMap: the earliest log zone on this continent, at any index,
+  -- with work besides ready turn-ins (Hemet Nesingwary in Stranglethorn).
+  local farMap, farIdx, legMap, legIdx, farTurnins
+  local farRule = Planner.settingsMode() ~= "complete"
   for mapID, cands in pairs(byMap) do
     if held(mapID) then
       skippedFar = true
@@ -3278,7 +3300,15 @@ function Planner.pickFocus(world, byMap, backbone, eliteOk)
       end
       if hasLog then
         local idx = ahead or zoneIdx
-        if not hereIdx or idx >= hereIdx then
+        local far = farRule and ns.Util.crossContinent(here, mapID)
+          and not hasLogObjective(cands, world, eliteOk)
+        if far then
+          farTurnins = true
+          if (not hereIdx or idx >= hereIdx)
+            and (not farIdx or idx < farIdx or (idx == farIdx and mapID < farMap)) then
+            farIdx, farMap = idx, mapID
+          end
+        elseif not hereIdx or idx >= hereIdx then
           -- Equal places (two zones holding one zone's chain) break on mapID,
           -- so the pick does not depend on table order.
           if not bestIdx or idx < bestIdx or (idx == bestIdx and mapID < bestMap) then
@@ -3291,8 +3321,20 @@ function Planner.pickFocus(world, byMap, backbone, eliteOk)
           sameIdx = idx
           sameMap = mapID
         end
+        if not ns.Util.crossContinent(here, mapID) and not onlyTurnins(cands, world, eliteOk)
+          and (not legIdx or idx < legIdx or (idx == legIdx and mapID < legMap)) then
+          legIdx, legMap = idx, mapID
+        end
       end
     end
+  end
+  if farRule and legMap and (farTurnins or skippedFar or turninsHeld) then
+    -- A far turn-in was passed over for work here: the leg you already hold
+    -- a quest for is that work, before pickups in zones you have none in.
+    return bestMap or legMap, "log-zone"
+  end
+  if farMap and (not bestIdx or farIdx < bestIdx or (farIdx == bestIdx and farMap < bestMap)) then
+    bestMap = farMap
   end
   if bestMap then
     return bestMap, "log-zone"
@@ -4175,8 +4217,36 @@ local function questFits(id, world)
     and not Planner.isSoloElite(st, world) and not Planner.isBelowCutoff(st, world)
 end
 
--- True when turning `id` in opens a quest that fits now.
-local function opensFitQuest(id, world, skippedQuests)
+-- True when the quest's objective or its turn-in lies in `zone`. Where its
+-- giver stands says nothing: Find Agmond (738) is given in Loch Modan and
+-- done in the Badlands. objectiveWhere answers the giver's spot for a
+-- quest with no listed objective, so it is asked only when there is one.
+local function questWorksIn(id, zone, world)
+  local function inZone(where)
+    local m = where and where.mapID
+    return m ~= nil and (Planner.zoneMapID(m) or m) == zone
+  end
+  if inZone(ns.QuestDB.enderWhere(id, world)) then
+    return true
+  end
+  local row = ns.QuestDB.row(id)
+  local listed = type(row[17]) == "table" or type(row[18]) == "table" or type(row[19]) == "table"
+    or ns.QuestDB.objectiveArea(id) ~= nil
+  if listed then
+    return inZone(ns.QuestDB.objectiveWhere(id, world))
+  end
+  local trigger = ns.QuestDB.trigger(id)
+  for i = 1, #(trigger and trigger.points or {}) do
+    if inZone(trigger.points[i]) then
+      return true
+    end
+  end
+  return false
+end
+
+-- True when turning `id` in opens a quest that fits now. With `zone`, only
+-- a quest that is worked on or turned in there counts.
+local function opensFitQuest(id, world, skippedQuests, zone)
   local list = ns.QuestDB.followUps(id)
   for i = 1, #list do
     local nextId = list[i]
@@ -4188,6 +4258,7 @@ local function opensFitQuest(id, world, skippedQuests)
       end
     end
     if othersDone and not skippedQuests[nextId] and questFits(nextId, world)
+      and (not zone or questWorksIn(nextId, zone, world))
       and not Planner.pickupZoneSkipped(nextId, ns.QuestDB.starterWhere(nextId, world), world) then
       return true
     end
@@ -4396,6 +4467,154 @@ function Planner.farErrandWhy(far, world, zones)
   return "Not worth the trip: " .. table.concat(bits, "; ") .. (more > 0 and (" and " .. more .. " more") or "")
 end
 
+-- Lone far turn-ins. Gregg's level 35 priest in Hillsbrad was sent to Loch
+-- Modan to turn in Ironband Wants You! (707) and nothing else. A ready
+-- turn-in in another zone, with no other work in that zone, no flight that
+-- lands beside its NPC and no follow-up to do there, waits until the
+-- player is in the zone or the route goes there for another reason.
+
+-- A capital counts as its home zone: a turn-in in Stormwind is next door
+-- from Elwynn, not a trip.
+local function homeZone(mapID)
+  local zone = Planner.zoneMapID(mapID) or mapID
+  return Planner.CITY_ZONE[zone] or zone
+end
+
+-- The zone of such a turn-in, or nil. Cheap tests first; the DB pickups of
+-- the zone are read last. An unknown distance (4000) counts as far: the
+-- NPC is in another zone. With no player position nothing is held.
+local function loneTurninZone(step, world, cands, progress, nodes)
+  if not step.quest or not step.where or not step.where.mapID or not world.x then
+    return nil
+  end
+  local zone = Planner.zoneMapID(step.where.mapID) or step.where.mapID
+  local here = Planner.zoneMapID(world.mapID) or world.mapID
+  if homeZone(zone) == homeZone(here) or Planner.isClassStep(step) or Planner.isEscortInLog(world, step.quest)
+    or Planner.timerRunning(world, step.quest) or Planner.matchesLiveNpc(step, world) then
+    return nil
+  end
+  -- Just over the zone line is not far (same limits as a far errand).
+  local limit = progress and progress.lastStepId == step.id and Planner.ERRAND_KEEP_YARDS or Planner.ERRAND_YARDS
+  if Planner.stepYards(step, world, Planner.playerAnchor(world, here)) <= limit then
+    return nil
+  end
+  for i = 1, #nodes do
+    if Planner.stepYards({ where = nodes[i] }, world, step.where) <= Planner.ERRAND_YARDS then
+      return nil
+    end
+  end
+  for i = 1, #cands do
+    ns.Util.maybeYield()
+    local st = cands[i].step
+    local m = stepMap(st)
+    if m and st.quest ~= step.quest and homeZone(m) == homeZone(zone) and worthTheTrip(st, world) then
+      return nil
+    end
+  end
+  local skippedQuests = progress and progress.skippedQuests or {}
+  if opensFitQuest(step.quest, world, skippedQuests, zone) or #pickupSpotsOn(zone, world, skippedQuests) > 0 then
+    return nil
+  end
+  return zone
+end
+
+-- The lone far turn-ins of this plan as a list of { step, zone, entry }.
+-- `isHeld` marks the candidate entries to leave out of the zone choice (a
+-- "goto" that only leads to one included), `ids` their step ids for the
+-- engine's fallback. `cands` keeps them all, for Away. Last resort: with
+-- no other fit work on the player's continent nothing is held.
+function Planner.loneTurnins(cands, world, progress)
+  local list = { isHeld = {}, ids = {} }
+  if not world or not world.mapID or not ns.QuestDB or Planner.settingsMode() == "complete" then
+    return list
+  end
+  local nodes
+  for i = 1, #cands do
+    ns.Util.maybeYield()
+    local e = cands[i]
+    if e.step.kind == "turnin" then
+      nodes = nodes or (ns.Travel and ns.Travel.knownNodes and ns.Travel.knownNodes(world)) or {}
+      local zone = loneTurninZone(e.step, world, cands, progress, nodes)
+      if zone then
+        list[#list + 1] = { step = e.step, zone = zone, entry = e }
+        list.isHeld[e] = true
+      end
+    end
+  end
+  if #list == 0 then
+    return list
+  end
+  local continent = ns.Util.continentOf(Planner.zoneMapID(world.mapID) or world.mapID)
+  local otherWork = false
+  for i = 1, #cands do
+    local st = cands[i].step
+    local m = stepMap(st)
+    if continent and m and not list.isHeld[cands[i]] and ns.Util.continentOf(m) == continent
+      and worthTheTrip(st, world) then
+      otherWork = true
+      break
+    end
+  end
+  if not otherWork then
+    return { isHeld = {}, ids = {} }
+  end
+  for i = 1, #cands do
+    local e = cands[i]
+    if e.step.kind == "goto" and e.step.where and e.step.where.x then
+      for j = 1, #list do
+        if Planner.stepYards(list[j].step, world, e.step.where) <= Planner.CLUSTER_YARDS then
+          list.isHeld[e] = true
+          list[j].gotos = list[j].gotos or {}
+          table.insert(list[j].gotos, e)
+        end
+      end
+    end
+    if list.isHeld[e] and e.step.id then
+      list.ids[e.step.id] = true
+    end
+  end
+  return list
+end
+
+-- The route goes to `focus` for another reason: its held turn-ins ride
+-- along, and so do the gotos that lead to them.
+function Planner.releaseLoneTurnins(lone, focus, byMap)
+  local function release(entry)
+    local mapID = lone.isHeld[entry] and stepMap(entry.step)
+    if mapID then
+      byMap[mapID] = byMap[mapID] or {}
+      table.insert(byMap[mapID], entry)
+    end
+    lone.isHeld[entry] = nil
+    if entry.step.id then
+      lone.ids[entry.step.id] = nil
+    end
+  end
+  for i = #lone, 1, -1 do
+    local held = lone[i]
+    if held.zone == focus then
+      release(held.entry)
+      for j = 1, #(held.gotos or {}) do
+        release(held.gotos[j])
+      end
+      table.remove(lone, i)
+    end
+  end
+end
+
+-- /tl why: "Held: Ironband Wants You! (Loch Modan)", up to three, or nil.
+function Planner.loneTurninWhy(lone)
+  local bits = {}
+  for i = 1, math.min(#lone, 3) do
+    local st = lone[i].step
+    bits[i] = (st.title or tostring(st.quest)) .. " (" .. Planner.zoneName(lone[i].zone) .. ")"
+  end
+  if #bits == 0 then
+    return nil
+  end
+  return "Held: " .. table.concat(bits, "; ") .. (#lone > 3 and (" and " .. (#lone - 3) .. " more") or "")
+end
+
 -- Own-class pickups anywhere (QuestDB.classOffers) that the candidate list
 -- does not already hold and that are not skipped. Product guides only,
 -- like mergeDB: tiny unit-test guides stay on their own steps. An offer in
@@ -4518,7 +4737,9 @@ function Planner.bestClassStep(steps, world, current)
   return best, bestI
 end
 
-function Planner.plan(guide, world, progress, reasons)
+-- noHold: the second try of a plan that held a far turn-in and then found
+-- no step at all (see the end of this function).
+function Planner.plan(guide, world, progress, reasons, noHold)
   progress = progress or ns.Progress.newEmpty()
   -- 0.17.38: a crowd demotion whose quest is finished ends before anything
   -- reads it (sticky, first pick, crowd re-pick, the notice replay).
@@ -4558,11 +4779,24 @@ function Planner.plan(guide, world, progress, reasons)
       backbone = ns.QuestDB.backbone(world and world.faction)
     end
   end
-  local byMap = groupByMap(cands)
+  -- Held far turn-ins stay in `cands` (Away) but have no say in the zone.
+  local lone = noHold and { isHeld = {}, ids = {} } or Planner.loneTurnins(cands, world, progress)
+  local routed = cands
+  if #lone > 0 then
+    routed = {}
+    for i = 1, #cands do
+      if not lone.isHeld[cands[i]] then
+        routed[#routed + 1] = cands[i]
+      end
+    end
+  end
+  phase()
+  local byMap = groupByMap(routed)
   -- 0.17.54: solo elites hold no zone while any zone has other work.
   local eliteOk = Planner.eliteLastResort(world, byMap)
   phase()
-  local focus, whyFocus = Planner.pickFocus(world, byMap, backbone, eliteOk)
+  local focus, whyFocus = Planner.pickFocus(world, byMap, backbone, eliteOk, #lone > 0)
+  Planner.releaseLoneTurnins(lone, focus, byMap)
   phase()
   if focus and focus ~= hereZone and #classOffers > 0 then
     classOffers = Planner.joinClassOffers(classOffers, cands, focus, byMap)
@@ -5174,6 +5408,23 @@ function Planner.plan(guide, world, progress, reasons)
     end
   end
 
+  -- Last resort, asked of the plan itself: the other work counted by
+  -- loneTurnins may not be pickable (over level, crafted, demoted). A held
+  -- turn-in beats an empty window.
+  if not current and #lone > 0 then
+    return Planner.plan(guide, world, progress, reasons, true)
+  end
+
+  -- After every rewrite of the reason above, so it always shows.
+  local loneBit = Planner.loneTurninWhy(lone)
+  if loneBit then
+    if whyPick and whyPick ~= "" then
+      whyPick = whyPick .. "  ·  " .. loneBit
+    else
+      whyPick = loneBit
+    end
+  end
+
   -- Vendor lines (Core/Vendor.lua): needs whose stop is not the pick.
   local vendor = ns.Vendor and ns.Vendor.planInfo and ns.Vendor.planInfo(world, progress, current) or nil
 
@@ -5205,6 +5456,7 @@ function Planner.plan(guide, world, progress, reasons)
     later = later,
     grey = greyInLog,
     farErrands = farErrands,
+    loneTurnins = lone,
     zoneSkips = zoneSkips,
     mode = focus and "zone" or "linear",
     whyPick = whyPick,

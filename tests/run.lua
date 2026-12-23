@@ -135,5 +135,6 @@ dofile(root .. "/tests/learned_spot_objective_spec.lua")
 dofile(root .. "/tests/borrowed_where_kind_spec.lua")
 dofile(root .. "/tests/far_errand_spec.lua")
 dofile(root .. "/tests/skip_zone_spec.lua")
+dofile(root .. "/tests/far_turnin_spec.lua")
 
 harness.summary()

@@ -2,6 +2,9 @@
 
 Newest first. In game, `/tl news` shows the latest notes.
 
+## 0.17.79
+- Lone far turn-ins are held. A level 35 priest in Hillsbrad was sent to Loch Modan only to turn in Ironband Wants You! (707), because Planner.pickFocus let any zone with a log quest lead. Planner.loneTurnins holds a ready turn-in in another zone when that zone has no other fit work, no known flight lands within 300 yd of its NPC and no follow-up is done there. It stays in Away and as "Held: ..." in `/tl why`, is ordinary once you are in the zone (a capital counts as its home zone), and leads when the plan finds no other step. pickFocus: a zone on another continent whose only log claim is ready turn-ins (1453, Desolace) no longer beats a zone here with a log claim and other work; once a far turn-in is passed over, that zone also beats pickups further along the route. "Complete everything" is unchanged. Changed expectation: in `far_continent_turnin_spec` the level 17 player in Redridge now leads with the Westfall turn-in (132), not Price of Shoes (118) in Elwynn, which has no other work for that level. Tests: `tests/far_turnin_spec.lua`.
+
 ## 0.17.78
 - Skip a zone, per character (TrueLevelCharDB.skippedZones): window menu "Skip zone: <zone>", the Skipped list, `/tl skipzone [name]`, `/tl unskipzone [name]`, `/tl undo`. Every step in the zone leaves the route, turn-ins included, and so does a pickup elsewhere whose known objective is there; log quests stay in the log, flying or walking through is still allowed. Exempt: a live NPC, a running quest timer, an escort in progress. No last resort: an emptied route says "Nothing left on your route. Skipped zones: ..." and does not count as a finished bracket. One predicate, Planner.skippedZoneOf, serves the plan, zone advice, class offers, trainer, vendor and hearth stops, the engine fallback, auto-accept and `/tl avail`. Profile export carries it; versions before 0.17.78 refuse such a string. Tests: `tests/skip_zone_spec.lua`.
 

@@ -731,10 +731,14 @@ resolveInner = function(guide, world, progress)
   elseif current then
     -- The plan picked nothing, so the plain walk leads. It obeys what the
     -- plan left off the route: a far errand stays only when nothing else is
-    -- open, a step of a skipped zone never does.
+    -- open, a step of a skipped zone or a held far turn-in never does.
     local farIds = planned and planned.farErrands and planned.farErrands.ids or {}
+    local heldIds = planned and planned.loneTurnins and planned.loneTurnins.ids or {}
+    local function isOff(step)
+      return step and (farIds[step.id] or heldIds[step.id])
+    end
     local anyZone = next(ns.Progress.skippedZones()) ~= nil
-    if anyZone or farIds[current.id] then
+    if anyZone or isOff(current) or isOff(nextStep) then
       local function inSkippedZone(step)
         local zone = zoneSkipped(step, world)
         if zone then
@@ -743,12 +747,15 @@ resolveInner = function(guide, world, progress)
         return zone ~= nil
       end
       local first, firstIndex, second = openSteps(guide, world, progress, reasons, function(step)
-        return farIds[step.id] or inSkippedZone(step)
+        return isOff(step) or inSkippedZone(step)
       end)
-      if not first and anyZone then
-        first, firstIndex, second = openSteps(guide, world, progress, reasons, inSkippedZone)
+      local mustGo = anyZone or heldIds[current.id]
+      if not first and mustGo then
+        first, firstIndex, second = openSteps(guide, world, progress, reasons, function(step)
+          return heldIds[step.id] or inSkippedZone(step)
+        end)
       end
-      if first or anyZone then
+      if first or mustGo then
         current, currentIndex, nextStep = first, firstIndex, second
       end
     end
@@ -830,6 +837,7 @@ resolveInner = function(guide, world, progress)
     later = planned and planned.later or nil,
     grey = planned and planned.grey or nil,
     farErrands = planned and planned.farErrands or nil,
+    loneTurnins = planned and planned.loneTurnins or nil,
     -- What the skipped zones took off the route (Planner.noteZoneSkip).
     zoneSkips = zoneSkips,
   }
