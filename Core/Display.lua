@@ -338,9 +338,10 @@ end
 
 -- The road hint line for a step the player is not in the zone of, or nil.
 -- Only when no travel advice is already shown for the step (hearth, taxi,
--- crossing carry a travelCaption; the window checks result.travel).
-function Display.roadLine(step, playerMap)
-  if not step or step.travelCaption or step.crossContinent or not playerMap then
+-- crossing carry a travelCaption; the window checks result.travel) and
+-- the player is not in flight (world.onTaxi).
+function Display.roadLine(step, playerMap, world)
+  if not step or (world and world.onTaxi) or step.travelCaption or step.crossContinent or not playerMap then
     return nil
   end
   local w = step.where
@@ -1377,11 +1378,11 @@ function Display.windowModel(result, world, opts)
   add("meta", Display.metaLine(step))
   add("where", Display.whereHint(step, world, opts.live, opts.liveOnly))
   local travelText = Display.travelLine(result)
-  if not travelText and world and not world.onTaxi
+  if not travelText and world
     and not (ns.Travel and ns.Travel.crossing and step.where
       and ns.Travel.crossing(world.mapID, step, world.faction, world)) then
     -- A road hint only when no travel advice is shown; gone in the target zone.
-    travelText = Display.roadLine(step, opts.live and opts.live.mapID or world.mapID)
+    travelText = Display.roadLine(step, opts.live and opts.live.mapID or world.mapID, world)
   end
   add("travel", travelText)
   add("body", Display.bodyText(step, world))

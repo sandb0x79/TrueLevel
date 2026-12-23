@@ -42,6 +42,7 @@ local function arrowFor(step, map, px, py, opts)
   A.dist, A.obj, A.road = fakeText(), fakeText(), fakeText()
   A.useSheet = false
   local w = ns.Snapshot.fromTest({ level = 31, faction = "Alliance", mapID = map, x = px, y = py })
+  w.onTaxi = opts.onTaxi
   A.step, A.world = step, w
   if opts.travel then
     A.step = ns.Travel.arrowStep({ current = step, travel = opts.travel }, w)
@@ -114,6 +115,10 @@ H.describe("fix/vague-pointer: the arrow names the place", function()
       { travel = { kind = "hearthwait", text = "Hearth ready in 60s" } })
     H.eq(a.road, "")
     H.isTrue(has(a.obj, "Hearth ready in 60s"), a.obj)
+  end)
+
+  H.it("in flight: no road hint", function()
+    H.eq(arrowFor(landHo(), HILLSBRAD, 50.2, 58.7, { onTaxi = true }).road, "")
   end)
 
   H.it("the caption setting off hides the road line", function()

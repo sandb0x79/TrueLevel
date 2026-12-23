@@ -48,7 +48,7 @@ ns.Caves = {
     exit = { x = 22.0, y = 80.0 },
     reach = 0.5,
     boxes = {
-      { x1 = 19.5, y1 = 75.0, x2 = 23.5, y2 = 80.0 },
+      { x1 = 18.5, y1 = 75.0, x2 = 24.5, y2 = 80.0 },
       { x1 = 16.0, y1 = 79.5, x2 = 37.0, y2 = 99.0 },
     },
     note = "reach Faldir's Cove by the tunnel south of Stromgarde Keep, entrance at %.1f, %.1f",

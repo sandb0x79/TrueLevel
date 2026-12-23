@@ -1064,7 +1064,7 @@ function Arrow:tickBody()
     distText = place or step.where.map or ns.L["OTHER_ZONE"] or "other zone"
   end
   -- A road hint under the caption, only with no travel advice on the step.
-  self.roadNext = ns.Display.roadLine(step, usedMap)
+  self.roadNext = ns.Display.roadLine(step, usedMap, self.world)
   self:setTexts(distText, caption, notice)
 end
 
